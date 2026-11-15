@@ -1,7 +1,7 @@
 // `anim render` with sound effects, on a temp copy of the sfx fixture. Every sound is a local file or pre-generated in
 // the fixture's cache/sfx, and the credential dir has no ElevenLabs key: any provider call would fail the render.
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { run } from "../src/audio/probe.ts";
@@ -18,7 +18,10 @@ let yaml: string;
 beforeAll(() => {
   work = mkdtempSync(join(tmpdir(), "anim-cli-sfx-"));
   for (const f of ["sfx.yaml", "sounds", "cache"]) cpSync(join(FIXTURE, f), join(work, f), { recursive: true });
-  cpSync(join(CORE, "test/fixtures/e2e/cache/tts"), join(work, "cache/tts"), { recursive: true }); // same narration, same keys
+  // Reuse the e2e fixture's fake-TTS cache when another test already produced it (same narration, same keys).
+  // On a clean clone it does not exist yet; the fake provider then synthesizes into the temp dir.
+  const e2eTts = join(CORE, "test/fixtures/e2e/cache/tts");
+  if (existsSync(e2eTts)) cpSync(e2eTts, join(work, "cache/tts"), { recursive: true });
   yaml = join(work, "video.yaml");
   writeFileSync(yaml, readFileSync(join(FIXTURE, "video.yaml"), "utf8").replaceAll("../e2e/sequences", join(CORE, "test/fixtures/e2e/sequences")));
 });
