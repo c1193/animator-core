@@ -1,0 +1,20 @@
+[project]
+name = "animtool-thai"
+version = "0.0.1"
+description = "Thai word segmentation (PyThaiNLP newmm) for animationTool"
+requires-python = ">=3.12"
+dependencies = ["pythainlp==5.4.0"]
+
+[project.scripts]
+animtool-thai-segment = "animtool_thai.segment:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.10.8,<0.11"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "animtool_thai"
+module-root = ""

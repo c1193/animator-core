@@ -1,0 +1,6 @@
+{
+  "name": "animation-tool",
+  "private": true,
+  "workspaces": ["core", "project/*"],
+  "devDependencies": { "@animtool/core": "workspace:*" }
+}

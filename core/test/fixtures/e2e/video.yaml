@@ -1,0 +1,32 @@
+# CLI end-to-end fixture (Task 14). Non-confidential text. Fake TTS: 80 ms per grapheme.
+# 2 sequences, 3 beats, 4 cues; Thai mixed with digits and English; one sentence longer than
+# DEFAULT_MAX_GRAPHEMES (38) so it splits into several caption cues. Beat params carry on-screen strings.
+meta:
+  title: "E2E Fixture: Thai 30 days"
+  aspect: "16:9"
+  fps: 30
+  lang: th
+  voice: { provider: fake, model: fake-tone, voice: tone }
+sequences:
+  - id: s01
+    world: sequences/s01.ts
+    transitionOut: fade
+    beats:
+      - id: b01
+        source: "test fixture (non-confidential)"
+        params: { title: "ใบอนุญาต 30 วัน" }
+        narration: |
+          ต่ออายุ 30 วันก่อนหมด{{cue:expire}}
+          ระบบส่งอีเมลแจ้งเตือนผ่าน DocuSign ให้ผู้รับผิดชอบเซ็นได้ทันที{{cue:sign}}
+      - id: b02
+        source: "test fixture (non-confidential)"
+        narration: |
+          ทุกขั้นตอน{{cue:steps}}บันทึกไว้
+  - id: s02
+    world: sequences/s02.ts
+    beats:
+      - id: b03
+        source: "test fixture (non-confidential)"
+        params: { panel: { label: "เรียลไทม์ 24 ชม.", tags: ["แดชบอร์ด"] } }
+        narration: |
+          เห็นสถานะเรียลไทม์ 24 ชม.{{cue:status}}

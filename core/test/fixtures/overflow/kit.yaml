@@ -1,0 +1,17 @@
+# Audit fixture for the kit's own parts (post-review I5): same timing as video.yaml (2.0 s), checked at t = 1.0.
+# sequences/kit.ts mounts ring(), counter() and wipe labels, plus genuinely broken controls; see that file.
+meta:
+  title: overflow-kit
+  aspect: "16:9"
+  fps: 30
+  lang: th
+  voice: { provider: fake, model: fake-tone, voice: tone }
+  timing: { leadIn: 0.8, sequenceTail: 0.8 }
+sequences:
+  - id: kit
+    world: sequences/kit.ts
+    beats:
+      - id: b01
+        source: "test fixture (non-confidential)"
+        narration: |
+          ทดสอบ

@@ -1,0 +1,219 @@
+# Explainer Kit: art direction
+
+Status: v1, 2026-11-15. Owner: the kit (`core/src/kit`). It applies to every sequence built on the kit: the first client pilot now, the Agri series next.
+Visual proof: `project/kit-demo` (`bun project/kit-demo/build.ts render`). Tests: `core/test/kit`.
+
+## 0. The look in one sentence
+
+**Paper actors on a concrete diorama, on a cool drafting table.**
+- The world is a 2.5D isometric plate made of flat-shaded blocks: no outline, three tones per material, and the light from the upper left.
+- The things that *act* sit on top of it: documents with eyes, labels, UI cards, paths. They are warm paper with a crisp ink outline.
+- The camera moves over the plate like a documentary crane.
+- Every colour that is not paper, concrete or ink *means* something.
+
+This is the brief's mix of "Kurzgesagt-lite × Manim build-up × @GeoGlobeTales" (spec §1). It is tuned to render fast on software GL: no blur, no filters, no WebGL.
+
+Why this look, and not the defaults:
+- **The ground is cool celadon, not cream.** Warm actors on a cool table separate by temperature, not only by value. A cream background with a serif display and a terracotta accent is the generic "AI explainer" look, and we avoid it on purpose.
+- **Outline = actor.** Environment blocks have no outline; anything with an outline is something the narration is about. The outline carries information, not decoration.
+- **Depth comes from layered flat tones and pre-baked shadows, never from blur or gradients.** It is cheaper to render and it reads as crafted paper, not as a glossy SaaS hero.
+
+## 1. Principles
+
+1. **One hero action per cue.** Background parts move only when the camera reveals them.
+2. **Build up, transform, never just appear.** Blocks extrude out of the plate, paths draw themselves, and a document *becomes* a row (morph). A pop needs a reason: a character arriving, or a label naming something.
+3. **Colour carries meaning, or it is neutral.** See §2 and §8. Status colours are never decorative.
+4. **The camera is a storyteller.** Push in for detail and pull out to reveal (§6.3). Hold long enough to read.
+5. **Spend boldness in one place per shot.** If the hero is the ring, the labels around it stay quiet chips.
+
+## 2. Palette (tokens only)
+
+All colours live in `core/tokens/tokens.css`. The kit writes `var(--token)` or `color-mix(in oklab, var(--a), var(--b) N%)` and never a literal hex. A project overrides tokens per sequence with `theme(el, {...})`, and token names are stable so a project storyboard can map to them 1:1.
+
+| token | hex | role |
+|---|---|---|
+| `--ground` | `#cdd6d1` | The table (stage background, = `--bg`). Never put text straight on it without a plate. |
+| `--ground-pool` / `--ground-edge` | `#e2e8e4` / `#aebcb5` | Static radial light pool behind the subject / vignette edge. |
+| `--paper`, `--paper-shade`, `--paper-deep` | `#fbf7ee` `#ece5d6` `#d8cfbd` | Actors, documents, cards. The three tones are top, shade and fold. |
+| `--concrete`, `--concrete-side`, `--concrete-deep` | `#e7e1d5` `#c9c1b2` `#a69d8e` | Iso plates and buildings: the top, left and right faces. |
+| `--ink` | `#1f2633` | Outlines, text, eyes. A **solid ink path = a person did it**. |
+| `--ink-soft` | `#5d6677` | Secondary text, skeleton bars, thin rules. |
+| `--system` / `--system-soft` | `#2e6db4` / `#cfe0f2` | "Our system": UI rules and the M365 boundary / glass, screens, windows. |
+| `--auto` | `#e3a92b` | A **dashed amber path = the system did it by itself**. Also used for highlights. |
+| `--ok` `--warn` `--bad` | `#3e9e68` `#e9bc3f` `#d5533f` | Status only (traffic light), never decorative. |
+| `--leaf` | `#5f9a72` | Foliage (trees, lawns): a separate, greyer green, so a tree never reads as "ok". |
+| `--addon` | `#7b5cc4` | Add-ons, not in the base price. |
+| `--night` | `#1b2838` | Night palette (the `background().nightTo` cross-fade). |
+
+Contrast rule (`label.ts`): dark fills (`ink`, `system`, `addon`, `night`) take paper text, and every other fill takes ink text. Shadows are `--ink` at 12–16 % opacity.
+
+Ruling: `--bg` and `--ink` were retuned from the navy placeholder to this light scheme, so captions are now dark ink on a light ground. Captions sit on a token-driven backing plate (`--caption-plate` ink at 0.78 alpha, `--caption-ink` paper text, padding/radius tokens), so they stay readable over night scenes and dark props.
+
+## 3. Shape language
+
+- **Flat and rounded.**
+  - Card radius `--radius-card` (18 px); pills and chips are fully round.
+  - Iso blocks are crisp, with a 1.6 px paper rim along the two front top edges. The rim is a cheap bevel that makes the blocks read as solid.
+  - The radius follows the hierarchy: cards 18, rows 12, chips full. Never one radius for everything.
+- **Depth from three flat tones.**
+  - Light comes from the upper left: the top face is lightest, the left face (+y) mid, the right face (+x) darkest.
+  - `faces(material)` gives the triplet. Hand-tuned for concrete and paper; derived for others as token + paper 30 % / token / token + ink 26 %.
+- **Pre-baked shadows only:**
+  - characters: a flat offset silhouette (ink, 14 %, offset 4 %/5 % of height) plus a contact ellipse that shrinks when they hop
+  - plates: a stepped long shadow, 3 flat polygons at 7/5/3.5 %
+  - cards and pills: a zero-blur offset `box-shadow` (`9px 11px 0 0`) or a flat ellipse under a monitor
+- **Glow** is a radial-gradient circle (`glow()`), used at most once per sequence, behind the hero, at the release moment.
+- **Grain** is a pre-generated seeded PNG (`core/kit/assets/grain-256.png`, made by `core/kit/tools/make-grain.ts`). It is composited with plain alpha in a screen-space static layer. It is never animated and never uses `feTurbulence`.
+
+## 4. Line weights (at 1:1 world scale; the camera scales them, so never counter-scale)
+
+| use | weight |
+|---|---|
+| Actor sticker outline (`character`) | 4 px silhouette (`outline` option); envelope-size props 3 px |
+| Card, pill and badge borders | `--line` 3 px ink |
+| Eyes (sclera outline) | max(2 px, 0.2 × eye radius) |
+| Connectors and travel paths | `--line-path` 5 px (6 px for a hero path); round caps |
+| Row dividers and thin rules | `--line-thin` 2 px ink at 9–18 % |
+| Environment | none (tone edges only) |
+
+## 5. Characters (`character(art, opts)`)
+
+- **What gets eyes:**
+  - **Gets eyes:** the hero object of the story (a document, a clock, a report, a bell).
+  - **Never gets eyes:** Fluent 3D PNG props, brand or M365 logos, or more than about 3 characters on screen at once.
+  - Use one emoji set per clip (Fluent Emoji **flat**) and recolour it to tokens with the `colors` map. `colorsOf(svg)` lists what to map.
+- **Eyes:**
+  - Two paper ovals with an ink pupil and a paper glint.
+  - Put them in the upper third, *above* any printed lines on the art. If they sit on the lines they read as glasses: the page emoji takes `eyes: { y: 0.3 }`.
+  - Size about 0.1 × the art height.
+- **Moods:**
+
+  | mood | eyes | brows | extras | use |
+  |---|---|---|---|---|
+  | `neutral` | open | none | none | default |
+  | `happy` | ^ ^ arcs | none | none | relief, resolution |
+  | `worried` | 90 % open, small pupils, looking down | inner ends raised 17° | sweat drop | trouble coming |
+  | `alarmed` | 116 % open, tiny pupils | high | pair with `shakes` | the hit |
+  | `sleepy` | 30 % open, pupils low | none | none | retired or idle |
+
+  Mood changes take 0.28 s (`alarmed` snaps with `back.out(2.2)`).
+- **Blink** every 1.5–4 s, never in sync with another character, and always once right after an entrance. A blink is 0.06 s closed plus 0.1 s open.
+- **Look** at what the narration points to (`looks`, 0.18 s `power3.out`). Eyes lead and the camera follows.
+- **Pop-in** is squash-stretch: (0.8, 1.24) → (1.14, 0.86) → `back.out(2.4)` settle, 0.56 s. `drop` falls in and squashes on landing.
+- **Idle bob:**
+  - Seeded (`idle.seed`), only during holds, faded in and out over 0.4 s, amplitude about 2.5 % of height.
+  - Nothing idles forever: give it `from` and `to`.
+
+## 6. Typography and motion
+
+### 6.1 Type (Thai first, Latin second)
+
+- **Display** (labels, banners, titles, numbers): Anuphan 600/700, `--font-display`. It is loopless modern Thai and reads at small sizes.
+- **UI and body** (rows, chips, sticky notes, captions): IBM Plex Sans Thai 400/600, `--font-body`.
+- **Every on-screen string goes through `ctx.text.th`.**
+  - It renders pre-segmented newmm words as nowrap spans and throws if the string was not segmented.
+  - List every string in the sequence's `texts` export, including `"+"` and `"1"`.
+- Line height is `--lh-th` (1.65) and never lower for Thai.
+- Labels are 1–4 words on one line. Sticky notes may wrap, and they wrap by words.
+- **Numbers** use Anuphan 700. Counters roll as an odometer with fixed digit cells, so there is no dependency on tabular figures.
+- Latin inside Thai uses the same face. No all-caps Latin labels and no tracked-out eyebrows.
+
+### 6.2 Motion vocabulary (`EASE`, `BEAT` in `util.ts`)
+
+| name | ease | use |
+|---|---|---|
+| `enter` | `power3.out` | Things arriving (cards, slides, chips). 0.45 s. |
+| `exit` | `power2.in` | Things leaving. 0.3 s. Exits are faster than entrances. |
+| `pop` | `back.out(1.6–2.4)` | **Only** for characters, labels and badges. |
+| `move` / `draw` | `power2.inOut` | Shape travel, path drawing (0.6–0.9 s). |
+| `roll` | `power3.inOut` | Counters (1.5 s). |
+| `linear` | `none` | Clock ticks, smoke, travelling time. Nothing else. |
+
+- **Stagger** 0.06–0.1 s (`BEAT.stagger` = 0.08). Rows and lists go top to bottom; a radial reveal goes `from: "center"`.
+- **Holds.** After a big camera move, rest ≥ 0.6 s (`BEAT.hold`) before the next hero action, so the caption can be read.
+- **Loops.** Only clock ticks, smoke, gears and server LEDs loop, and all at low amplitude, seeded and bounded in time.
+- **Anticipation.** Before a big transform, a small counter-move (0.1–0.4 s): the morph lifts and shrinks its copy before it flies.
+
+### 6.3 Camera grammar (`shot(ctx.camera, tl, at, pose, kind)`)
+
+| kind | default | rule |
+|---|---|---|
+| `push` | 1.6 s `power2.inOut` | Detail. Land on the eyes or the number, not on the geometric centre. |
+| `pull` | 2.0 s `power2.inOut` | Reveal. Slower than a push, because the eye takes in more. |
+| `truck` | 1.4 s `sine.inOut` | Follow the action sideways (a path, a token). |
+| `whip` | 0.5 s `expo.inOut` | Re-target between two subjects. Use it as a cut you can follow. |
+| `snap` | 0.35 s `power3.out` | One accent on the hit (an alarm, a red ring). At most once per beat. |
+| `drift` | 3 s `none` | Imperceptible creep during a hold, so a still frame stays alive. |
+
+- Zoom 1.0 frames the whole plate. Detail shots use 1.8–2.3; anything above 2.5 shows raster softness.
+- Keep labels out of the bottom 18 % of the frame in screen space, where captions sit. Check every shot's pose against this.
+
+## 7. Visual grammar (meanings that must stay stable across clips)
+
+- **Paths.** A solid ink path means a person moved it; a dashed amber path means the system did (`travel()` defaults to amber dashes).
+- **Ring colour = time left.** It runs ok → warn → bad through narrow token-mix bands. Ticks hold each integer, then snap with a number bump.
+- **Dashed outline on a pill = a possibility, not a fact.** Example: "fine" or "shutdown" as risks.
+- **`--system` blue rule on a card = our system's screen.**
+- **The sticky note** is used for the takeaway, once per sequence.
+
+## 8. Do / don't (the anti-slop list)
+
+Do:
+- Build every world from the kit's iso blocks and props. Two islands of the same material beat one big busy plate.
+- Give the hero a body, eyes and a reaction to every narration beat. Personality is the moat.
+- Make scale deliberate. The hero may be oversized (it is the actor), but the props around it keep their mutual scale. Never let the hero hide the prop that explains it: a bare `isoDesk({ monitor: false })` makes a pedestal.
+- Let one transform per sequence carry the idea (document → row, gears → boxes) and give it room: 1.3–1.6 s and a camera follow.
+- Write chips and labels from the viewer's side in plain Thai: `เหลือ 14 วัน`, not `status=warn`.
+
+Don't:
+- Floating particles, lens flares, glow orbs as decoration, neon "tech" grids, gradient washes on cards.
+- `filter: blur`, `backdrop-filter`, `drop-shadow`, `feTurbulence`, big soft `box-shadow`s, or animated noise.
+- Mix icon sets: one UI set (Fluent UI System Icons) plus one emoji set (Fluent flat) per clip. 3D PNGs are environment props only.
+- Use the same radius and the same grey shadow on every element (the "SaaS card kit"), or identical cards in a grid as the whole message.
+- Use fade-and-slide-up on everything. Pick the entrance by role: a character pops, UI rises, a path draws, a block extrudes.
+- Use all-caps eyebrows, meta strings joined with middle dots, emoji in labels, or a `→` appended to text.
+- Pop more than one thing per cue without a stagger.
+- Introduce new text at the start of a camera move. Text lands on a held frame, or in the final third of a pull or truck, while the eye is already settling.
+- Put Thai text in `split('')` or per-character tweens. Words are the smallest animated unit of Thai.
+
+## 9. Engineering rules (determinism and render speed)
+
+- **Every `at` option is a sequence time.** Create a part, append its `el` to a layer, and `place(tl, part, 0)`.
+- **Timelines.** Each component returns a **paused** timeline that is exactly as long as its last scheduled action (or `duration`). Methods like `blink`, `status` and `highlight` add to the timeline you pass, at the time you pass.
+- **State is written by accessor setters on channels** (`channel`, `xform`): rings, counters, moods, dash progress, iso extrusion, smoke and morph progress. The DOM is a pure function of timeline time, with or without events, in any seek order. Never use `onUpdate`, `call()`, timers, rAF, `Date`, CSS transitions or unseeded `Math.random`. Use `rng(seed)`.
+- **GSAP owns every property it will tween, from mount.** The kit does this with baseline `gsap.set`s. Every component ends with `preroll(tl)`, and so should a sequence's `mount`.
+- **Never measure the DOM.** Boxes come from the kit's maths: `card.rowBox`, `character.box`, `iso()`, `panel.screenBox`. `getBoundingClientRect` includes camera zoom, and happy-dom has no layout.
+- **Paths draw with `pathLength="1"`**; dashed paths draw through a mask with an explicit large region. Arrowheads are separate elements riding the tip, not `<marker>`s.
+- **Morphs.** MorphSVGPlugin normalises shape pairs; the kit interpolates them from one progress channel, so no representation flips between steps.
+- **Layers.** The background is screen-space (`root.parentElement`) and static. Paint order is `world` SVG → `ui` HTML (cards) → `fx` SVG (paths, morphs, tokens) → `labels` HTML.
+- **Assets** come in through `addAssets(projectDir, ids)` (§10) and are imported by the sequence:
+  - `.svg` is inlined as text (recolourable).
+  - `.png`/`.webp`/`.jpg` use the build's file loader, which copies them as relative `./name-hash.ext`.
+  - Fluent 3D PNGs are 256 px. Keep them ≤ ~110 px on screen at the widest zoom they appear in.
+
+## 10. Asset sources (spec §6.6)
+
+- `addAssets(projectDir, ["fluent-emoji-flat:bell", "fluent:alert-24-regular", "fluent-3d:potted-plant"])` writes:
+  - `assets/icons/<prefix>/<name>.svg` or `assets/fluent-3d/<slug>.png`
+  - `assets.lock.json` (source URL, set, license, author, fetched date, sha256)
+  - one row per asset in `LICENSES-assets.md`
+- **Caching.** The HTTP cache lives in `<project>/cache/assets` (git-ignored), and the lock makes re-runs free.
+- **Licence allowlist:** MIT, ISC, Apache-2.0, CC0, CC-BY, OFL, BSD. Anything else is refused unless you opt in with `allowLicenses`.
+- **Fluent 3D.** The repo LICENSE is fetched and verified as MIT before the first download. The result is recorded in the lock under `licenseChecks`.
+- **Fluent Emoji licence check (2026-11-15).** `microsoft/fluentui-emoji/main/LICENSE` is the MIT License, "Copyright (c) Microsoft Corporation". The GitHub API reports `spdx_id: MIT`, and the README adds no extra terms. Both the flat SVGs (via Iconify, whose metadata also says MIT) and the 3D PNGs are therefore MIT. Keep the copyright notice in `LICENSES-assets.md`.
+
+## 11. Component index (`core/src/kit`)
+
+| part | file | notes |
+|---|---|---|
+| `character(art, opts)` | character.ts | Sticker build; eyes, blink, look, 5 moods, pop/drop, hop, shake, seeded idle. |
+| `label(ctx, text, opts)` | label.ts | pill · banner · sticky · badge · chip · stamp; tails; pop/slide/wipe/thunk entrances. |
+| `drawPath` · `arrow` · `connector` · `travel` | path.ts | Self-drawing strokes, riding heads, box-to-box cubic connectors, a MotionPath token on a dashed trail. |
+| `ring(opts)` | ring.ts | Countdown/progress, ticks with bump, ok→warn→bad token mixes. |
+| `counter(ctx, opts)` | counter.ts | Odometer roll, suffix pop, caption. |
+| `morph(d, opts)` · `shapes` | morph.ts | Multi-step shape morph with fill cross-fade. |
+| `iso` · `isoBlock` · `isoTile` · `isoScene` · `isoBuilding` · `isoServer` · `isoDesk` · `isoFactory` · `isoSmoke` · `isoTree` | iso.ts | 2:1 dimetric dioramas that extrude in. |
+| `card(ctx, opts)` · `panel(opts)` · `statusChip` · `icon` | card.ts | UI mockups with fixed-height rows (world boxes known). |
+| `pop` · `stagger` · `wipe` · `highlight` · `glow` | fx.ts | Entrance and emphasis helpers. |
+| `background` · `grain` | ground.ts | Static screen-space ground, grain PNG, night cross-fade. |
+| `shot` · `SHOT` · `EASE` · `BEAT` · `place` · `preroll` · `theme` · `rng` | util.ts | Camera grammar, vocabulary, plumbing. |

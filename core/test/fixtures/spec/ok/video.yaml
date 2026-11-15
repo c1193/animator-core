@@ -1,0 +1,20 @@
+meta:
+  title: ok
+  aspect: "16:9"
+  fps: 30
+  lang: th
+  voice: { provider: fake, model: m, voice: v }
+sequences:
+  - id: s01
+    world: sequences/s01.ts
+    transitionOut: fade
+    beats:
+      - id: b01
+        source: "notes.md"
+        narration: |
+          ใบอนุญาตหมดอายุ {{cue:expire}}
+          แล้วโรงงานก็หยุด {{cue:stop}}
+      - id: b02
+        source: "notes.md"
+        narration: |
+          ใช้ DocuSign เซ็นต์ได้ทันที

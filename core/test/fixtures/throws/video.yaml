@@ -1,0 +1,15 @@
+# The sequence renders a string it never declared in `texts`: check and render must fail loudly.
+meta:
+  title: throws
+  aspect: "16:9"
+  fps: 30
+  lang: th
+  voice: { provider: fake, model: fake-tone, voice: tone }
+sequences:
+  - id: s01
+    world: sequences/s01.ts
+    beats:
+      - id: b01
+        source: "test fixture (non-confidential)"
+        narration: |
+          ทดสอบ

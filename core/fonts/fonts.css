@@ -1,0 +1,52 @@
+/*
+ * Bundled Thai fonts (SIL OFL 1.1, see OFL-*.txt and core/LICENSES.md).
+ * Never load fonts from a web font provider.
+ * font-display: block -> text stays invisible (never a fallback face) until the font loads;
+ * the runtime still awaits document.fonts.ready before the first frame.
+ * Family names are a contract: the Task 13 audit checks document.fonts.check('16px "Anuphan"').
+ * No unicode-range on purpose: a split face can make document.fonts.check() meaningless.
+ */
+
+/* Display: Anuphan variable (wght 100-700). Upstream file: Anuphan[wght].ttf */
+@font-face {
+  font-family: "Anuphan";
+  src: url(./Anuphan-wght.ttf) format("truetype");
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: block;
+}
+
+/* Body: IBM Plex Sans Thai static faces. Reserved Font Name "Plex": do not subset/modify under this name. */
+@font-face {
+  font-family: "IBM Plex Sans Thai";
+  src: url(./IBMPlexSansThai-Regular.ttf) format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Thai";
+  src: url(./IBMPlexSansThai-SemiBold.ttf) format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Thai";
+  src: url(./IBMPlexSansThai-Bold.ttf) format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+/* Fallback: Noto Sans Thai variable (wdth 62.5-100, wght 100-900). Upstream file: NotoSansThai[wdth,wght].ttf */
+@font-face {
+  font-family: "Noto Sans Thai";
+  src: url(./NotoSansThai-wdth-wght.ttf) format("truetype");
+  font-weight: 100 900;
+  font-stretch: 62.5% 100%;
+  font-style: normal;
+  font-display: block;
+}

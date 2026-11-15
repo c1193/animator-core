@@ -1,0 +1,17 @@
+# Render fixture (Task 11): one fake-TTS sentence "ทดสอบ" = 5 graphemes x 80 ms = 0.40 s,
+# + leadIn 0.8 + sequenceTail 0.8 = exactly 2.0 s. The {{cue:mid}} marker lands at char 3 -> 0.8 + 0.4*3/5 = 1.04 s.
+meta:
+  title: red-square
+  aspect: "16:9"
+  fps: 30
+  lang: th
+  voice: { provider: fake, model: fake-tone, voice: tone }
+  timing: { leadIn: 0.8, sequenceTail: 0.8 }
+sequences:
+  - id: s01
+    world: sequences/s01.ts
+    beats:
+      - id: b01
+        source: "test fixture (non-confidential)"
+        narration: |
+          ทดส{{cue:mid}}อบ

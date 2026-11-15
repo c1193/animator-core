@@ -1,0 +1,26 @@
+# animator-core: this repo publishes ONLY the engine (core/) plus the workspace root files.
+# Root is a whitelist, so a new top-level folder (projects, client content, research) never
+# gets pushed by accident. project/, docs/, reports/, research_notes/ stay local-only.
+/*
+!/core/
+!/package.json
+!/bun.lock
+!/.gitignore
+!/README.md
+
+# never commit
+credential/
+.superpowers/
+
+# generated / local state (anywhere under core/)
+node_modules/
+**/cache/
+# test fixtures ship pre-generated caches (e.g. sfx) so tests run offline on a clean clone
+!core/test/fixtures/sfx/cache/
+**/out/
+**/build/
+**/.venv/
+**/.pytest_cache/
+__pycache__/
+*.log
+.DS_Store

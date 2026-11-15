@@ -1,0 +1,17 @@
+# Self-check fixture (Task 13): one fake-TTS sentence "ทดสอบ" (0.40 s) + leadIn 0.8 + sequenceTail 0.8 = 2.0 s.
+# The sequence places deliberately broken labels; see sequences/s01.ts.
+meta:
+  title: overflow
+  aspect: "16:9"
+  fps: 30
+  lang: th
+  voice: { provider: fake, model: fake-tone, voice: tone }
+  timing: { leadIn: 0.8, sequenceTail: 0.8 }
+sequences:
+  - id: s01
+    world: sequences/s01.ts
+    beats:
+      - id: b01
+        source: "test fixture (non-confidential)"
+        narration: |
+          ทดสอบ

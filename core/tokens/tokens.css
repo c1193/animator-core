@@ -1,0 +1,94 @@
+/*
+ * Design tokens. Palette retuned for the Explainer Kit (core/kit/STYLE.md); sizes still G3 placeholders.
+ * The composition writer sets data-aspect on <html>; tokens exist only under an aspect selector.
+ * Keep values plain literals (hex, px, unitless): the self-audit reads them back as raw strings,
+ * so calc()/var()/%/vw would arrive unresolved.
+ * Fonts are declared in core/fonts/fonts.css (copied separately by the composition writer).
+ */
+
+/* Shared across aspects */
+:root[data-aspect="16:9"],
+:root[data-aspect="9:16"] {
+  /* Stage + captions. Retuned by the Explainer Kit art direction (core/kit/STYLE.md, G3 delegated):
+     light "paper actors on a concrete diorama" world, dark ink text. --bg = the table ground. */
+  --bg: #cdd6d1;
+  --ink: #1f2633;
+  --accent-1: #e3a92b;
+  --accent-2: #2e6db4;
+  --accent-3: #d5533f;
+
+  /* Kit palette (STYLE.md §2). Every kit colour comes from here; projects override per sequence
+     with kit theme(). Token names are stable so project storyboards can override them 1:1. */
+  --ground: #cdd6d1;        /* the table: cool celadon grey, never shown under text without a plate */
+  --ground-pool: #e2e8e4;   /* light pool behind the subject (static radial) */
+  --ground-edge: #aebcb5;   /* vignette edge */
+  --paper: #fbf7ee;         /* actors, documents, cards */
+  --paper-shade: #ece5d6;   /* paper in shadow / card header */
+  --paper-deep: #d8cfbd;    /* paper fold, pressed state */
+  --concrete: #e7e1d5;      /* iso top faces */
+  --concrete-side: #c9c1b2; /* iso left faces */
+  --concrete-deep: #a69d8e; /* iso right faces */
+  --ink-soft: #5d6677;      /* secondary text, skeleton bars, thin rules */
+  --system: #2e6db4;        /* "our system" (meaningful blue, not decoration) */
+  --system-soft: #cfe0f2;   /* glass, screens, window panes */
+  --auto: #e3a92b;          /* dashed amber = the system did it */
+  --ok: #3e9e68;
+  --warn: #e9bc3f;
+  --bad: #d5533f;
+  --addon: #7b5cc4;
+  --night: #1b2838;
+  --leaf: #5f9a72;          /* foliage (trees, lawns): NOT a status colour */
+
+  /* Line weights at 1:1 world scale (the camera scales them with everything else) */
+  --line: 3px;        /* actor outline, card border, pill border */
+  --line-thin: 2px;   /* rules, row dividers, eye outline */
+  --line-path: 5px;   /* connectors, travel paths */
+
+  --radius-card: 18px;
+  --radius-chip: 999px;
+
+  --font-display: "Anuphan", "Noto Sans Thai", sans-serif;
+  --font-body: "IBM Plex Sans Thai", "Noto Sans Thai", sans-serif;
+
+  /* Thai stacks vowels and tone marks above and below the line: never below 1.6 */
+  --lh-th: 1.65;
+
+  /* Caption plate: captions sit on a translucent ink plate with paper text, so they read over
+     the light ground, a night scene or a busy prop alike (dark fill takes paper text, STYLE.md §2).
+     Flat: no blur, no shadow. Plate = --ink at 0.78 alpha (0xc7 = 199/255); text = --paper. */
+  --caption-plate: #1f2633c7;
+  --caption-ink: #fbf7ee;
+}
+
+/* 1920x1080. Safe area = 5% title-safe on each side; 1440 + 2*96 <= 1920 */
+:root[data-aspect="16:9"] {
+  --fs-title: 88px;
+  --fs-label: 40px;
+  --fs-caption: 44px;
+  --fs-chip: 26px;
+  --fs-row: 30px;
+  --safe-x: 96px;
+  --safe-y: 54px;
+  --caption-max-w: 1440px;
+  /* Plate insets around the caption text. The plate (padding included) is at most --caption-max-w
+     wide, so the text wraps at 1440 - 2*28 = 1384. --lh-th already leaves room above the glyphs: pad-y stays small. */
+  --caption-pad-x: 28px;
+  --caption-pad-y: 8px;
+  --caption-radius: 14px;
+}
+
+/* 1080x1920. Taller safe-y keeps clear of short-form platform UI at top and bottom; 920 + 2*72 <= 1080 */
+:root[data-aspect="9:16"] {
+  --fs-title: 96px;
+  --fs-label: 44px;
+  --fs-caption: 52px;
+  --fs-chip: 28px;
+  --fs-row: 32px;
+  --safe-x: 72px;
+  --safe-y: 240px;
+  --caption-max-w: 920px;
+  /* Text wraps at 920 - 2*32 = 856; the plate stays within 920 <= 1080 - 2*72 */
+  --caption-pad-x: 32px;
+  --caption-pad-y: 10px;
+  --caption-radius: 16px;
+}

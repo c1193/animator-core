@@ -1,0 +1,7 @@
+meta: { title: dup, aspect: "16:9", fps: 30, lang: th, voice: { provider: fake, model: m, voice: v } }
+sequences:
+  - id: s01
+    world: sequences/s01.ts
+    beats:
+      - { id: b01, source: "x.md", narration: "หนึ่ง {{cue:x}}" }
+      - { id: b02, source: "x.md", narration: "สอง {{cue:x}}" }

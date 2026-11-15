@@ -1,0 +1,6 @@
+meta: { title: nosrc, aspect: "16:9", fps: 30, lang: th, voice: { provider: fake, model: m, voice: v } }
+sequences:
+  - id: s01
+    world: sequences/s01.ts
+    beats:
+      - { id: b01, narration: "หนึ่ง" }

@@ -1,0 +1,37 @@
+# SFX fixture: the e2e video (same narration and voice, so the same TTS cache keys) plus sound effects.
+# Non-confidential. Worlds are the e2e fixture's. `tick` is a local file, `chime` a generated (prompt) sound.
+meta:
+  title: "SFX Fixture"
+  aspect: "16:9"
+  fps: 30
+  lang: th
+  voice: { provider: fake, model: fake-tone, voice: tone }
+  sfx: { gainDb: -6 }
+sequences:
+  - id: s01
+    world: ../e2e/sequences/s01.ts
+    transitionOut: fade
+    beats:
+      - id: b01
+        source: "test fixture (non-confidential)"
+        params: { title: "ใบอนุญาต 30 วัน" }
+        narration: |
+          ต่ออายุ 30 วันก่อนหมด{{cue:expire}}
+          ระบบส่งอีเมลแจ้งเตือนผ่าน DocuSign ให้ผู้รับผิดชอบเซ็นได้ทันที{{cue:sign}}
+        sfx:
+          - { sound: tick }
+          - { sound: chime, at: sign, offset: -0.1, gainDb: 2 }
+      - id: b02
+        source: "test fixture (non-confidential)"
+        narration: |
+          ทุกขั้นตอน{{cue:steps}}บันทึกไว้
+  - id: s02
+    world: ../e2e/sequences/s02.ts
+    beats:
+      - id: b03
+        source: "test fixture (non-confidential)"
+        params: { panel: { label: "เรียลไทม์ 24 ชม.", tags: ["แดชบอร์ด"] } }
+        narration: |
+          เห็นสถานะเรียลไทม์ 24 ชม.{{cue:status}}
+        sfx:
+          - { sound: tick, at: status, offset: 0.25 }
