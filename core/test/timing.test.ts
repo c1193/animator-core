@@ -17,7 +17,7 @@ function fixture(seqs: SeqDef[], timing?: TimingOverrides): { loaded: LoadedSpec
       beat.sentences.forEach((d, i) => {
         const id = `${beat.id}#${i}`;
         const display = d.display ?? `ประโยค ${id}`;
-        sentences.push({ sequenceId: seq.id, beatId: beat.id, sentence: { id, display, cues: d.cues ?? [] } });
+        sentences.push({ sequenceId: seq.id, beatId: beat.id, sentence: { id, display, cues: d.cues ?? [], tags: [] } });
         audio.set(id, { wavPath: `/cache/${id}.wav`, duration: d.dur, ttsText: d.ttsText ?? display, charTimes: d.charTimes });
       });
     }

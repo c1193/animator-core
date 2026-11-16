@@ -4,8 +4,9 @@ import { gsap } from "gsap";
 import { audit } from "./audit.ts";
 import { createCamera } from "./camera.ts";
 import { createCaptionsLayer } from "./captions-layer.ts";
+import { SAFE_AREA } from "./safe-area.ts";
 import { createTextHelper } from "./thai-spans.ts";
-import type { ComposedHandle, CompositionData, SequenceCtx, SequenceModule } from "./types.ts";
+import type { ComposedHandle, CompositionData, MediaHandle, SequenceCtx, SequenceModule } from "./types.ts";
 
 /** Bundled faces (core/fonts/fonts.css). Loaded explicitly: fonts.ready alone resolves before lazy faces load. */
 export const FONT_FACES = [
@@ -15,6 +16,8 @@ export const FONT_FACES = [
   '600 16px "Anuphan"',
   '400 16px "Noto Sans Thai"',
 ];
+/** Media decodes in flight while preloading (footage spike: ~10.8 ms per 1080p frame in one page at 8). */
+const DECODE_CONCURRENCY = 8;
 /** Seconds a `fade` transition takes on each side of the cut. */
 const FADE = 0.4;
 
@@ -25,6 +28,42 @@ async function fontsLoaded(doc: Document): Promise<void> {
   if (!fonts) throw new Error("document.fonts unavailable: cannot guarantee fonts are loaded before the first frame");
   if (typeof fonts.load === "function") await Promise.all(FONT_FACES.map((f) => fonts.load(f)));
   await fonts.ready;
+}
+
+/**
+ * Every declared media item of every sequence, fetched and decode()d before the first mount (spec P1 item 7, route B):
+ * a seek can then draw any frame synchronously. Returns each sequence's ctx.media. A failure names the item.
+ */
+async function preloadMedia(doc: Document, data: CompositionData): Promise<Record<string, MediaHandle>[]> {
+  const jobs: { img: HTMLImageElement; what: string }[] = [];
+  const handles = data.sequences.map((s) => {
+    const out: Record<string, MediaHandle> = {};
+    for (const [id, a] of Object.entries(s.media ?? {})) {
+      const load = (url: string) => {
+        const img = doc.createElement("img");
+        img.decoding = "sync";
+        img.src = url;
+        jobs.push({ img, what: `sequence ${s.id} media "${id}": cannot load ${url}` });
+        return img;
+      };
+      out[id] = a.kind === "video"
+        ? { kind: "video", frames: a.frames.map(load), fps: a.fps, duration: a.frames.length / a.fps, w: a.w, h: a.h }
+        : { kind: "still", image: load(a.url), w: a.w, h: a.h };
+    }
+    return out;
+  });
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(DECODE_CONCURRENCY, jobs.length) }, async () => {
+    while (next < jobs.length) {
+      const j = jobs[next++]!;
+      try {
+        await j.img.decode();
+      } catch (e) {
+        throw new Error(`${j.what} (${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+  }));
+  return handles;
 }
 
 /** Nested timelines must be unpaused before they are added, or their start time shifts. */
@@ -45,6 +84,7 @@ export async function startComposition(
     if (modules.length !== data.sequences.length) {
       throw new Error(`expected ${data.sequences.length} sequence modules, got ${modules.length}`);
     }
+    const media = await preloadMedia(doc, data);
     const { w, h } = data.size;
     const text = createTextHelper(data.segments);
     const master = gsap.timeline({ paused: true });
@@ -63,7 +103,7 @@ export async function startComposition(
 
       const ctx: SequenceCtx = {
         duration: s.duration, cues: s.cues, beats: s.beats, aspect: data.aspect, size: data.size,
-        text, camera: createCamera(world, data.size), gsap,
+        safe: { ...SAFE_AREA[data.aspect] }, media: media[i]!, text, camera: createCamera(world, data.size), gsap,
       };
       const tl = modules[i]!.mount(world, ctx);
       if (!tl || typeof tl.duration !== "function") throw new Error(`sequence ${s.id}: mount must return a GSAP timeline`);
@@ -96,7 +136,10 @@ export async function startComposition(
     const director = { get t() { return time; }, set t(v: number) { time = v; direct(v); } };
     master.fromTo(director, { t: 0 }, { t: data.duration, duration: data.duration, ease: "none", immediateRender: false }, 0);
 
-    const captions = createCaptionsLayer(doc, data.captions, { duration: data.duration, size: data.size });
+    // After fontsLoaded: the layer's fit: shrink measures caption lines with the real glyphs.
+    const captions = createCaptionsLayer(doc, data.captions, {
+      duration: data.duration, size: data.size, aspect: data.aspect, layout: data.captionLayout,
+    });
     stage.append(captions.el);
     nest(master, captions.timeline, 0);
 

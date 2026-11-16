@@ -7,7 +7,7 @@ const F = new URL("./fixtures/spec/", import.meta.url).pathname;
 test("parseNarration strips markers, trims, skips blank and marker-only lines", () => {
   const s = parseNarration("b01", "ใบอนุญาตหมดอายุ {{cue:expire}}\n   \n{{cue:orphan}}\n  แล้วโรงงานก็หยุด{{cue:stop}}  ");
   expect(s.map((x) => x.id)).toEqual(["b01#0", "b01#1"]);
-  expect(s[0]).toEqual({ id: "b01#0", display: "ใบอนุญาตหมดอายุ", cues: [{ name: "expire", charOffset: "ใบอนุญาตหมดอายุ".length }] });
+  expect(s[0]).toEqual({ id: "b01#0", display: "ใบอนุญาตหมดอายุ", cues: [{ name: "expire", charOffset: "ใบอนุญาตหมดอายุ".length }], tags: [] });
   expect(s[1].cues).toEqual([{ name: "stop", charOffset: "แล้วโรงงานก็หยุด".length }]);
 });
 

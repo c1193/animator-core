@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-export type CredentialName = "gemini" | "elevenlabs";
+export type CredentialName = "gemini" | "elevenlabs" | "freesound";
 
 const FILES: Record<CredentialName, string> = {
   gemini: ".gemini-key",
   elevenlabs: ".elevenlabs",
+  freesound: ".freesound",
 };
 
 const DEFAULT_DIR = resolve(import.meta.dir, "../../credential");

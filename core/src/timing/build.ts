@@ -1,6 +1,7 @@
 import type { LoadedSpec } from "../spec/load.ts";
 import type { Sentence } from "../spec/cues.ts";
-import type { CachedAudio } from "../tts/types.ts";
+import { alignedCharTimes } from "../tts/spoken.ts";
+import type { CachedAudio, CharTime } from "../tts/types.ts";
 
 export interface TimingOpts { leadIn: number; sentenceGap: number; beatGap: number; sequenceTail: number } // defaults 0.5, 0.25, 0.5, 0.6
 export interface TimedSentence { id: string; sequenceId: string; beatId: string; start: number; end: number; wavPath: string; display: string }
@@ -16,15 +17,16 @@ function resolveOpts(loaded: LoadedSpec, opts?: Partial<TimingOpts>): TimingOpts
   return { leadIn: pick("leadIn"), sentenceGap: pick("sentenceGap"), beatGap: pick("beatGap"), sequenceTail: pick("sequenceTail") };
 }
 
-/** Seconds from sentence start to `offset` (JS string index into display). */
-function cueOffset(sentence: Sentence, audio: CachedAudio, offset: number): number {
+/**
+ * Seconds from sentence start to `offset` (JS string index into display). `ct`: the vendor char times re-indexed
+ * onto the display (tts/spoken.ts alignedCharTimes: tags dropped, a lexicon hit spread over its spoken chars),
+ * else proportional.
+ */
+function cueOffset(sentence: Sentence, duration: number, ct: CharTime[] | undefined, offset: number): number {
   const { display } = sentence;
-  const d = audio.duration;
-  if (offset >= display.length) return d;
-  const ct = audio.charTimes;
-  // charTimes index by display's string index, so only trust them when the spoken text is the display text, char for char.
-  if (ct && audio.ttsText === display && ct.length === display.length) return ct[offset].start;
-  return (d * offset) / display.length;
+  if (offset >= display.length) return duration;
+  if (ct) return ct[offset]!.start;
+  return (duration * offset) / display.length;
 }
 
 export function buildTiming(loaded: LoadedSpec, audio: Map<string, CachedAudio>, opts?: Partial<TimingOpts>): TimingPlan {
@@ -74,7 +76,8 @@ export function buildTiming(loaded: LoadedSpec, audio: Map<string, CachedAudio>,
       beat.end = end;
     }
 
-    for (const c of ls.sentence.cues) seq.cues[c.name] = start + cueOffset(ls.sentence, a, c.charOffset) - seq.start;
+    const ct = ls.sentence.cues.length ? alignedCharTimes(a, ls.sentence, loaded.lexicon) : undefined;
+    for (const c of ls.sentence.cues) seq.cues[c.name] = start + cueOffset(ls.sentence, a.duration, ct, c.charOffset) - seq.start;
   }
   if (seq) t = seq.end = t + tailOf(seq.id);
 

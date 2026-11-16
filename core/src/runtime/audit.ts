@@ -2,7 +2,8 @@
 // Exposed as window.__animtool.audit(t) by startComposition; core/src/check/run.ts drives it.
 // Rules are tuned for a world + camera scene model (see each check). No renderer knowledge here.
 
-export type IssueKind = "overflow-stage" | "text-overflow" | "thai-word-broken" | "caption-outside-safe-area" | "font-not-loaded";
+export type IssueKind =
+  | "overflow-stage" | "text-overflow" | "thai-word-broken" | "caption-outside-safe-area" | "caption-wraps" | "font-not-loaded";
 export type Issue = { t: number; kind: IssueKind; detail: string };
 
 /** Display font family: the contract with core/fonts/fonts.css (the plan's check is `16px "Anuphan"`). */
@@ -144,7 +145,10 @@ function fontIssues(doc: Document): string[] {
  * - overflow-stage: visible text clipped by the stage edge. Text entirely outside the stage is camera
  *   territory (the world is larger than the frame), not a defect. Text fully clipped away by an inset()
  *   clip-path is not visible; inside a clip-ok window only the part within the window counts.
- * - caption-outside-safe-area: the caption box and text inside the --safe-x/--safe-y insets (skipped when empty).
+ * - caption-outside-safe-area: the caption box and text inside the --safe-top/-right/-bottom/-left insets and, for a box
+ *   reaching below --safe-rail-top, left of --safe-rail-right (skipped when empty).
+ * - caption-wraps: a visible caption taller than one line, only on a plate that asked for one line
+ *   (meta.captions.fit: shrink, marked data-fit="shrink" by the caption layer): minFontPx was not small enough for it.
  * - font-not-loaded: see fontIssues.
  */
 export function audit(t: number, stage?: HTMLElement): Issue[] {
@@ -194,15 +198,34 @@ export function audit(t: number, stage?: HTMLElement): Issue[] {
 
   if (caption && (caption.textContent ?? "").trim() !== "") {
     const rs = view.getComputedStyle(doc.documentElement);
-    const sx = px(rs, "--safe-x");
-    const sy = px(rs, "--safe-y");
-    const safe: Box = { left: stageBox.left + sx, top: stageBox.top + sy, right: stageBox.right - sx, bottom: stageBox.bottom - sy };
+    const [top, right, bottom, left, railRight, railTop] =
+      ["--safe-top", "--safe-right", "--safe-bottom", "--safe-left", "--safe-rail-right", "--safe-rail-top"].map((n) => px(rs, n)) as
+        [number, number, number, number, number, number];
+    const safe: Box = { left: stageBox.left + left, top: stageBox.top + top, right: stageBox.right - right, bottom: stageBox.bottom - bottom };
+    const rail = { top: stageBox.top + railTop, right: stageBox.right - railRight };
     const cr = caption.getBoundingClientRect();
     const tb = textBox(caption);
     const box: Box = tb
       ? { left: Math.min(cr.left, tb.left), top: Math.min(cr.top, tb.top), right: Math.max(cr.right, tb.right), bottom: Math.max(cr.bottom, tb.bottom) }
       : { left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom };
-    if (!inside(box, safe)) add("caption-outside-safe-area", `caption ${fmt(box)} outside safe area ${fmt(safe)} (--safe-x ${sx}px, --safe-y ${sy}px)`);
+    const inRail = box.bottom > rail.top + TOL && box.right > rail.right + TOL;
+    if (!inside(box, safe) || inRail) {
+      add("caption-outside-safe-area", `caption ${fmt(box)} outside safe area ${fmt(safe)}` +
+        (railRight !== right ? ` or right rail (x <= ${r1(rail.right)} from y ${r1(rail.top)})` : ""));
+    }
+  }
+
+  if (caption instanceof view.HTMLElement && caption.dataset.fit === "shrink" && (caption.textContent ?? "").trim() !== "" && isVisible(caption, root)) {
+    // Layout metrics (clientHeight, untransformed): text height over the line box. --lh-th is unitless, which
+    // getComputedStyle resolves to px; a bare number is a multiple of the font size.
+    const cs = view.getComputedStyle(caption);
+    const font = parseFloat(cs.fontSize);
+    const line = cs.lineHeight.endsWith("px") ? parseFloat(cs.lineHeight) : parseFloat(cs.lineHeight) * font;
+    const lines = Math.round((caption.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / line);
+    if (lines > 1) {
+      add("caption-wraps", `${describe(caption)}: ${lines} lines at ${r1(font)}px with fit: shrink (minFontPx is not small enough ` +
+        "for this cue): shorten it, lower maxGraphemes or minFontPx");
+    }
   }
 
   for (const d of fontIssues(doc)) add("font-not-loaded", d);

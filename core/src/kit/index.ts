@@ -14,3 +14,4 @@ export * from "./path.ts";
 export * from "./morph.ts";
 export * from "./card.ts";
 export * from "./fx.ts";
+export * from "./footage.ts";

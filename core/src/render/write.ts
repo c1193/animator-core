@@ -22,13 +22,15 @@ const escapeHtml = (s: string) =>
 /**
  * The generated entry is the ONLY place the renderer seam is touched: it registers the master
  * timeline as `window.__timelines["root"]` (pinned HyperFrames 0.9.48 protocol, see
- * core/docs/hyperframes-notes.md) after startComposition resolves, i.e. after fonts are ready.
+ * core/docs/hyperframes-notes.md) after startComposition resolves, i.e. after fonts and media are ready,
+ * and hands that promise to HyperFrames as `window.__hf.buildReady.animtool`.
  * Any failure rejects the top-level promise: an uncaught page error, so the render fails loudly.
  */
 function entrySource(plan: CompositionPlan, gsapPath: string): string {
   const data: CompositionData = {
     fps: plan.fps, size: plan.size, aspect: plan.aspect, duration: plan.duration,
     sequences: plan.sequences, captions: plan.captions, segments: plan.segments,
+    ...(plan.captionLayout ? { captionLayout: plan.captionLayout } : {}),
   };
   const { w, h } = plan.size;
   const imports = plan.sequenceModules.map((p, i) => `import * as seq${i} from ${JSON.stringify(p)};`);
@@ -38,7 +40,12 @@ import { startComposition } from ${JSON.stringify(RUNTIME_INDEX)};
 ${imports.join("\n")}
 
 declare global {
-  interface Window { gsap?: unknown; __timelines?: Record<string, unknown>; __animtool?: { error?: string } }
+  interface Window {
+    gsap?: unknown;
+    __timelines?: Record<string, unknown>;
+    __animtool?: { error?: string };
+    __hf?: { buildReady?: Record<string, Promise<void>> };
+  }
 }
 const data = ${JSON.stringify(data)};
 const modules = [${plan.sequenceModules.map((_, i) => `seq${i}`).join(", ")}];
@@ -65,7 +72,12 @@ async function main(): Promise<void> {
   window.__timelines["root"] = handle.master;
 }
 
-main().catch((e: unknown) => {
+const ready = main();
+// HyperFrames' build-ready hook: its first seek (render, snapshot) waits for this promise, so a registration that
+// waits on media preload is never outrun. Without it the footage spike's snapshots caught the page before the seek.
+window.__hf = window.__hf || {};
+(window.__hf.buildReady ||= {}).animtool = ready;
+ready.catch((e: unknown) => {
   if (!window.__animtool?.error) window.__animtool = { error: e instanceof Error ? e.message : String(e) };
   throw e;
 });

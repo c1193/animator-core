@@ -49,3 +49,9 @@ test("ANIMTOOL_CREDENTIAL_DIR is used when dir is omitted", () => {
     else process.env.ANIMTOOL_CREDENTIAL_DIR = prev;
   }
 });
+
+test("freesound reads API_KEY from .freesound; a missing file names that path only", () => {
+  expect(readCredential("freesound", dirWith("fs", ".freesound", "API_KEY=fs-key-42\n")).apiKey).toBe("fs-key-42");
+  try { readCredential("freesound", F); throw new Error("no throw"); }
+  catch (e) { expect(String(e)).toContain(join(F, ".freesound")); expect(String(e)).not.toMatch(/test-gemini-123/); }
+});

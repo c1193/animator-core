@@ -254,3 +254,71 @@ test("I2: an over-long cue beats an orphan when no legal break fits", () => {
   const cues = chunkCaptions([item([run, "ค่ะ"])], { maxGraphemes: DEFAULT_MAX_GRAPHEMES });
   expect(texts(cues)).toEqual([run + "ค่ะ"]);
 });
+
+// ---- keep-together (9:16 spike S2 finding d): English phrases and number + unit never split across cues ----
+
+/** `p` one-grapheme Thai segments, then `group`, then a Thai tail: sweeping `p` moves the 38-grapheme boundary through the group. */
+function sweep(group: string[], each: (cues: CaptionCue[], segs: string[]) => void) {
+  const tail = [" ", "ใหม่", "ทั้งหมด", "ของ", "บริษัท"];
+  for (let p = 18; p <= 37; p++) {
+    const segs = [...Array.from({ length: p }, () => "ก"), " ", ...group, ...tail];
+    const cues = chunkCaptions([item(segs)], { maxGraphemes: DEFAULT_MAX_GRAPHEMES });
+    expectRecovers(segs.join(""), cues);
+    each(cues, segs);
+  }
+}
+const inOneCue = (cues: CaptionCue[], text: string) => cues.filter((c) => c.text.includes(text)).length;
+
+test("keep-together: \"data center\" is never split across cues (no break at a space between two non-Thai tokens)", () => {
+  sweep(["data", " ", "center"], (cues) => expect(inOneCue(cues, "data center")).toBe(1));
+});
+
+test("keep-together: a two-word name (\"Ada Lovelace\") is never split", () => {
+  sweep(["Ada", " ", "Lovelace"], (cues) => expect(inOneCue(cues, "Ada Lovelace")).toBe(1));
+});
+
+test("keep-together: \"108,000 ล้านดอลลาร์\" is never split between the number and its units (newmm segments)", () => {
+  // Real newmm output: พันล้าน, หมื่นล้าน, แสนล้าน come out as two segments each.
+  const amounts: [segs: string[], text: string][] = [
+    [["108,000", " ", "ล้าน", "ดอลลาร์"], "108,000 ล้านดอลลาร์"],
+    [["5", " ", "พัน", "ล้าน", "บาท"], "5 พันล้านบาท"],
+    [["3", " ", "หมื่น", "ล้าน", "บาท"], "3 หมื่นล้านบาท"],
+    [["2", " ", "แสน", "ล้าน", "ดอลลาร์"], "2 แสนล้านดอลลาร์"],
+    [["74", " ", "เปอร์เซ็นต์"], "74 เปอร์เซ็นต์"],
+    [["108,000", "ล้าน", "ดอลลาร์"], "108,000ล้านดอลลาร์"],
+  ];
+  for (const [segs, text] of amounts) sweep(segs, (cues) => expect({ text, n: inOneCue(cues, text) }).toEqual({ text, n: 1 }));
+});
+
+test("keep-together: a number before an ordinary word, and a Thai word after English, still break as before", () => {
+  const segs = ["ต่ออายุ", " ", "30", " ", "วัน"];
+  expect(chunkCaptions([item(segs)], { maxGraphemes: 5 }).map((c) => c.text)).toEqual(["ต่ออายุ", "30 วัน"]);
+  expect(chunkCaptions([item(["ทำ", "ด้วย", " ", "data", " ", "center", " ", "ใหม่"])], { maxGraphemes: 11 }).map((c) => c.text))
+    .toEqual(["ทำด้วย", "data center", "ใหม่"]);
+});
+
+test("oversized keep group gets its own cue: an English run longer than max is one cue, nothing lost, nothing looped", () => {
+  const run = ["Acme", " ", "Corp", " ", "Global", " ", "Holdings", " ", "International", " ", "Limited"];
+  const runText = run.join("");
+  expect(g(runText)).toBe(47);
+  const head = ["ระบบ", "ส่ง", "อีเมล", "แจ้งเตือน", "ผ่าน"];
+  const tail = ["ให้", "ผู้รับผิดชอบ", "เซ็น", "ได้", "ทันที"];
+  const segs = [...head, " ", ...run, " ", ...tail];
+  const cues = chunkCaptions([item(segs, 0, 6)], { maxGraphemes: DEFAULT_MAX_GRAPHEMES });
+  expect(texts(cues)).toEqual([head.join(""), runText, tail.join("")]);
+  expectRecovers(segs.join(""), cues);
+  // between short Thai neighbours, at any width: never split, text intact
+  for (let max = 1; max <= 60; max++) {
+    const short = ["ใช้", " ", ...run, " ", "ค่ะ"];
+    const cs = chunkCaptions([item(short)], { maxGraphemes: max });
+    expect(inOneCue(cs, runText)).toBe(1);
+    expectRecovers(short.join(""), cs);
+  }
+});
+
+test("keep-together applies inside Thai text only: an all-Latin sentence (lang: en) still breaks at its spaces", () => {
+  const words = "The system emails the owner a reminder thirty days before the permit expires".split(" ");
+  const segs = words.flatMap((w, i) => (i ? [" ", w] : [w]));
+  const cues = chunkCaptions([item(segs)], { maxGraphemes: DEFAULT_MAX_GRAPHEMES });
+  expect(texts(cues)).toEqual(["The system emails the owner a reminder", "thirty days before the permit expires"]);
+});

@@ -2,8 +2,9 @@
 // Browser code: no HyperFrames references here (only the generated entry registers the timeline).
 import type { gsap } from "gsap";
 import type { CaptionCue } from "../captions/chunk.ts";
-import type { Aspect } from "../spec/types.ts";
+import type { Aspect, CaptionLayout } from "../spec/types.ts";
 import type { Issue } from "./audit.ts";
+import type { SafeArea } from "./safe-area.ts";
 
 /** World point to centre on, and zoom. */
 export interface Pose { x: number; y: number; zoom: number }
@@ -20,7 +21,30 @@ export interface TextHelper {
   th(el: HTMLElement, text: string, opts?: { maxWidth?: number }): void;
 }
 
-export interface Beat { id: string; start: number; end: number; params: Record<string, unknown> }
+export interface Beat {
+  id: string;
+  start: number;
+  end: number;
+  params: Record<string, unknown>;
+  /** a soundbite beat (spec P1 item 9): show its picture with footage(ctx, soundbite.media, { at: start }) */
+  soundbite?: { media: string };
+}
+
+/** A declared media item, preloaded and decoded before `mount` (draw it with the kit's `footage()`). */
+export interface MediaHandle {
+  kind: "video" | "still";
+  /** video: one decoded image per composition frame, from the clip's `from` */
+  frames?: HTMLImageElement[];
+  /** still: the decoded image */
+  image?: HTMLImageElement;
+  /** video: frames per second (the composition fps) */
+  fps?: number;
+  /** video: seconds, frames.length / fps */
+  duration?: number;
+  /** pixel size of the frames or the still */
+  w: number;
+  h: number;
+}
 
 export interface SequenceCtx {
   /** Seconds; the returned timeline must be this long (±1/fps). */
@@ -31,6 +55,13 @@ export interface SequenceCtx {
   beats: Beat[];
   aspect: Aspect;
   size: { w: number; h: number };
+  /**
+   * Safe-area insets in px from each frame edge (the --safe-* tokens): keep text and key information inside
+   * them, and from y = railTop down also left of w - railRight. Backgrounds and footage may bleed.
+   */
+  safe: SafeArea;
+  /** This sequence's `media:` from video.yaml by id, every item already decoded. */
+  media: Record<string, MediaHandle>;
   text: TextHelper;
   /** Bound to the world element passed to `mount`. */
   camera: Camera;
@@ -48,6 +79,14 @@ export interface SequenceModule {
   mount(root: HTMLElement, ctx: SequenceCtx): gsap.core.Timeline;
 }
 
+/**
+ * One declared media item as the page receives it (built by core/src/media/extract.ts). URLs are relative to the
+ * composition dir. `w`/`h`: pixel size of the frames or the still.
+ */
+export type MediaAsset =
+  | { kind: "video"; frames: string[]; fps: number; w: number; h: number }
+  | { kind: "still"; url: string; w: number; h: number };
+
 export interface CompositionSequence {
   id: string;
   start: number;
@@ -55,6 +94,8 @@ export interface CompositionSequence {
   transitionOut: "cut" | "fade";
   cues: Record<string, number>;
   beats: Beat[];
+  /** the sequence's declared media (absent when it has none) */
+  media?: Record<string, MediaAsset>;
 }
 
 export interface CompositionData {
@@ -64,6 +105,8 @@ export interface CompositionData {
   duration: number;
   sequences: CompositionSequence[];
   captions: CaptionCue[];
+  /** meta.captions plate layout (absent: the token layout) */
+  captionLayout?: CaptionLayout;
   segments: Record<string, string[]>;
 }
 

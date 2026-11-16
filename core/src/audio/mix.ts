@@ -48,7 +48,7 @@ export async function buildNarrationTrack(timing: TimingPlan, outWav: string): P
   });
 }
 
-interface LoudnormMeasure {
+export interface LoudnormMeasure {
   input_i: string; input_tp: string; input_lra: string; input_thresh: string; target_offset: string;
   output_i: string; normalization_type: string;
 }
@@ -94,7 +94,8 @@ function loudnormJson(stderr: string): LoudnormMeasure {
   return JSON.parse(json);
 }
 
-async function measureLoudness(wav: string, target: string): Promise<LoudnormMeasure> {
+/** loudnorm pass 1 on `wav` (`target`: "I=..:TP=..:LRA=.."; the input_* values do not depend on it). */
+export async function measureLoudness(wav: string, target: string): Promise<LoudnormMeasure> {
   // loudnorm prints its JSON at info level: no "-v error"
   const r = await run(["ffmpeg", "-hide_banner", "-nostats", "-i", wav, "-af", `loudnorm=${target}:print_format=json`, "-f", "null", "-"]);
   return loudnormJson(r.stderr);

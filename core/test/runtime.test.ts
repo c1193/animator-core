@@ -296,7 +296,7 @@ test("caption plate: styles read the caption tokens and the box is sized to its 
   const css = layer.caption.style.cssText;
   for (const ref of [
     "var(--caption-plate)", "var(--caption-ink)", "var(--caption-pad-x)", "var(--caption-pad-y)",
-    "var(--caption-radius)", "var(--caption-max-w)", "var(--safe-y)",
+    "var(--caption-radius)", "var(--caption-max-w)", "var(--safe-bottom)", "var(--safe-left)", "var(--safe-rail-right)",
   ]) expect({ ref, found: css.includes(ref) }).toEqual({ ref, found: true });
   expect(layer.caption.style.width).toBe("fit-content");
   expect(layer.caption.style.maxWidth).toBe("var(--caption-max-w)");

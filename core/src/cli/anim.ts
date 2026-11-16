@@ -10,8 +10,9 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { buildNarrationTrack, finalizeAudio, muxVideoAudio, type MusicBed } from "../audio/mix.ts";
 import { probeDuration } from "../audio/probe.ts";
+import { cutSoundbite } from "../audio/soundbite.ts";
 import { buildSfxTrack, type SfxClip } from "../audio/sfx-track.ts";
-import { chunkCaptions, DEFAULT_MAX_GRAPHEMES, type CaptionCue } from "../captions/chunk.ts";
+import { chunkCaptions, DEFAULT_MAX_GRAPHEMES, type CaptionCue, type ChunkOptions } from "../captions/chunk.ts";
 import { toSrt } from "../captions/srt.ts";
 import { runChecks, type Issue } from "../check/run.ts";
 import { renderHyperFrames, hyperframesVersion, type RenderOpts } from "../render/hyperframes.ts";
@@ -25,8 +26,10 @@ import { resolveSfxEvents } from "../sfx/resolve.ts";
 import type { SfxEvent } from "../sfx/types.ts";
 import { segmentTexts } from "../thai/segment.ts";
 import { buildTiming, type TimingPlan } from "../timing/build.ts";
-import { synthesizeCached } from "../tts/cache.ts";
+import { extractSequenceMedia, PRELOAD_SECONDS_PER_FRAME } from "../media/extract.ts";
+import { synthesizeText } from "../tts/cache.ts";
 import { getProvider } from "../tts/registry.ts";
+import { alignedCharTimes, spokenText } from "../tts/spoken.ts";
 import type { CachedAudio } from "../tts/types.ts";
 import { mapLimit, settleAll } from "../util/map-limit.ts";
 
@@ -82,6 +85,17 @@ export function ttsConcurrency(env: Record<string, string | undefined> = process
 }
 
 /** ASCII-safe file name from the title ("video" when nothing ASCII is left, e.g. an all-Thai title). */
+/** Caption chunk length: `meta.captions.maxGraphemes`, else the core default. */
+export function captionMaxGraphemes(meta: { captions?: { maxGraphemes?: number } }): number {
+  return meta.captions?.maxGraphemes ?? DEFAULT_MAX_GRAPHEMES;
+}
+
+/** chunkCaptions options from meta.captions: the chunk length, and breakAt when it is set. */
+export function captionChunkOpts(meta: { captions?: { maxGraphemes?: number; breakAt?: "phrase" } }): ChunkOptions {
+  const breakAt = meta.captions?.breakAt;
+  return { maxGraphemes: captionMaxGraphemes(meta), ...(breakAt ? { breakAt } : {}) };
+}
+
 export function slugify(title: string): string {
   const s = title.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "");
@@ -149,33 +163,47 @@ export async function buildVideo(videoYaml: string, outDir: string, opts: BuildO
   const cacheDir = join(loaded.dir, "cache", "tts");
   const texts = await onScreenTexts(loaded);
   const only = opts.sequences ? `, sequence ${seqIds.join("+")} only` : "";
-  log(`build: ${loaded.sentences.length} sentences (${voice.provider}/${voice.model}/${voice.voice}), ${texts.length} on-screen texts${only}`);
+  const bites = loaded.sentences.filter((ls) => ls.soundbite).length;
+  log(`build: ${loaded.sentences.length} sentences (${voice.provider}/${voice.model}/${voice.voice}` +
+    `${bites ? `; ${bites} soundbite(s), cut from their media` : ""}), ${texts.length} on-screen texts${only}`);
 
   // TTS and segmentation are independent: run them side by side. Either failing still lets the other settle, so
   // TTS calls already in flight (billed) finish and are cached before the CLI exits.
+  // A soundbite sentence never reaches the TTS: its audio is cut from its media (spec P1 item 9).
+  const biteDir = join(loaded.dir, "cache", "soundbite");
   const [audioList, segments] = await settleAll([
-    mapLimit(loaded.sentences, ttsConcurrency(), (ls: LoadedSentence) =>
-      synthesizeCached(provider, ls.sentence.display, voice, loaded.lexicon, cacheDir)),
+    mapLimit(loaded.sentences, ttsConcurrency(), (ls: LoadedSentence) => ls.soundbite
+      ? cutSoundbite(ls.soundbite, biteDir)
+      : synthesizeText(provider, spokenText(ls.sentence, voice, loaded.lexicon), voice, cacheDir)),
     segmentAll(texts, loaded.dictPaths),
   ]);
   const audio = new Map<string, CachedAudio>(loaded.sentences.map((ls, i) => [ls.sentence.id, audioList[i]!]));
 
   const timing = buildTiming(loaded, audio);
+  const sentenceOf = new Map(loaded.sentences.map((ls) => [ls.sentence.id, ls.sentence]));
   const captions = chunkCaptions(
     timing.sentences.map((s) => {
-      const a = audio.get(s.id)!;
-      // charTimes index the spoken text: they place caption splits only when it is the display, char for char.
-      const charTimes = a.ttsText === s.display ? a.charTimes : undefined;
+      // charTimes index the spoken text: re-indexed onto the display (audio tags dropped, lexicon hits spread).
+      const charTimes = alignedCharTimes(audio.get(s.id)!, sentenceOf.get(s.id)!, loaded.lexicon);
       return { start: s.start, end: s.end, display: s.display, segments: segments[s.display]!, charTimes };
     }),
-    { maxGraphemes: DEFAULT_MAX_GRAPHEMES },
+    captionChunkOpts(loaded.spec.meta),
   );
   // Caption texts are joins of existing segments: reuse them, never re-segment.
   for (const c of captions) if (!Object.hasOwn(segments, c.text)) segments[c.text] = c.segments;
 
-  const plan = buildCompositionPlan(loaded, timing, captions, segments);
   const out = opts.sequences ? join(resolve(outDir), sequenceDirName(seqIds)) : resolve(outDir);
-  const build = await writeComposition(plan, join(out, "build"));
+  const buildDir = join(out, "build");
+  const media = await extractSequenceMedia(loaded.spec.sequences, loaded.spec.meta.fps, buildDir);
+  const assets = Object.values(media).flatMap((m) => Object.values(m));
+  if (assets.length > 0) {
+    const frames = assets.reduce((n, a) => n + (a.kind === "video" ? a.frames.length : 1), 0);
+    log(`media: ${assets.length} item(s), ${frames} images; each page (check, every render worker) preloads them first, ` +
+      `~${(frames * PRELOAD_SECONDS_PER_FRAME).toFixed(1)} s of its 45 s readiness budget`);
+  }
+
+  const plan = buildCompositionPlan(loaded, timing, captions, segments, media);
+  const build = await writeComposition(plan, buildDir);
   await Bun.write(join(out, "timing.json"), `${JSON.stringify({ ...timing, captions }, null, 2)}\n`);
   log(`build: ${timing.duration.toFixed(2)} s, ${captions.length} caption cues -> ${build.dir}`);
   return { loaded, timing, captions, build, outDir: out };

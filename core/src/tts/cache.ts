@@ -18,13 +18,19 @@ export function cacheKey(voice: VoiceRef, ttsText: string): string {
     : { provider, model, voice: voice.voice, style, options: voice.options, ttsText })).digest("hex");
 }
 
+/** `synthesizeText` of `display` with the lexicon applied (no audio tags: see tts/spoken.ts for those). */
+export async function synthesizeCached(p: TtsProvider, display: string, voice: VoiceRef, lexicon: Record<string, string>,
+  cacheDir: string, opts: RetryOpts = {}): Promise<CachedAudio> {
+  return synthesizeText(p, applyLexicon(display, lexicon), voice, cacheDir, opts);
+}
+
 /**
+ * Speaks `ttsText` exactly as given (the CLI prepares it with tts/spoken.ts `spokenText`); the cache key is that text.
  * Cache layout: <cacheDir>/<key>.wav (trimmed, mono 24 kHz s16) + <key>.json.
  * The .json is written last (atomic rename) and is the hit marker. Provider calls retry per util/retry.ts.
  */
-export async function synthesizeCached(p: TtsProvider, display: string, voice: VoiceRef, lexicon: Record<string, string>,
-  cacheDir: string, opts: RetryOpts = {}): Promise<CachedAudio> {
-  const ttsText = applyLexicon(display, lexicon);
+export async function synthesizeText(p: TtsProvider, ttsText: string, voice: VoiceRef, cacheDir: string,
+  opts: RetryOpts = {}): Promise<CachedAudio> {
   const key = cacheKey(voice, ttsText);
   const wavPath = join(cacheDir, `${key}.wav`);
   const jsonPath = join(cacheDir, `${key}.json`);
