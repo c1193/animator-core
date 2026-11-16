@@ -73,9 +73,9 @@
   },
   "renders": {
     "latest": {
-      "id": "e7abe49c-c046-42f3-9e80-87119eea5f04",
-      "completedAt": 1794833186925,
-      "output": "/tmp/hf-skel-vb8255/skel.mp4",
+      "id": "d70eb681-34d2-4d25-a013-b7209559ba7f",
+      "completedAt": 1794714918691,
+      "output": "/tmp/hf-skel-kkbKGF/skel.mp4",
       "status": "completed",
       "revision": "4a427890-a10b-4dc6-b2e1-76a177ebed86"
     },
