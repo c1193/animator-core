@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "sfx": { "command": "bun", "args": ["tools/sfx-mcp/server.ts"] }
+  }
+}

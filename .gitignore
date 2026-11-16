@@ -1,8 +1,12 @@
-# animator-core: this repo publishes ONLY the engine (core/) plus the workspace root files.
-# Root is a whitelist, so a new top-level folder (projects, client content, research) never
-# gets pushed by accident. project/, docs/, reports/, research_notes/ stay local-only.
+# animator-core: this repo publishes ONLY the engine (core/), generic tools built on it (tools/),
+# and the workspace root files. Root is a whitelist, so a new top-level folder (projects, client
+# content, research) never gets pushed by accident. project/, docs/, reports/, research_notes/
+# stay local-only. tools/ holds only generic code: no project names, data or client content.
 /*
 !/core/
+!/tools/
+!/.mcp.json
+!/CLAUDE.md
 !/package.json
 !/bun.lock
 !/.gitignore

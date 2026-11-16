@@ -1,0 +1,21 @@
+{
+  "name": "sfx-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Choose sound effects with evidence: library metadata, measurements and a proxy ear (MCP server + CLI).",
+  "scripts": {
+    "test": "bun test",
+    "test:live": "SFX_LIVE=1 bun test test/live.test.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "server": "bun server.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  }
+}

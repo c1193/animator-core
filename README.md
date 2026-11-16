@@ -9,7 +9,7 @@ You write scenes as HTML/SVG plus GSAP, and the engine runs them in this order:
 4. **Self-check:** an audit for overflow, broken Thai words, safe area and fonts.
 5. **Render:** to MP4 via [HyperFrames](https://github.com/heygen-com/hyperframes) (headless Chrome).
 
-This repo holds the engine only. Consumer projects (`project/<name>/video.yaml` + `sequences/`) live beside it locally and are not published here.
+This repo holds the engine (`core/`) and generic tools built on it (`tools/`). Consumer projects (`project/<name>/video.yaml` + `sequences/`) live beside it locally and are not published here. Repo rules (what goes to `main`, what is published): `CLAUDE.md`.
 
 ## Layout
 
@@ -22,6 +22,9 @@ core/
   python/       PyThaiNLP newmm segmenter (uv project)
   fonts/ tokens/ thai/   bundled OFL fonts, design tokens, core Thai dictionary
   test/         bun test suite + fixtures
+tools/
+  sfx-mcp/      evidence-based SFX picker: Freesound search, ElevenLabs generation, measurements,
+                a Gemini "proxy ear", in-context checks, ranking (MCP server + CLI; README.md; bun install inside)
 ```
 
 ## Requirements

@@ -1,0 +1,42 @@
+# animator-core: repo rules
+
+**Ownership:** Claude maintains this repo. Shin, 2026-11-16: "repo นี้ AI คุมอยู่แล้ว อนุญาตให้เข้า main ได้ถ้าตรวจสอบแล้วเหมาะสม".
+
+**Scope:** these rules cover the `animator-core` repo only (`core/`, `tools/` and the root files). Projects under `project/<name>/` are separate nested repos with their own rules.
+
+## Committing to `main`
+
+When a commit or push is asked for, Claude may put it straight on `main` (no branch first) when **all** of these hold:
+
+1. **Tests and typecheck pass:**
+   - `cd core && bun test` has 0 failures, and `bunx tsc --noEmit -p core` is clean.
+   - The same holds for every touched package under `tools/` (`bun test` and `bunx tsc --noEmit -p .` inside it).
+2. **The staged diff has been read** (`git diff --cached --stat`, plus a look at anything unexpected):
+   - Only intended files are staged.
+   - No test-run churn. Known cases are `core/test/fixtures/skeleton/.hyperframes/video-state.json` and `history-id` in the same folder, which the skeleton render test rewrites on every run; restore them with `git checkout --` before committing.
+   - No secrets. Keys live only in `credential/`; never print or commit them.
+3. **Existing projects still build as before.** If the change touches `spec/`, `tts/`, `timing/`, `captions/` or the lexicon, rebuild one existing project with an empty credential dir (`ANIMTOOL_CREDENTIAL_DIR=<empty dir>`). It must succeed with no TTS calls, which proves no cache keys moved.
+4. **The change is finished work,** not WIP or an experiment.
+
+Use a **branch** (push it and tell Shin) instead when the work is:
+- WIP or experimental
+- a breaking change to the `video.yaml` spec, the kit API or the CLI
+- anything that fails a check above
+
+**Always:**
+- Never force-push `main` and never rewrite pushed history. Fix forward with a new commit.
+- Write conventional commit messages (`feat(core): …`, `fix(…)`, `test(…)`, `chore(…)`), with the attribution lines the session gives.
+
+## What is published
+
+The root `.gitignore` is a whitelist: `core/`, `tools/`, `.mcp.json`, this file, and the root `package.json` / `bun.lock` / `README.md`.
+
+**Never publish:** `project/`, `docs/`, `reports/`, `research_notes/`, `credential/`.
+
+`tools/` holds **generic** code only, with no project names, data or client content. Caches stay under `cache/`, which is ignored.
+
+## Layout
+
+- **`core/`**: the engine. Its manual is `core/skills/animtool/SKILL.md`.
+- **`tools/sfx-mcp/`**: the evidence-based SFX picker (an MCP server and CLI; see its `README.md`). Run `bun install` inside it after cloning. `.mcp.json` registers it.
+- **`project/<name>/`**: each project is meant to be its own nested private repo, which the whitelist ignores here.
