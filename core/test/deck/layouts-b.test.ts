@@ -4,7 +4,8 @@
 import { test, expect, beforeEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { LAYOUTS } from "../../src/deck/runtime/layouts/index.ts";
-import { FRAME, GEOMETRY } from "../../src/deck/runtime/motion.ts";
+import { buildSteps } from "../../src/deck/runtime/layouts/shared.ts";
+import { FRAME, GEOMETRY, MOTION } from "../../src/deck/runtime/motion.ts";
 import type { ImageRef, SlideCtx, SlideResult } from "../../src/deck/runtime/types.ts";
 import { gsap, type Box } from "../../src/kit/util.ts";
 import { createCamera } from "../../src/runtime/camera.ts";
@@ -415,6 +416,34 @@ test("figure has one hold plus one per spot, and maps spot rectangles to the dis
   expect(bare.root.querySelector(".l-figcap")).toBeNull();
 });
 
+test("figure sets a spot label right of its spot when it fits, else left of it, else under it", () => {
+  // fitted at C.w / 1600 (the width binds): the plate is the whole width of ctx.content, so plate px = box px
+  const src = { url: "wide.png", w: 1600, h: 400 };
+  const spots = [
+    { x: 10, y: 100, w: 100, h: 50, label: "Right of it" },
+    { x: 1400, y: 100, w: 100, h: 50, label: "Left of it" },
+    { x: 400, y: 100, w: 800, h: 50, label: "Under it" },
+  ];
+  const m = mount("figure", { params: { src, spots } });
+  const s = C.w / src.w;
+  const { pad, gap, label } = GEOMETRY.figure;
+  const ring = (i: number) => {
+    const sp = spots[i]!;
+    return { left: sp.x * s - pad, right: (sp.x + sp.w) * s + pad, top: sp.y * s - pad, bottom: (sp.y + sp.h) * s + pad };
+  };
+  const [r, l, u] = all(m, ".l-spot-label");
+  expect(parseFloat(r!.style.left)).toBeCloseTo(ring(0).right + gap, 3);
+  expect(parseFloat(r!.style.top)).toBeCloseTo(ring(0).top, 3);
+  // no room on the right: its right edge `gap` before the ring
+  expect(l!.style.left).toBe("");
+  expect(C.w - parseFloat(l!.style.right)).toBeCloseTo(ring(1).left - gap, 3);
+  expect(parseFloat(l!.style.top)).toBeCloseTo(ring(1).top, 3);
+  // room on neither side
+  expect(parseFloat(u!.style.left)).toBeCloseTo(ring(2).left, 3);
+  expect(parseFloat(u!.style.top)).toBeCloseTo(ring(2).bottom + gap, 3);
+  for (const e of [r, l, u]) expect(e!.style.maxWidth).toBe(`${label}px`);
+});
+
 test("figure fits wide and tall images inside ctx.content", () => {
   for (const src of [{ url: "wide.png", w: 4000, h: 1000 }, { url: "tall.png", w: 600, h: 1800 }]) {
     const m = mount("figure", { params: { src, caption: "A caption" } });
@@ -479,8 +508,8 @@ test("no text element is a flex or grid container, and none is named caption", (
   }
 });
 
-test.each(B)("%s is deterministic", (name) => {
-  const probe = mount(name);
+function deterministic(name: Name, o: { params?: Record<string, unknown>; derived?: string[] } = {}) {
+  const probe = mount(name, o);
   const times = [0];
   let prev = 0;
   for (const h of probe.holds) {
@@ -488,7 +517,73 @@ test.each(B)("%s is deterministic", (name) => {
     prev = h;
   }
   expectDeterministic(() => {
-    const m = mount(name);
+    const m = mount(name, o);
     return { el: m.root, tl: m.tl };
   }, times);
+}
+test.each(B)("%s is deterministic", (name) => deterministic(name));
+
+// The loader's caps (spec.ts): table 6 columns, columns and stats 4 items, timeline 8 phases. Holds and
+// determinism only: whether they fit ctx.content is measured in the browser (Task 20).
+const n8 = Array.from({ length: 8 }, (_, i) => i);
+const AT_CAP: [string, Name, Record<string, unknown>, string[], number][] = [
+  ["table", "table", {
+    columns: ["Area", "Today", "With the board", "Owner", "Measure", "Target"],
+    rows: [0, 1, 2, 3].map((r) => ["Area", "Today", "With the board", "Owner", "Measure", "Target"].map((c) => `${c} ${r + 1}`)),
+    build: "rows", emphasis: 5, widths: [1, 2, 2, 1, 2, 1],
+  }, [], 4],
+  ["columns", "columns", {
+    items: [0, 1, 2, 3].map((i) => ({ heading: `Step ${i + 1}`, text: `What happens in step ${i + 1}`, points: [`Point ${i + 1}a`, `Point ${i + 1}b`], icon: PAGE_SVG })),
+    arrows: true, build: "each",
+  }, [], 4],
+  ["stats", "stats", {
+    items: [{ value: 118, label: "Full" }, { value: 21, label: "Partial", suffix: " items" }, { value: "0.91–2.41M", label: "Range" }, { value: 2.41, decimals: 2, label: "Ratio" }],
+    build: "each",
+  }, ["2.41"], 4],
+  ["timeline (scaled)", "timeline", {
+    total: 24, unit: "M", build: "each",
+    phases: n8.map((i) => ({ label: `Phase ${i + 1}`, from: i * 3, to: i * 3 + 4 > 24 ? 24 : i * 3 + 4, note: `Note ${i + 1}` })),
+    milestones: [{ label: "Start", at: 0 }, { label: "Middle", at: 12 }, { label: "End", at: 24 }],
+  }, ["M", "1", "4", "7", "10", "13", "16", "19", "22"], 8],
+  ["timeline (blocks)", "timeline", {
+    total: 8, build: "each",
+    phases: n8.map((i) => ({ label: `Phase ${i + 1}` })),
+    milestones: [{ label: "Start", at: 0 }, { label: "End", at: 8 }],
+  }, [], 8],
+];
+test.each(AT_CAP)("%s at the loader's cap keeps one hold per press and is deterministic", (_label, name, params, derived, holds) => {
+  const m = mount(name, { params, derived });
+  expect(m.holds).toHaveLength(holds);
+  m.tl.totalTime(m.tl.duration(), true);
+  expect(all(m, ".l-tr, .l-col, .l-stat-label, .l-phase-head, .l-ms").every(shown)).toBe(true);
+  deterministic(name, { params, derived });
+});
+
+test("buildSteps enter: each calls it at its step's start (after the lead), all when the group's first element rises", () => {
+  const div = () => document.body.appendChild(document.createElement("div"));
+  const groups = [[div(), div()], [div()], [div(), div(), div()]];
+  const lead = (tl: gsap.core.Timeline) => { tl.to({}, { duration: 0.5 }); };
+  let marks = groups.map(() => ({ v: 0 }));
+  const seen: [number, number][] = [];
+  const enter = (tl: gsap.core.Timeline, i: number, at: number) => {
+    seen.push([i, at]);
+    tl.to(marks[i]!, { v: 1, duration: 0.1 }, at);
+  };
+  // each: times are in the step's own timeline, so 0 except after the lead in the first step
+  const each = buildSteps(groups, "each", lead, enter);
+  expect(seen).toEqual([[0, 0.5], [1, 0], [2, 0]]);
+  each.holds.forEach((h, k) => {
+    each.tl.totalTime(h, true);
+    expect({ k, v: marks.map((x) => x.v) }).toEqual({ k, v: marks.map((_, i) => (i <= k ? 1 : 0)) });
+  });
+  // all: one step; group i starts when its first element rises (elements before it × MOTION.stagger after the lead)
+  seen.length = 0;
+  marks = groups.map(() => ({ v: 0 }));
+  const one = buildSteps(groups, "all", lead, enter);
+  expect(seen.map(([i]) => i)).toEqual([0, 1, 2]);
+  seen.forEach(([, at], k) => expect(at).toBeCloseTo(0.5 + [0, 2, 3][k]! * MOTION.stagger, 9));
+  one.tl.totalTime(0.5, true);
+  expect(marks.map((x) => x.v)).toEqual([0, 0, 0]);
+  one.tl.totalTime(one.holds[0]!, true);
+  expect(marks.map((x) => x.v)).toEqual([1, 1, 1]);
 });

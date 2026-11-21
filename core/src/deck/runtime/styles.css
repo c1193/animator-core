@@ -411,7 +411,9 @@ html, body {
   line-height: 1.2;
   color: var(--deck-ink);
 }
+/* pre-wrap: a space the yaml puts inside a prefix or suffix (" units") is kept */
 .l-stat-affix {
+  white-space: pre-wrap;
   padding-bottom: 0.2em;
   font-size: calc(var(--l-stat-size) / 2);
   font-weight: 600;
