@@ -304,7 +304,7 @@ test("layout slides use the module of their layout, and ctx.content follows chro
 });
 
 test("keys map to navigation events", () => {
-  const k = (key: string, o: { shiftKey?: boolean; repeat?: boolean } = {}) => keyToNav({ key, shiftKey: false, repeat: false, ...o }, 5);
+  const k = (key: string, o: { shiftKey?: boolean; repeat?: boolean } = {}) => keyToNav({ key, code: "", shiftKey: false, repeat: false, ...o }, 5);
   expect(k("ArrowRight")).toEqual({ type: "next", at: 5, repeat: false });
   expect(k(" ")?.type).toBe("next");
   expect(k("PageDown")?.type).toBe("next");
@@ -324,6 +324,23 @@ test("keys map to navigation events", () => {
   expect(k("7", { repeat: true })).toBeNull();
   expect(k("ArrowRight", { repeat: true })).toEqual({ type: "next", at: 5, repeat: true });
   expect(k("x")).toBeNull();
+});
+
+test("letter and digit keys work with a Thai keyboard layout active", () => {
+  // Kedmanee: KeyB types "ิ", KeyO "น", KeyK "า", Period "ใ", Digit1 "ๅ", Digit2 "/" (ASCII, still not a digit)
+  const k = (key: string, code: string) => keyToNav({ key, code, shiftKey: false, repeat: false }, 5);
+  expect(k("ิ", "KeyB")?.type).toBe("blank");
+  expect(k("น", "KeyO")?.type).toBe("overview");
+  expect(k("า", "KeyK")?.type).toBe("pause");
+  expect(k("ใ", "Period")?.type).toBe("blank");
+  expect(k("ๅ", "Digit1")).toEqual({ type: "digit", d: "1", at: 5 });
+  expect(k("/", "Digit2")).toEqual({ type: "digit", d: "2", at: 5 });
+  expect(k("ร", "KeyI")).toBeNull();
+  // a Latin layout keeps its labels (e.key wins when it is a Latin letter)
+  expect(k("b", "KeyN")?.type).toBe("blank");
+  // numpad digits follow e.key (NumLock off: Numpad1 is End)
+  expect(k("3", "Numpad3")).toEqual({ type: "digit", d: "3", at: 5 });
+  expect(k("End", "Numpad1")?.type).toBe("end");
 });
 
 // Last: this deck keeps its window listeners for the rest of the file.
@@ -352,4 +369,8 @@ test("window keys drive the deck; reload keys are blocked; o without an overview
   expect((host.querySelector(".deck-blank") as HTMLElement).style.display).toBe("block");
   press("b");
   expect((host.querySelector(".deck-blank") as HTMLElement).style.display).toBe("none");
+  press("ิ", { code: "KeyB" });                               // the same key with a Thai layout active
+  expect((host.querySelector(".deck-blank") as HTMLElement).style.display).toBe("block");
+  press("b");
+  expect(press("พ", { code: "KeyR", ctrlKey: true }).defaultPrevented).toBe(true);
 });

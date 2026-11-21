@@ -62,9 +62,23 @@ const KEYS: Record<string, KeyType> = {
   o: "overview", b: "blank", ".": "blank", k: "pause",
 };
 
+/**
+ * A key's name for the deck: e.key for named keys and Latin characters (lower case); with a non-Latin layout
+ * active (Thai types "ิ" on B) the physical key from e.code. The digit row is always its digit: Thai Kedmanee
+ * types "/" on 2, AZERTY "é".
+ */
+function keyName(e: Pick<KeyboardEvent, "key" | "code">): string {
+  const row = /^Digit([0-9])$/.exec(e.code ?? "");
+  if (row) return row[1]!;
+  if (e.key.length !== 1) return e.key;
+  if (/^[\x20-\x7e]$/.test(e.key)) return e.key.toLowerCase();
+  const letter = /^Key([A-Z])$/.exec(e.code ?? "");
+  return letter ? letter[1]!.toLowerCase() : e.code === "Period" ? "." : e.key;
+}
+
 /** The navigation event of a key (no modifiers but Shift), or null. Shared by the deck window and the presenter. */
-export function keyToNav(e: Pick<KeyboardEvent, "key" | "shiftKey" | "repeat">, at: number): NavEvent | null {
-  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+export function keyToNav(e: Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "repeat">, at: number): NavEvent | null {
+  const key = keyName(e);
   const type: KeyType | undefined = key === "ArrowRight" ? (e.shiftKey ? "nextSlide" : "next")
     : key === "ArrowLeft" ? (e.shiftKey ? "prevSlide" : "prev")
     : KEYS[key];
@@ -340,8 +354,8 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   function onKey(e: KeyboardEvent): void {
     if (!host.isConnected) return;
     wake();
-    const key = e.key.toLowerCase();
-    if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && key === "r")) {
+    const key = keyName(e);
+    if (key === "F5" || ((e.ctrlKey || e.metaKey) && key === "r")) {
       e.preventDefault();
       return;
     }
