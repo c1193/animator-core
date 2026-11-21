@@ -1,0 +1,57 @@
+// Live deck contract shared by the browser runtime, the classic layouts and scenes.
+// Browser code. Every slide kind (classic layout, scene, video) is a SlideModule: mount() returns a paused
+// timeline plus its holds, and the player knows only timelines and holds (a video slide brings its own Driver).
+import type { Box, Timeline } from "../../kit/util.ts";
+import type { SafeArea } from "../../runtime/safe-area.ts";
+import type { Camera, TextHelper } from "../../runtime/types.ts";
+
+export interface Driver {
+  /** Plays from the current time to `t` (seconds of the slide timeline), then resolves. */
+  playTo(t: number): Promise<void>;
+  /** Shows the state at `t` with no animation; resolves when that frame is on screen. */
+  settle(t: number): Promise<void>;
+  /** Stops any playTo in flight where it is (its promise resolves). */
+  cancel(): void;
+  /** Optional pause/resume of a playTo in flight (video slides). */
+  togglePause?(): void;
+}
+export interface SlideCtx {
+  size: { w: number; h: number };
+  aspect: "16:9";
+  safe: SafeArea;
+  /** The area a slide may fill: below the page frame, or the safe area when the slide has chrome: false. */
+  content: Box;
+  text: TextHelper;
+  camera: Camera;
+  gsap: typeof import("gsap").gsap;
+  params: Record<string, unknown>;
+  /** the deck's brand (logo, footer), for layouts that show it */
+  brand?: { logo?: ImageRef; footer?: string };
+}
+/** enter/leave: called by the player when the slide becomes / stops being the current one. dispose: on unmount. */
+export interface SlideResult { tl: Timeline; holds?: number[]; driver?: Driver; enter?(): void; leave?(): void; dispose?(): void }
+export interface SlideModule {
+  texts?: string[] | ((params: Record<string, unknown>) => string[]);
+  mount(root: HTMLElement, ctx: SlideCtx): Timeline | SlideResult;
+}
+export interface ImageRef { url: string; w: number; h: number }
+export interface SlideData {
+  id: string;
+  /** a key of LAYOUTS, or "scene" */
+  layout: string;
+  title?: string; tag?: string; notes?: string;
+  transition: "swap" | "cut";
+  budget?: number;
+  chrome: boolean;
+  appendix: boolean;
+  params: Record<string, unknown>;
+}
+export interface DeckData {
+  title: string;
+  size: { w: 1920; h: 1080 };
+  aspect: "16:9";
+  lang: string;
+  brand?: { logo?: ImageRef; footer?: string };
+  slides: SlideData[];          // main slides first, then appendix slides
+  segments: Record<string, string[]>;
+}
