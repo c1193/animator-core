@@ -128,6 +128,11 @@ test("deck.pdf has one page per slide and contact.png exists", () => {
   expect(basic.pdf).toBe(join(work, "basic/deck.pdf"));
   expect(readFileSync(basic.pdf, "latin1").startsWith("%PDF-")).toBe(true);
   expect(pdfPages(basic.pdf)).toBe(6);
+  // 1920×1080 px pages (1440×810 pt at 96 px per inch), each holding its still at full size
+  const raw = readFileSync(basic.pdf, "latin1");
+  expect((raw.match(/\/MediaBox\s*\[[^\]]*\]/g) ?? []).map((b) => b.replace(/\s+/g, " "))).toEqual(Array(6).fill("/MediaBox [0 0 1440 810]"));
+  expect((raw.match(/\/Width 1920\b/g) ?? []).length).toBe(6);
+  expect((raw.match(/\/Height 1080\b/g) ?? []).length).toBe(6);
   expect(pdfPages(audited.pdf)).toBe(5);
   expect(basic.contact).toBe(join(work, "basic/contact.png"));
   // 6 slides at 5 per row, cut to the sheet: 32 px margins, 384×216 thumbnails 24 px apart, a 44 px caption under each
