@@ -106,11 +106,13 @@ test("segmentDeck sends Thai strings to the segmenter", async () => {
   const spy = spyOn(Bun, "spawn");
   try {
     const thai = "ใบอนุญาต 28 ใบ";
-    const map = await segmentDeck([thai, "a b", thai]);
+    const map = await segmentDeck([thai, "a b", thai, "ดูแดชบอร์ด"]);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(map[thai].join("")).toBe(thai);
     expect(map[thai].length).toBeGreaterThan(1);
     expect(map["a b"]).toEqual(["a", " ", "b"]);
+    // The core dict is the default: without it newmm gives "ดู", "แด", "ช", "บอร์ด".
+    expect(map["ดูแดชบอร์ด"]).toEqual(["ดู", "แดชบอร์ด"]);
   } finally {
     spy.mockRestore();
   }
