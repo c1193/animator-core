@@ -385,7 +385,9 @@ html, body {
 /*
  * stats: equal shares of ctx.content in one row, set across its middle, each figure on a rule with the accent tab.
  * The number is --l-stat-size (stats.ts sets it from GEOMETRY.stats.size, the size the kit counter is drawn at);
- * the counter colours itself with --ink, pointed here at the deck ink.
+ * the counter colours itself with --ink, pointed here at the deck ink. A value with decimals or below 0 rolls on
+ * the layout's own roller (.l-roll), sized in em of that font size with the kit counter's proportions: a digit
+ * 0.62 wide, a cell 1.2 tall, a separator 0.28 wide.
  */
 .layout-stats {
   flex-direction: row;
@@ -410,6 +412,33 @@ html, body {
   font-weight: 700;
   line-height: 1.2;
   color: var(--deck-ink);
+}
+.l-roll {
+  display: flex;
+  align-items: flex-end;
+}
+.l-roll > div {
+  height: 1.2em;
+  line-height: 1.2em;
+  text-align: center;
+}
+.l-roll-digit {
+  position: relative;
+  width: 0.62em;
+  overflow: hidden;
+}
+.l-roll-strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+}
+.l-roll-strip > div {
+  height: 1.2em;
+  line-height: 1.2em;
+}
+.l-roll-sep, .l-roll-point {
+  width: 0.28em;
 }
 /* pre-wrap: a space the yaml puts inside a prefix or suffix (" units") is kept */
 .l-stat-affix {

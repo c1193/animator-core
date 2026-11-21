@@ -54,7 +54,6 @@ const SAMPLES: Record<Name, Sample> = {
       ],
       build: "each",
     },
-    derived: ["2.50"],
   },
   timeline: {
     params: {
@@ -138,6 +137,26 @@ function counterText(el: Element): string {
   }
   return out;
 }
+
+/** The number the stats roller shows: each visible digit column decoded from its strip offset (a share of its 11
+ * cells), the sign, separators and point as they are. */
+function rollText(el: Element): string {
+  const r = el.matches(".l-roll") ? el : el.querySelector(".l-roll")!;
+  let out = "";
+  for (const c of r.children as HTMLCollectionOf<HTMLElement>) {
+    if (c.style.opacity === "0") continue;
+    if (!c.classList.contains("l-roll-digit")) {
+      out += c.textContent;
+      continue;
+    }
+    const ty = Number(/translateY\((-?[\d.]+)%\)/.exec(c.querySelector<HTMLElement>(".l-roll-strip")!.style.transform)![1]);
+    out += String(Math.round((-ty * 11) / 100) % 10);
+  }
+  return out;
+}
+
+/** Shown share of an element (autoAlpha: hidden = 0). */
+const alpha = (e: HTMLElement) => (e.style.visibility === "hidden" ? 0 : Number(e.style.opacity || 1));
 
 test("LAYOUTS has the five layouts of this set", () => {
   for (const name of B) expect(typeof LAYOUTS[name]?.mount).toBe("function");
@@ -269,17 +288,69 @@ test("stats: prefix and suffix are static text; decimals are respected; thousand
     { value: 2.5, decimals: 2, label: "Hours saved" },
     { value: 7, decimals: 1, label: "Crews" },
   ];
-  const m = mount("stats", { params: { items }, derived: ["2.50", "7.0"] });
+  const m = mount("stats", { params: { items } });
   const [a, b, c] = all(m, ".l-stat");
+  m.tl.totalTime(0, true);
+  expect([rollText(b!), rollText(c!)]).toEqual(["0.00", "0.0"]);
   m.tl.totalTime(m.holds[0]!, true);
   expect(counterText(a!)).toBe("1,200");
   expect([...a!.querySelectorAll(".l-stat-affix")].map((e) => e.textContent)).toEqual(["~", "+"]);
   expect([...a!.querySelector(".l-stat-value")!.children].map((e) => e.className)).toEqual(["l-stat-affix", "k-counter", "l-stat-affix"]);
   expect(a!.querySelector(".l-stat-note")!.textContent).toBe("Across all sites");
-  // the kit counter rolls whole numbers only: a value with decimals is shown as text, formatted
-  expect(b!.querySelector(".k-counter")).toBeNull();
-  expect(b!.querySelector(".l-stat-text")!.textContent).toBe("2.50");
-  expect(c!.querySelector(".l-stat-text")!.textContent).toBe("7.0");
+  // the kit counter rolls whole numbers only: a value with decimals rolls on the deck's roller, as many as asked
+  expect([b, c].map((e) => e!.querySelector(".k-counter"))).toEqual([null, null]);
+  expect([rollText(b!), rollText(c!)]).toEqual(["2.50", "7.0"]);
+  expect(m.root.querySelector(".l-stat-text")).toBeNull();
+});
+
+test("stats rolls decimals and values below 0 from 0, decimals respected", () => {
+  const cases: [Record<string, unknown>, string, string][] = [
+    [{ value: 2.5, decimals: 1 }, "0.0", "2.5"],
+    [{ value: 0.75 }, "0.00", "0.75"],                       // no `decimals`: as many as the yaml number has
+    [{ value: 2.567, decimals: 1 }, "0.0", "2.6"],
+    [{ value: 1234.5, decimals: 1 }, "0.0", "1,234.5"],
+    [{ value: -12 }, "−0", "−12"],
+    [{ value: -3.5, decimals: 2 }, "−0.00", "−3.50"],
+  ];
+  for (const [v, start, end] of cases) {
+    const m = mount("stats", { params: { items: [{ ...v, label: "A figure" }] } });
+    const r = m.root.querySelector<HTMLElement>(".l-roll")!;
+    expect(m.root.querySelector(".k-counter")).toBeNull();
+    m.tl.totalTime(0, true);
+    expect({ v, text: rollText(r) }).toEqual({ v, text: start });
+    // on its way: below the value in size (sign aside)
+    m.tl.totalTime(m.holds[0]! / 3, true);
+    const mid = Number(rollText(r).replace(/[−,]/g, ""));
+    expect(mid).toBeLessThan(Number(end.replace(/[−,]/g, "")));
+    m.tl.totalTime(m.holds[0]!, true);
+    expect({ v, text: rollText(r) }).toEqual({ v, text: end });
+    // the digit windows clip their strips on purpose (the audit's opt-out, as the kit counter's)
+    for (const d of r.querySelectorAll<HTMLElement>(".l-roll-digit")) expect(d.dataset.audit).toBe("clip-ok");
+  }
+});
+
+test("stats: the number rises with the deck entrance, one stagger after its prefix (kit counter and roller)", () => {
+  const items = [{ value: 118, prefix: "~", label: "Jobs closed" }, { value: 2.5, decimals: 1, prefix: "~", label: "Hours saved" }];
+  const m = mount("stats", { params: { items } });
+  for (const item of all(m, ".l-stat")) {
+    const prefix = item.querySelector<HTMLElement>(".l-stat-affix")!;
+    const num = item.querySelector<HTMLElement>(".k-counter, .l-roll")!;
+    // every layer of the number (the kit counter's body inside its box): one entrance, not two stacked
+    const layers = [num, ...num.querySelectorAll<HTMLElement>(":scope > .k-counter-body")];
+    const read = (els: HTMLElement[]) => ({
+      y: els.reduce((s, e) => s + Number(gsap.getProperty(e, "y")), 0),
+      a: els.reduce((s, e) => s * alpha(e), 1),
+    });
+    m.tl.totalTime(0, true);
+    expect(read(layers)).toEqual({ y: MOTION.rise, a: 0 });
+    for (let t = MOTION.stagger; t <= m.holds[0]!; t += 0.02) {
+      m.tl.totalTime(t, true);
+      const got = read(layers);
+      m.tl.totalTime(t - MOTION.stagger, true);
+      const want = read([prefix]);
+      expect({ t, y: got.y, a: got.a }).toEqual({ t, y: expect.closeTo(want.y, 3), a: expect.closeTo(want.a, 3) });
+    }
+  }
 });
 
 test("stats build: each brings one item per press, and its number rolls on that press", () => {
@@ -477,9 +548,10 @@ test("hold counts: one per press for every build mode", () => {
 test.each(B)("every string %s shows goes through ctx.text.th", (name) => {
   const m = mount(name);
   for (const s of given(SAMPLES[name].params)) expect({ s, n: m.calls.filter((c) => c === s).length }).toEqual({ s, n: 1 });
-  // and nothing else reaches the page (the kit counter's digit strips aside); order aside, the same characters
+  // and nothing else reaches the page (the digit strips of the kit counter and the roller aside); order aside, the
+  // same characters
   const copy = m.root.cloneNode(true) as HTMLElement;
-  for (const k of copy.querySelectorAll(".k-counter")) k.remove();
+  for (const k of copy.querySelectorAll(".k-counter, .l-roll")) k.remove();
   const chars = (s: string) => [...s.replace(/\s/g, "")].sort().join("");
   expect(chars(copy.textContent!)).toBe(chars(m.calls.join("")));
 });
@@ -537,9 +609,9 @@ const AT_CAP: [string, Name, Record<string, unknown>, string[], number][] = [
     arrows: true, build: "each",
   }, [], 4],
   ["stats", "stats", {
-    items: [{ value: 118, label: "Full" }, { value: 21, label: "Partial", suffix: " items" }, { value: "0.91–2.41M", label: "Range" }, { value: 2.41, decimals: 2, label: "Ratio" }],
+    items: [{ value: 118, label: "Full" }, { value: 21, label: "Partial", suffix: " items" }, { value: "0.91–2.41M", label: "Range" }, { value: -2.41, decimals: 2, label: "Ratio" }],
     build: "each",
-  }, ["2.41"], 4],
+  }, [], 4],
   ["timeline (scaled)", "timeline", {
     total: 24, unit: "M", build: "each",
     phases: n8.map((i) => ({ label: `Phase ${i + 1}`, from: i * 3, to: i * 3 + 4 > 24 ? 24 : i * 3 + 4, note: `Note ${i + 1}` })),
