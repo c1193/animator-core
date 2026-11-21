@@ -1,0 +1,102 @@
+/*
+ * Live deck structure. Colours and sizes come from core/tokens/deck.css; positions of the page frame come from
+ * FRAME (motion.ts) as inline styles; the player writes the stage transform and each slide's visibility inline.
+ * DOM: host.deck-host > #stage > .deck-bg + .seq[data-seq] > (.deck-chrome) + .world; host > .deck-blank.
+ */
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--deck-bg);
+}
+
+/* The window; #stage is scaled and centred in it by the player (fit()). */
+.deck-host {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--deck-bg);
+}
+#stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+  font-family: var(--font-body);
+  color: var(--deck-ink);
+}
+.deck-bg {
+  position: absolute;
+  inset: 0;
+  background: var(--deck-bg);
+}
+.seq, .world {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.seq {
+  overflow: hidden;
+}
+
+/* Page frame. Text holders are blocks (never flex containers: spaces between word spans must survive). */
+.deck-chrome {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.deck-tag, .deck-title, .deck-footer {
+  position: absolute;
+  box-sizing: border-box;
+}
+.deck-chip {
+  display: inline-block;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 18px;
+  border: 2px solid var(--deck-accent);
+  border-radius: 999px;
+  color: var(--deck-accent);
+  font-size: var(--fs-chip);
+  font-weight: 600;
+  line-height: 44px;
+  white-space: nowrap;
+}
+.deck-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-deck-title);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--deck-ink);
+}
+.deck-footer {
+  font-size: var(--fs-deck-small);
+  line-height: 40px;
+  color: var(--deck-ink-soft);
+}
+.deck-footer-text, .deck-page {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+.deck-footer-text {
+  left: 0;
+}
+.deck-page {
+  font-variant-numeric: tabular-nums;
+}
+
+/* B or . : black over everything, letterbox included. */
+.deck-blank {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  z-index: 10;
+}
+
+/* The player sets data-idle on <html> when the mouse has not moved for 2 s. */
+html[data-idle], html[data-idle] * {
+  cursor: none !important;
+}

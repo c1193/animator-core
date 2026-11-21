@@ -1,0 +1,19 @@
+/*
+ * Live deck tokens, linked after tokens.css (so --fs-chip here wins for decks). Same rule as tokens.css:
+ * plain literals (hex, px, unitless) under the aspect selector, because the audit reads them back as raw strings.
+ * A deck's theme.css overrides them with the same selector. Provisional values: tuned on the gallery stills.
+ * Legibility after screen-share compression: no text below 28 px, no rule below 2 px, secondary text not light grey.
+ */
+:root[data-aspect="16:9"] {
+  --deck-bg: #f5f2ec;        /* the stage ground, shared by every slide and the letterbox */
+  --deck-ink: #1b2130;       /* text */
+  --deck-ink-soft: #485165;  /* secondary text: still dark enough to survive compression */
+  --deck-accent: #2e6db4;    /* the one accent */
+  --deck-rule: #8b93a3;      /* rules, table lines, plate borders (drawn >= 2 px) */
+  --deck-plate: #ffffff;     /* cards and plates on the ground */
+
+  --fs-deck-title: 60px;
+  --fs-deck-body: 36px;
+  --fs-deck-small: 28px;
+  --fs-chip: 28px;
+}
