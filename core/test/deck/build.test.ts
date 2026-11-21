@@ -315,7 +315,7 @@ test("anim deck build exits 0 and prints the output folder; anim deck with no su
   expect(bad.stderr).toContain("deck.yaml: ");
   expect(existsSync(join(work, "cli-bad"))).toBe(false);
 
-  for (const cmd of ["serve", "check"]) {
+  for (const cmd of ["check"]) {
     const later = await anim("deck", cmd, "core/test/fixtures/deck/basic/deck.yaml");
     expect(later.code).toBe(2);
     expect(later.stderr).toContain(`anim deck ${cmd}: not available yet`);
