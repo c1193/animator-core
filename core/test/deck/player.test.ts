@@ -261,10 +261,12 @@ test("the hash follows every settle and uses replaceState", async () => {
 
 test("the hash is neither read nor written with hash: false", async () => {
   history.replaceState(null, "", "#b/1");
-  const deck = await start(ids("a", "b"), fakes({ a: [1], b: [1] }));
+  const deck = await start(ids("a", "b"), fakes({ a: [1, 2], b: [1] }));
   expect(deck.state().slide).toBe(0);
-  await deck.goto("b");
-  expect(location.hash).toBe("#b/1");
+  expect(location.hash).toBe("#b/1");     // the start settle on a/1 does not write "#a/1"
+  await deck.goto("a", 1);
+  expect(deck.state()).toMatchObject({ slide: 0, hold: 1 });
+  expect(location.hash).toBe("#b/1");     // nor does a later settle ("#a/2")
 });
 
 test("a mount error names the slide", async () => {
