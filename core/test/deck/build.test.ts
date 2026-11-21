@@ -228,6 +228,35 @@ test("a rebuild replaces the earlier build; a folder that is not a deck build is
   expect((await buildDeck(deckPath, empty)).dir).toBe(empty);
 });
 
+test("a failed start shows an error box in the page and is rethrown", async () => {
+  const boom = 'export function mount() { throw new Error("boom at mount"); }\n';
+  const deckPath = tempDeck("boom", `${META}slides:\n  - id: boom\n    scene: scenes/boom.ts\n`, { "scenes/boom.ts": boom });
+  const b = await buildDeck(deckPath, join(work, "boom", "out"));
+  // Run the bundle in a plain Bun process with happy-dom: under bun test the rethrown rejection fails the test itself.
+  const registrator = Bun.resolveSync("@happy-dom/global-registrator", CORE);
+  const page = join(work, "boom", "page.ts");
+  writeFileSync(page, `import { GlobalRegistrator } from ${JSON.stringify(registrator)};
+import { readFileSync } from "node:fs";
+GlobalRegistrator.register();
+const fonts = { ready: Promise.resolve(), check: () => true, load: () => Promise.resolve([]) };
+Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+document.body.innerHTML = '<div id="root"></div>';
+let rethrown = "";
+process.on("unhandledRejection", (e) => { rethrown = e instanceof Error ? e.message : String(e); });
+(0, eval)(readFileSync(${JSON.stringify(join(b.dir, "bundle.js"))}, "utf8"));
+for (let i = 0; i < 300 && !(rethrown && document.querySelector(".deck-error")); i++) await new Promise((r) => setTimeout(r, 10));
+console.log(JSON.stringify({ box: document.querySelector(".deck-error")?.textContent ?? null, rethrown }));
+`);
+  const p = Bun.spawn([process.execPath, page], { cwd: join(work, "boom"), stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  if (code !== 0) console.log(stderr.slice(-2000));
+  expect(code).toBe(0);
+  expect(JSON.parse(stdout.trim().split("\n").pop()!)).toEqual({
+    box: 'The deck failed to start.\nslide "boom": boom at mount',
+    rethrown: 'slide "boom": boom at mount',
+  });
+});
+
 test("anim deck build exits 0 and prints the output folder; anim deck with no subcommand exits 2 with usage", async () => {
   const out = join(work, "cli");
   const r = await anim("deck", "build", "core/test/fixtures/deck/basic/deck.yaml", "--out", out);
