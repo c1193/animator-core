@@ -51,7 +51,8 @@ function agendaSample(n: number, current?: number): Sample {
 }
 /**
  * The loader's caps (spec.ts): bullets 8 items, agenda 12. These samples check holds, determinism and styles, not
- * fit: the bullets one (8 items, 4 sub lines) runs past ctx.content in Chrome, which nothing reports yet (Task 20).
+ * fit: the bullets one (8 items, 4 sub lines in all) runs past ctx.content in Chrome, and the check does not report
+ * that (it flags text past its own box or the stage, not ctx.content).
  */
 const AT_CAP: [Name, Sample][] = [["bullets", bulletsSample(8, 2, "each")], ["agenda", agendaSample(12, 9)]];
 
