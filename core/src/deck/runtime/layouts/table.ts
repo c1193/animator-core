@@ -44,9 +44,10 @@ export const table: SlideModule = {
 
 /** Steps `table`'s font size down while it is taller than `maxH`. Nothing laid out (offsetHeight 0): no-op. */
 function stepDown(table: HTMLElement, maxH: number): void {
-  if (!(table.offsetHeight > maxH)) return;
+  const view = table.ownerDocument.defaultView;
+  if (!view || !(table.offsetHeight > maxH)) return;
   const { step, floor } = GEOMETRY.table;
-  let size = parseFloat(getComputedStyle(table).fontSize);
+  let size = parseFloat(view.getComputedStyle(table).fontSize);
   while (table.offsetHeight > maxH && size > floor) {
     size = Math.max(floor, size - step);
     table.style.fontSize = `${n3(size)}px`;
