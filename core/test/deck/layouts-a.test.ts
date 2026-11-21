@@ -191,6 +191,11 @@ test("no text element is a flex or grid container", () => {
         expect({ name, text: span.parentElement!.textContent, display }).toEqual({ name, text: span.parentElement!.textContent, display: expect.not.stringMatching(/flex|grid/) });
       }
     }
+    // the long-list steps in styles.css answer to the hooks the layouts set
+    expect(getComputedStyle(box(mount("agenda", { sample: agendaSample(12) }))).display).toBe("grid");
+    expect(getComputedStyle(box(mount("agenda", { sample: agendaSample(LISTS.agendaSplit - 1) }))).display).toBe("flex");
+    const pad = (s: Sample) => getComputedStyle(mount("bullets", { sample: s }).root.querySelector(".l-item")!).paddingTop;
+    expect(pad(bulletsSample(LISTS.bulletsCompact + 1))).not.toBe(pad(bulletsSample(LISTS.bulletsCompact)));
   } finally {
     style.remove();
   }
