@@ -211,6 +211,20 @@ html, body {
   line-height: 1.4;
   color: var(--deck-ink-soft);
 }
+/* bullets past LISTS.bulletsCompact rows (items + sub lines, motion.ts): one step down, so 8 items fit */
+.layout-bullets.is-compact .l-item {
+  padding: 10px 0 12px;
+}
+.layout-bullets.is-compact .l-text {
+  font-size: var(--fs-deck-body);
+  line-height: 1.3;
+}
+.layout-bullets.is-compact .l-subline {
+  margin-top: 2px;
+  padding-left: 32px;
+  font-size: var(--fs-deck-small);
+  line-height: 1.35;
+}
 
 /* agenda: number, label, tag chip, minutes; with a current row the others step back to --deck-ink-soft */
 .l-row {
@@ -258,6 +272,25 @@ html, body {
 .l-row[data-current="true"] .l-label {
   font-weight: 600;
   color: var(--deck-accent);
+}
+/* agenda from LISTS.agendaSplit items (motion.ts): two columns, the left one filled first; agenda.ts sets --l-rows */
+.layout-agenda.is-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--l-rows), auto);
+  grid-auto-flow: column;
+  align-content: start;
+  column-gap: 96px;
+}
+.layout-agenda.is-split .l-row {
+  grid-template-columns: 56px minmax(0, 1fr) auto auto;
+  column-gap: 24px;
+}
+.layout-agenda.is-split .l-num, .layout-agenda.is-split .l-label {
+  font-size: var(--fs-deck-body);
+}
+.layout-agenda.is-split .l-minutes {
+  font-size: var(--fs-deck-small);
 }
 
 /* B or . : black over everything, letterbox included. */

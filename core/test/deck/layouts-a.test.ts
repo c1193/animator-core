@@ -4,7 +4,7 @@ import { test, expect, beforeEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { LAYOUTS } from "../../src/deck/runtime/layouts/index.ts";
 import { buildSteps, textEl } from "../../src/deck/runtime/layouts/shared.ts";
-import { FRAME } from "../../src/deck/runtime/motion.ts";
+import { FRAME, LISTS } from "../../src/deck/runtime/motion.ts";
 import type { ImageRef, SlideCtx, SlideResult } from "../../src/deck/runtime/types.ts";
 import { gsap } from "../../src/kit/util.ts";
 import { createCamera } from "../../src/runtime/camera.ts";
@@ -36,6 +36,22 @@ const SAMPLES: Record<Name, Sample> = {
   end: { title: "Thank you", params: { lines: ["hello@example.com", "example.com/field"] } },
 };
 
+/** `n` bullets (invented), the first `subs` of them with two sub lines each. */
+function bulletsSample(n: number, subs = 0, build: "all" | "each" = "all"): Sample {
+  const items = Array.from({ length: n }, (_, i) => (i < subs ? { text: `Change ${i + 1} for the crews`, sub: [`Site note ${i + 1}a`, `Site note ${i + 1}b`] } : `Change ${i + 1} for the crews`));
+  return { params: { items, build } };
+}
+/** An agenda of `n` items (invented): a tag on every third, minutes on all; `current` optional. */
+function agendaSample(n: number, current?: number): Sample {
+  const items = Array.from({ length: n }, (_, i) => ({ label: `Section ${i + 1} of the plan`, ...(i % 3 === 1 ? { tag: `Part ${i + 1}` } : {}), minutes: 5 + (i % 3) * 5 }));
+  return {
+    params: { items, ...(current === undefined ? {} : { current }) },
+    derived: items.flatMap((it, i) => [String(i + 1), `${it.minutes} min`]),
+  };
+}
+/** The loader's caps (spec.ts): bullets 8 items, agenda 12. */
+const AT_CAP: [Name, Sample][] = [["bullets", bulletsSample(8, 2, "each")], ["agenda", agendaSample(12, 9)]];
+
 /** Every string leaf of the sample (what a deck.yaml slide gives the layout), in order. */
 function given(s: Sample): string[] {
   const out: string[] = s.title ? [s.title] : [];
@@ -55,8 +71,8 @@ const SAFE_BOX = { x: SAFE.left, y: SAFE.top, w: 1920 - SAFE.left - SAFE.right, 
 interface Mounted { root: HTMLElement; tl: gsap.core.Timeline; holds: number[]; calls: string[] }
 
 /** Mounts layout `name` on a fresh root, the way the player would (title and end have chrome off). */
-function mount(name: Name, o: { params?: Record<string, unknown>; brand?: SlideCtx["brand"] } = {}): Mounted {
-  const s = SAMPLES[name];
+function mount(name: Name, o: { params?: Record<string, unknown>; brand?: SlideCtx["brand"]; sample?: Sample } = {}): Mounted {
+  const s = o.sample ?? SAMPLES[name];
   const root = document.createElement("div");
   document.body.append(root);
   const t = textCtx([...given(s), ...(s.derived ?? [])]);
@@ -113,6 +129,44 @@ test("bullets: at hold k exactly k+1 items are visible", () => {
   expect(items[1]!.querySelectorAll(".l-subline")).toHaveLength(2);
 });
 
+// Long lists: the loader accepts up to 8 bullets and 12 agenda items, more than fit ctx.content at full size.
+// The layouts mark the count (data-n) and step to a compact list / two columns past LISTS; styles.css sizes them.
+const box = (m: Mounted) => m.root.querySelector<HTMLElement>(".deck-layout")!;
+
+test("bullets: more than LISTS.bulletsCompact rows (items + sub lines) take the compact step", () => {
+  const k = LISTS.bulletsCompact;
+  const at = (s: Sample) => {
+    const b = box(mount("bullets", { sample: s }));
+    return { n: b.dataset.n, compact: b.classList.contains("is-compact") };
+  };
+  expect(at(bulletsSample(k))).toEqual({ n: String(k), compact: false });
+  expect(at(bulletsSample(k + 1))).toEqual({ n: String(k + 1), compact: true });
+  // sub lines count as rows: k - 2 items, one with two sub lines = k rows; k - 1 items with one = k + 1
+  expect(at(bulletsSample(k - 2, 1))).toEqual({ n: String(k - 2), compact: false });
+  expect(at(bulletsSample(k - 1, 1))).toEqual({ n: String(k - 1), compact: true });
+});
+
+test("agenda: LISTS.agendaSplit items or more are set in two columns, the left one filled first", () => {
+  const k = LISTS.agendaSplit;
+  const short = box(mount("agenda", { sample: agendaSample(k - 1) }));
+  expect(short.dataset.n).toBe(String(k - 1));
+  expect(short.classList.contains("is-split")).toBe(false);
+  expect(short.style.getPropertyValue("--l-rows")).toBe("");
+  for (const n of [k, k + 1, 12]) {
+    const b = box(mount("agenda", { sample: agendaSample(n) }));
+    expect({ n: b.dataset.n, split: b.classList.contains("is-split"), rows: b.style.getPropertyValue("--l-rows") })
+      .toEqual({ n: String(n), split: true, rows: String(Math.ceil(n / 2)) });
+    // rows stay in reading order in the DOM (the CSS grid flows them by column)
+    expect([...b.querySelectorAll(".l-num")].map((e) => e.textContent)).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
+  }
+});
+
+test.each(AT_CAP)("%s at the loader's cap keeps its holds", (name, s) => {
+  const m = mount(name, { sample: s });
+  expect(m.holds).toHaveLength(name === "bullets" ? 8 : 1);
+  expect(m.holds.at(-1)).toBeCloseTo(m.tl.duration(), 6);
+});
+
 test.each(A)("every string %s shows goes through ctx.text.th", (name) => {
   const m = mount(name, { brand: { logo: LOGO } });
   for (const s of given(SAMPLES[name])) expect({ s, n: m.calls.filter((c) => c === s).length }).toEqual({ s, n: 1 });
@@ -125,8 +179,9 @@ test("no text element is a flex or grid container", () => {
   style.textContent = readFileSync(new URL("../../src/deck/runtime/styles.css", import.meta.url), "utf8");
   document.head.append(style);
   try {
-    for (const name of A) {
-      const m = mount(name);
+    const cases: [Name, Sample | undefined][] = [...A.map((n): [Name, undefined] => [n, undefined]), ...AT_CAP];
+    for (const [name, sample] of cases) {
+      const m = mount(name, { sample });
       // the stylesheet applies (else this test would prove nothing)
       expect(getComputedStyle(m.root.querySelector(".deck-layout")!).position).toBe("absolute");
       const spans = [...m.root.querySelectorAll("span.tw")];
@@ -141,8 +196,8 @@ test("no text element is a flex or grid container", () => {
   }
 });
 
-test.each(A)("%s is deterministic at 0, each hold and between", (name) => {
-  const probe = mount(name, { brand: { logo: LOGO } });
+function deterministic(name: Name, sample?: Sample) {
+  const probe = mount(name, { brand: { logo: LOGO }, sample });
   const times = [0];
   let prev = 0;
   for (const h of probe.holds) {
@@ -150,10 +205,12 @@ test.each(A)("%s is deterministic at 0, each hold and between", (name) => {
     prev = h;
   }
   expectDeterministic(() => {
-    const m = mount(name, { brand: { logo: LOGO } });
+    const m = mount(name, { brand: { logo: LOGO }, sample });
     return { el: m.root, tl: m.tl };
   }, times);
-});
+}
+test.each(A)("%s is deterministic at 0, each hold and between", (name) => deterministic(name));
+test.each(AT_CAP)("%s at the loader's cap is deterministic at 0, each hold and between", (name, s) => deterministic(name, s));
 
 test("agenda marks the current item", () => {
   const m = mount("agenda");

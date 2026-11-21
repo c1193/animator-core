@@ -19,3 +19,12 @@ export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; logo: Box
   footer: { x: 96, y: 984, w: 1728, h: 40 },
   logo: { x: 96, y: 72, w: 480, h: 72 },
 };
+
+/**
+ * Long lists, so that the counts the loader accepts (bullets 1–8, agenda 2–12) fit FRAME.content at the core tokens.
+ * Measured in Chrome with single-line items: full-size bullets fit 6 rows, full-size agenda rows fit 7.
+ * bulletsCompact: a bullets slide with more rows than this (items + sub lines) takes the compact step (styles.css),
+ * which fits 8 items with 2 sub lines; agendaSplit: an agenda with this many items or more is set in two columns,
+ * the left one filled first (12 items with a tag each fit). More text than that overflows, and the check reports it.
+ */
+export const LISTS = { bulletsCompact: 6, agendaSplit: 8 } as const;
