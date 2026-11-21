@@ -25,6 +25,8 @@ export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; logo: Box
  * Measured in Chrome with single-line items: full-size bullets fit 6 rows, full-size agenda rows fit 7.
  * bulletsCompact: a bullets slide with more rows than this (items + sub lines) takes the compact step (styles.css),
  * which fits 8 items with 2 sub lines; agendaSplit: an agenda with this many items or more is set in two columns,
- * the left one filled first (12 items with a tag each fit). More text than that overflows, and the check reports it.
+ * the left one filled first (12 items with a tag each fit). More text than that (sub-line-heavy bullets, wrapped
+ * agenda labels) runs past ctx.content onto the footer and is NOT reported yet: the check (runtime/audit.ts) flags
+ * text that overflows its own box or the stage, not ctx.content. Task 20 adds the content-box report.
  */
 export const LISTS = { bulletsCompact: 6, agendaSplit: 8 } as const;

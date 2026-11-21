@@ -49,7 +49,10 @@ function agendaSample(n: number, current?: number): Sample {
     derived: items.flatMap((it, i) => [String(i + 1), `${it.minutes} min`]),
   };
 }
-/** The loader's caps (spec.ts): bullets 8 items, agenda 12. */
+/**
+ * The loader's caps (spec.ts): bullets 8 items, agenda 12. These samples check holds, determinism and styles, not
+ * fit: the bullets one (8 items, 4 sub lines) runs past ctx.content in Chrome, which nothing reports yet (Task 20).
+ */
 const AT_CAP: [Name, Sample][] = [["bullets", bulletsSample(8, 2, "each")], ["agenda", agendaSample(12, 9)]];
 
 /** Every string leaf of the sample (what a deck.yaml slide gives the layout), in order. */

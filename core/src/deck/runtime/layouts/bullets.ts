@@ -1,8 +1,9 @@
 // Layout `bullets`: a list of items (the loader accepts 1 to 8), each on a rule that carries a short accent tab,
 // with optional sub lines (one level). `build: each` brings one item (with its sub lines) per press; `all` (the
 // default) the list at once. More than LISTS.bulletsCompact rows (items + sub lines) take the compact step, so 8
-// single-line items fit ctx.content with 2 sub lines (7 items with 4); more text than that overflows and the
-// check reports it. data-n on the box is the item count.
+// single-line items fit ctx.content with 2 sub lines (7 items with 4). More text than that runs past ctx.content
+// onto the footer and is NOT reported yet: the check (runtime/audit.ts) flags text that overflows its own box or
+// the stage, not ctx.content (Task 20 adds the content-box report). data-n on the box is the item count.
 import { htmlEl } from "../../../kit/util.ts";
 import { LISTS } from "../motion.ts";
 import type { SlideModule } from "../types.ts";
