@@ -5,6 +5,7 @@ import { gsap, type Box, type Timeline } from "../../kit/util.ts";
 import { createCamera } from "../../runtime/camera.ts";
 import { FONT_FACES } from "../../runtime/compose.ts";
 import { SAFE_AREA } from "../../runtime/safe-area.ts";
+import { deckAudit, type DeckIssue } from "./audit.ts";
 import { renderChrome } from "./chrome.ts";
 import { gsapDriver } from "./driver.ts";
 import { FRAME, MOTION } from "./motion.ts";
@@ -23,6 +24,8 @@ export interface DeckHandle {
   next(): Promise<void>;
   prev(): Promise<void>;
   dispatch(e: NavEvent): void;
+  /** The deck audit of the frame on screen (the current slide at its hold; DeckIssue.hold is 1-based). */
+  audit(): DeckIssue[];
 }
 export interface DeckOptions {
   /** ms clock for key presses (default performance.now) */
@@ -226,7 +229,11 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     }
   }
 
-  /** swap: `out` fades 1 → 0 while `inn` fades 0 → 1; `delay` resolves after MOTION.swapDelay, `done` at the end. */
+  /**
+   * swap, in sequence so that two slides' text is never on screen at once: `out` fades 1 → 0 over MOTION.swapOut
+   * while `inn` stays hidden; at MOTION.swapDelay (= swapOut) `out` is hidden, `inn` is shown and fades 0 → 1 over
+   * swapOut (its page frame comes in with it) and `delay` resolves (the caller starts its timeline); `done` at the end.
+   */
   function startSwap(out: Mounted, inn: Mounted): { delay: Promise<void>; done: Promise<void> } {
     let go!: () => void;
     let end!: () => void;
@@ -234,7 +241,7 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     const done = new Promise<void>((r) => { end = r; });
     out.root.style.visibility = "visible";
     out.root.style.opacity = "1";
-    inn.root.style.visibility = "visible";
+    inn.root.style.visibility = "hidden";
     inn.root.style.opacity = "0";
     const tl = gsap.timeline({
       onComplete: () => {
@@ -246,8 +253,12 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       },
     });
     tl.to(out.root, { opacity: 0, duration: MOTION.swapOut, ease: "none" }, 0)
-      .to(inn.root, { opacity: 1, duration: MOTION.swapOut, ease: "none" }, 0)
-      .call(() => go(), undefined, MOTION.swapDelay);
+      .call(() => {
+        out.root.style.visibility = "hidden";
+        inn.root.style.visibility = "visible";
+        go();
+      }, undefined, MOTION.swapDelay)
+      .to(inn.root, { opacity: 1, duration: MOTION.swapOut, ease: "none" }, MOTION.swapDelay);
     swap = { tl, end: () => { showOnly(cur); go(); end(); } };
     return { delay, done };
   }
@@ -445,6 +456,10 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     },
     dispatch(e) {
       if (started) run(e).catch(report);
+    },
+    audit() {
+      if (!started) throw new Error("audit: the deck has not started");
+      return deckAudit(stage.el, data.slides[nav.pos.slide]!.id, nav.pos.hold + 1);
     },
   };
   handle.ready = boot();

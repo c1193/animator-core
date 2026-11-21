@@ -135,14 +135,14 @@ test("changing slide shows the new slide at its first hold and hides the old one
   expect(seq("a").style.opacity).toBe("0");
 });
 
-test("swap fades the old slide out and the new one in, and a press completes both at once", async () => {
+test("swap fades the old slide out before the new one shows, and a press completes both at once", async () => {
   const m = manualDriverModule([0.5, 1]);
   const data = deckData([{ id: "a" }, { id: "b", transition: "swap" }]);
   const deck = await start(data, { ...fakes({ a: [1] }), "scene:b": m.module });
   const p = deck.next();
   await flush();
-  expect(visible().sort()).toEqual(["a", "b"]);              // both on screen while the fades run
-  expect(seq("b").style.opacity).not.toBe("1");
+  expect(visible()).toEqual(["a"]);                          // the old slide fades out alone: never two slides on screen
+  expect(seq("b").style.opacity).toBe("0");
   expect(m.log).toEqual(["settle 0"]);                       // the incoming timeline waits for MOTION.swapDelay
   await deck.next();                                         // finish
   expect(visible()).toEqual(["b"]);
@@ -152,6 +152,21 @@ test("swap fades the old slide out and the new one in, and a press completes bot
   expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b" });
   await p;
   expect(m.log).not.toContain("playTo 0.5");                 // the step was finished before its delay ran out
+});
+
+test("swap shows the new slide, alone, once the old one has faded out, and starts its timeline then", async () => {
+  const m = manualDriverModule([0.5, 1]);
+  const data = deckData([{ id: "a" }, { id: "b", transition: "swap" }]);
+  const deck = await start(data, { ...fakes({ a: [1] }), "scene:b": m.module });
+  const p = deck.next();
+  expect(await m.playing()).toBe(0.5);                       // the gsap ticker ran MOTION.swapDelay in real time
+  expect(visible()).toEqual(["b"]);
+  expect(seq("a").style.opacity).toBe("0");
+  m.release();
+  await p;
+  expect(visible()).toEqual(["b"]);
+  expect(seq("b").style.opacity).toBe("1");                  // its fade-in completed before the step settled
+  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b" });
 });
 
 test("prev lands on the previous slide's last hold", async () => {

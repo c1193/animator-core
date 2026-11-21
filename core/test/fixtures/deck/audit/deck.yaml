@@ -1,0 +1,39 @@
+meta:
+  title: Audit fixture
+  aspect: "16:9"
+  lang: en
+  brand:
+    footer: An invented company, for tests only
+slides:
+  # text below 28 px on screen, at its font size or scaled; one exempt with data-audit small-ok
+  - id: tiny
+    scene: scenes/tiny.ts
+    title: Small type
+
+  # rules and strokes below 2 px on screen; one exempt with data-audit small-ok
+  - id: thin
+    scene: scenes/thin.ts
+    title: Thin lines
+
+  # text on text, text on the page title; exempt: nested text and data-audit overlap-ok
+  - id: overlap
+    scene: scenes/overlap.ts
+    title: Text on text
+
+  # two lines in a box one line tall: cut off, so still text-overflow (the glyph-box allowance is less than a line)
+  - id: cut
+    scene: scenes/cut.ts
+    title: A box too short
+
+  # a real layout: agenda rows whose labels wrap run past the content area onto the footer
+  - id: long-agenda
+    layout: agenda
+    title: An agenda that runs into the footer
+    items:
+      - { label: Where the records live today, minutes: 4 }
+      - { label: What the reminders look like, minutes: 4 }
+      - { label: A walk through one renewal from the first notice to the signed form and the archive, minutes: 6 }
+      - { label: How the reports are made, minutes: 4 }
+      - { label: What changes for each team and what stays the same as it is now in every office, minutes: 5 }
+      - { label: Questions, minutes: 10 }
+      - { label: Next steps, minutes: 2 }

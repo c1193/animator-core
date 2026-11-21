@@ -149,13 +149,31 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     const OLD = '.seq[data-seq="points"]';
     const NEW = '.seq[data-seq="compare"]';
     await record(page, [OLD, NEW]);
+    // [old, new] computed opacity every 30 ms, from before the press until the deck has settled
+    await page.evaluate((sels: string[]) => {
+      const w = window as unknown as W & { __samples: number[][] };
+      w.__samples = [];
+      const id = setInterval(() => {
+        w.__samples.push(sels.map((s) => Number(getComputedStyle(document.querySelector(s)!).opacity)));
+        if (w.__rec.settledAt > 0) clearInterval(id);
+      }, 30);
+    }, [OLD, NEW]);
     await page.keyboard.press("ArrowRight");
     const ms = await settled(page);
-    expect(ms).toBeGreaterThan(250); // at least the 0.25 s swap
+    expect(ms).toBeGreaterThan(250); // at least the 0.25 s fade-out before the new slide starts
     expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "compare" });
     // the swap fade ran (the old slide was seen between opaque and gone) and completed
     const frames = await page.evaluate(() => (window as unknown as W).__rec.frames);
     expect(frames.some(([o]) => Number(o) > 0 && Number(o) < 1)).toBe(true);
+    // the two slides' text is never on screen at once: the old one fades out, then the new one comes
+    await sleep(60); // the sampler's last tick after the settle
+    const samples = await page.evaluate(() => (window as unknown as { __samples: number[][] }).__samples);
+    expect(samples.length).toBeGreaterThanOrEqual(10);
+    expect(samples.filter(([o, n]) => o! > 0.05 && n! > 0.05)).toEqual([]);
+    const firstNew = samples.findIndex(([, n]) => n! > 0.05);
+    expect(firstNew).toBeGreaterThan(0);
+    expect(samples.slice(0, firstNew).some(([o]) => o! > 0.05 && o! < 0.95)).toBe(true);
+    expect(samples[samples.length - 1]).toEqual([0, 1]);
     expect(await styles(page, OLD)).toEqual(["0 hidden"]);
     expect(await styles(page, NEW)).toEqual(["1 visible"]);
     expect(await styles(page, ROWS)).toEqual(["1 visible", "0 hidden"]);

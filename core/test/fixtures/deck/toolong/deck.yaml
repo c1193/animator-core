@@ -1,0 +1,15 @@
+meta:
+  title: A statement that does not fit
+  aspect: "16:9"
+  lang: en
+slides:
+  # 600 characters at the statement size: far more than the stage holds
+  - id: too-long
+    layout: statement
+    text: >-
+      Every team in the building keeps its own list of dates, owners and documents, and every list is a little
+      different from the next one, so a reminder that should reach three people reaches one, a renewal that should
+      start ninety days early starts the week it is due, and the report that the board asks for each quarter is
+      rebuilt by hand from seven spreadsheets that disagree about what a record even is. This sentence goes on far
+      longer than any slide should allow, because its whole purpose is to prove that the check reports a statement
+      that cannot fit on the stage instead of letting it spill over.

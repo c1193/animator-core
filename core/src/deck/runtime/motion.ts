@@ -2,8 +2,12 @@
 // Browser code (also importable from Node: plain data).
 import type { Box } from "../../kit/util.ts";
 
-/** Seconds and px. enter/rise/stagger = the classic entrance (fade + rise); swapOut/swapDelay = the slide change. */
-export const MOTION = { enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25, swapDelay: 0.15 } as const;
+/**
+ * Seconds and px. enter/rise/stagger = the classic entrance (fade + rise); swapOut/swapDelay = the slide change: the
+ * old slide fades out over swapOut, then at swapDelay the new one is shown (fading in over swapOut) and starts its
+ * build. swapDelay >= swapOut: two slides' text is never on screen at once.
+ */
+export const MOTION = { enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25, swapDelay: 0.25 } as const;
 
 /**
  * Page frame geometry at 1920×1080, inside the 16:9 safe area (96 px left/right, 54 px top/bottom).
@@ -26,8 +30,8 @@ export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; logo: Box
  * bulletsCompact: a bullets slide with more rows than this (items + sub lines) takes the compact step (styles.css),
  * which fits 8 items with 2 sub lines; agendaSplit: an agenda with this many items or more is set in two columns,
  * the left one filled first (12 items with a tag each fit). More text than that (sub-line-heavy bullets, wrapped
- * agenda labels) runs past ctx.content onto the footer and is NOT reported: the check (runtime/audit.ts) flags
- * text that overflows its own box or the stage, not ctx.content.
+ * agenda labels) runs past ctx.content: the check (runtime/audit.ts) reports it once it reaches the footer's text
+ * (overlap) or the stage edge (overflow-stage), not while it only passes ctx.content.
  */
 export const LISTS = { bulletsCompact: 6, agendaSplit: 8 } as const;
 
