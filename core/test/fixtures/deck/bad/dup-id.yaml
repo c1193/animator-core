@@ -1,0 +1,5 @@
+meta: { title: Bad deck, aspect: "16:9", lang: en }
+slides:
+  - { id: a, layout: statement, text: First }
+appendix:
+  - { id: a, layout: statement, text: Again }

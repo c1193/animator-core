@@ -1,0 +1,4 @@
+/* A theme on a bare :root: it would lose to the core tokens, so the loader rejects it. */
+:root {
+  --deck-accent: #c0392b;
+}

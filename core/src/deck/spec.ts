@@ -1,0 +1,345 @@
+// deck.yaml loader: validates a live deck and returns it with every file path made absolute.
+// Node code. Every error is a DeckSpecError whose message starts with "deck.yaml: " and names the slide and field.
+import { dirname, resolve } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { parse } from "yaml";
+
+export const LAYOUT_NAMES = ["title", "statement", "bullets", "table", "columns", "stats", "figure", "timeline", "agenda", "end", "video"] as const;
+export type LayoutName = (typeof LAYOUT_NAMES)[number];
+export interface SlideSpec {
+  id: string;
+  layout?: LayoutName;
+  scene?: string;                 // absolute path after loading
+  title?: string; tag?: string; notes?: string;
+  transition: "swap" | "cut";     // default "swap"
+  budget?: number;
+  chrome: boolean;                // default true; default false for layout title and end
+  appendix: boolean;
+  /** layout fields (everything that is not a common field), or the scene's `params` */
+  params: Record<string, unknown>;
+}
+export interface DeckSpec {
+  meta: { title: string; aspect: "16:9"; lang: string; theme?: string; brand?: { logo?: string; footer?: string } };
+  slides: SlideSpec[];            // main then appendix
+}
+export interface LoadedDeck { spec: DeckSpec; path: string; dir: string }
+/** File-valued layout fields, as paths into params ("src", "items[].icon"). The loader makes them absolute. */
+export const LAYOUT_FILES: Record<LayoutName, string[]> = {
+  title: [], statement: [], bullets: [], table: [], columns: ["items[].icon"], stats: [], figure: ["src"],
+  timeline: [], agenda: [], end: [], video: ["src"],
+};
+export class DeckSpecError extends Error {
+  override name = "DeckSpecError";
+}
+
+function fail(msg: string): never {
+  throw new DeckSpecError(`deck.yaml: ${msg}`);
+}
+
+type Rec = Record<string, unknown>;
+type Bad = (msg: string) => never;
+/** Checks one value; `at` names it in messages (for example `rows[2]`). */
+type Check = (v: unknown, at: string, bad: Bad) => void;
+
+const isObj = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const show = (v: unknown): string => JSON.stringify(v) ?? String(v);
+const absent = (v: unknown): boolean => v === undefined || v === null;
+const isFile = (p: string): boolean => statSync(p, { throwIfNoEntry: false })?.isFile() === true;
+
+const text: Check = (v, at, bad) => {
+  if (typeof v === "string" && v.trim() !== "") return;
+  if (absent(v)) bad(`${at} is required`);
+  if (typeof v === "number" || typeof v === "boolean") bad(`${at} must be text, got ${v}: quote it ("${v}")`);
+  bad(`${at} must be a non-empty string, got ${show(v)}`);
+};
+const number = (ok: (n: number) => boolean, what: string): Check => (v, at, bad) => {
+  if (!isNum(v) || !ok(v)) bad(`${at} must be ${what}, got ${show(v)}`);
+};
+const nonNeg = number((n) => n >= 0, "a number >= 0");
+const positive = number((n) => n > 0, "a number > 0");
+const whole = number((n) => Number.isInteger(n) && n >= 0, "a whole number >= 0");
+const bool: Check = (v, at, bad) => {
+  if (typeof v !== "boolean") bad(`${at} must be true or false, got ${show(v)}`);
+};
+const oneOf = (...vals: string[]): Check => (v, at, bad) => {
+  if (!vals.includes(v as string)) bad(`${at} must be ${vals.join(" | ")}, got ${show(v)}`);
+};
+const list = (item: Check, min = 1, max = Infinity): Check => (v, at, bad) => {
+  if (!Array.isArray(v)) bad(`${at} must be a list, got ${show(v)}`);
+  const n = (v as unknown[]).length;
+  const want = max === Infinity ? `at least ${min} item${min === 1 ? "" : "s"}` : `${min} to ${max} items`;
+  if (n < min || n > max) bad(`${at} needs ${want}, got ${n}`);
+  (v as unknown[]).forEach((x, i) => item(x, `${at}[${i}]`, bad));
+};
+
+/** Rejects keys outside `allowed`. `at` is the mapping's own path ("" at slide level). */
+function unknownKeys(o: Rec, allowed: string[], at: string, bad: Bad, hint = `allowed: ${allowed.join(", ")}`): void {
+  const k = Object.keys(o).find((key) => !allowed.includes(key));
+  if (k !== undefined) bad(`${at ? `${at}: ` : ""}unknown field "${k}" (${hint})`);
+}
+/** Required fields must be present; an optional field left empty (YAML null) counts as absent and is removed. */
+function fields(o: Rec, req: Record<string, Check>, opt: Record<string, Check>, at: string, bad: Bad): void {
+  const path = (k: string) => (at ? `${at}.${k}` : k);
+  for (const [k, check] of Object.entries(req)) {
+    if (absent(o[k])) bad(`${path(k)} is required`);
+    check(o[k], path(k), bad);
+  }
+  for (const [k, check] of Object.entries(opt)) {
+    if (o[k] === null) delete o[k];
+    else if (o[k] !== undefined) check(o[k], path(k), bad);
+  }
+}
+const obj = (req: Record<string, Check>, opt: Record<string, Check> = {}): Check => (v, at, bad) => {
+  if (!isObj(v)) bad(`${at} must be a mapping with ${Object.keys(req).join(", ")}, got ${show(v)}`);
+  unknownKeys(v as Rec, [...Object.keys(req), ...Object.keys(opt)], at, bad);
+  fields(v as Rec, req, opt, at, bad);
+};
+
+const bullet: Check = (v, at, bad) => {
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return text(v, at, bad);
+  if (!isObj(v)) bad(`${at} must be text or { text, sub }, got ${show(v)}`);
+  obj({ text }, { sub: list(text) })(v, at, bad);
+};
+/** A table cell: text, or "" for an empty cell. */
+const cell: Check = (v, at, bad) => {
+  if (v !== "") text(v, at, bad);
+};
+const textOrNumber: Check = (v, at, bad) => {
+  if (!isNum(v)) text(v, at, bad);
+};
+const marks: Check = (v, at, bad) => {
+  // Only the shape here; the marks themselves are validated with the video build.
+  if (!Array.isArray(v) && !(typeof v === "string" && /\.json$/i.test(v.trim()))) {
+    bad(`${at} must be a list of marks or a path to a .json file, got ${show(v)}`);
+  }
+};
+
+interface LayoutDef {
+  req: Record<string, Check>;
+  opt: Record<string, Check>;
+  /** rules across fields, once every field has its shape */
+  rules?: (p: Rec, bad: Bad) => void;
+}
+const BUILD = oneOf("all", "each");
+type Phase = { from?: number; to?: number };
+
+const LAYOUTS: Record<LayoutName, LayoutDef> = {
+  title: { req: {}, opt: { subtitle: text, kicker: text } },
+  statement: { req: { text }, opt: { sub: text } },
+  bullets: { req: { items: list(bullet, 1, 8) }, opt: { build: BUILD } },
+  table: {
+    req: { columns: list(text, 2, 6), rows: list(list(cell, 0)) },
+    opt: { build: oneOf("all", "rows"), emphasis: whole, widths: list(positive) },
+    rules(p, bad) {
+      const n = (p.columns as string[]).length;
+      (p.rows as string[][]).forEach((row, i) => {
+        if (row.length !== n) bad(`rows[${i}] has ${row.length} cells, columns has ${n}`);
+      });
+      if (p.emphasis !== undefined && (p.emphasis as number) >= n) bad(`emphasis must be a column index from 0 to ${n - 1}, got ${p.emphasis}`);
+      if (p.widths !== undefined && (p.widths as number[]).length !== n) bad(`widths has ${(p.widths as number[]).length} entries, columns has ${n}`);
+    },
+  },
+  columns: {
+    req: { items: list(obj({ heading: text }, { text, points: list(text), icon: text }), 2, 4) },
+    opt: { build: BUILD, arrows: bool },
+  },
+  stats: {
+    req: { items: list(obj({ value: textOrNumber, label: text }, { prefix: text, suffix: text, decimals: whole, note: text }), 1, 4) },
+    opt: { build: BUILD },
+  },
+  figure: {
+    req: { src: text },
+    opt: { caption: text, spots: list(obj({ x: nonNeg, y: nonNeg, w: positive, h: positive }, { label: text })) },
+  },
+  timeline: {
+    req: { phases: list(obj({ label: text }, { from: nonNeg, to: nonNeg, note: text }), 2, 8) },
+    opt: { total: positive, unit: text, milestones: list(obj({ label: text, at: nonNeg })), build: BUILD },
+    rules(p, bad) {
+      const phases = p.phases as Phase[];
+      const total = p.total as number | undefined;
+      if (phases.some((ph) => ph.from !== undefined || ph.to !== undefined)) {
+        if (total === undefined) bad("total is required when a phase has from or to");
+        phases.forEach(({ from, to }, i) => {
+          if (from === undefined || to === undefined) return bad(`phases[${i}] needs from and to (once one phase has them, every phase does)`);
+          if (!(from < to && to <= total!)) bad(`phases[${i}] needs from < to <= total (${total}), got from ${from}, to ${to}`);
+        });
+      }
+      if (p.milestones !== undefined) {
+        if (total === undefined) bad("milestones need total (at is a point on its scale)");
+        (p.milestones as { at: number }[]).forEach((m, i) => {
+          if (m.at > total!) bad(`milestones[${i}].at must be at most total (${total}), got ${m.at}`);
+        });
+      }
+    },
+  },
+  agenda: {
+    req: { items: list(obj({ label: text }, { tag: text, minutes: positive }), 2, 12) },
+    opt: { current: number((n) => Number.isInteger(n) && n >= 1, "an item number from 1") },
+    rules(p, bad) {
+      const n = (p.items as unknown[]).length;
+      if (p.current !== undefined && (p.current as number) > n) bad(`current must be an item number from 1 to ${n}, got ${p.current}`);
+    },
+  },
+  end: { req: {}, opt: { lines: list(text) } },
+  video: {
+    req: { src: text, marks },
+    opt: { from: nonNeg, to: positive, frame: oneOf("plain", "browser", "bleed"), url: text },
+    rules(p, bad) {
+      if (p.from !== undefined && p.to !== undefined && !((p.from as number) < (p.to as number))) bad(`from must be before to, got from ${p.from}, to ${p.to}`);
+    },
+  },
+};
+/** Layouts whose `title` (a common field) is required. */
+const TITLED: LayoutName[] = ["title", "end"];
+
+const COMMON: Record<string, Check> = { title: text, tag: text, notes: text, transition: oneOf("swap", "cut"), budget: positive, chrome: bool };
+const COMMON_KEYS = ["id", ...Object.keys(COMMON)];
+
+/**
+ * Calls `fn` for each value at `path` inside `node`, with its path for messages. A segment ending in `[]`
+ * ("items[].icon") is a list whose items hold the rest of the path.
+ */
+function eachAt(node: unknown, path: string, at: string, fn: (holder: Rec, key: string, at: string) => void): void {
+  const [head, ...rest] = path.split(".");
+  if (!isObj(node)) return;
+  const many = head.endsWith("[]");
+  const key = many ? head.slice(0, -2) : head;
+  const here = at ? `${at}.${key}` : key;
+  const v = node[key];
+  if (v === undefined) return;
+  if (!rest.length) return fn(node, key, here);
+  if (!many) return eachAt(v, rest.join("."), here, fn);
+  if (Array.isArray(v)) v.forEach((x, i) => eachAt(x, rest.join("."), `${here}[${i}]`, fn));
+}
+
+function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, seen: Map<string, string>): SlideSpec {
+  let bad: Bad = (msg) => fail(`${label}: ${msg}`);
+  if (!isObj(raw)) bad(`must be a mapping with id and layout or scene, got ${show(raw)}`);
+  const o = raw as Rec;
+  if (absent(o.id) || o.id === "") bad("id is required");
+  if (typeof o.id === "number") bad(`id must be text: quote it ("${o.id}")`);
+  if (typeof o.id !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(o.id)) bad(`id must be lowercase letters, digits and - (starting with a letter or digit), got ${show(o.id)}`);
+  const id = o.id as string;
+  bad = (msg) => fail(`slide "${id}": ${msg}`);
+  if (seen.has(id)) bad(`duplicate id (also ${seen.get(id)})`);
+  seen.set(id, label);
+
+  const hasLayout = !absent(o.layout);
+  const hasScene = !absent(o.scene);
+  if (hasLayout && hasScene) bad("give either layout or scene, not both");
+  if (!hasLayout && !hasScene) bad("give a layout or a scene");
+  const layout = o.layout as LayoutName;
+  if (hasLayout && !LAYOUT_NAMES.includes(layout)) bad(`unknown layout ${show(o.layout)} (layouts: ${LAYOUT_NAMES.join(", ")})`);
+  const def = hasLayout ? LAYOUTS[layout] : undefined;
+  const own = def ? [...Object.keys(def.req), ...Object.keys(def.opt)] : ["params"];
+  const kind = def ? `layout ${layout}` : "a scene slide";
+  unknownKeys(o, [...COMMON_KEYS, def ? "layout" : "scene", ...own], "", bad,
+    `${kind} takes ${own.length ? own.join(", ") : "no fields of its own"}; every slide takes ${Object.keys(COMMON).join(", ")}`);
+  fields(o, {}, COMMON, "", bad);
+
+  const slide: SlideSpec = {
+    id,
+    transition: (o.transition as SlideSpec["transition"] | undefined) ?? "swap",
+    chrome: (o.chrome as boolean | undefined) ?? !(def && TITLED.includes(layout)),
+    appendix,
+    params: {},
+  };
+  if (o.title !== undefined) slide.title = o.title as string;
+  if (o.tag !== undefined) slide.tag = o.tag as string;
+  if (o.notes !== undefined) slide.notes = o.notes as string;
+  if (o.budget !== undefined) slide.budget = o.budget as number;
+
+  if (!def) {
+    text(o.scene, "scene", bad);
+    const scene = resolve(dir, o.scene as string);
+    if (!isFile(scene)) bad(`scene not found: ${scene}`);
+    slide.scene = scene;
+    if (o.params === null) delete o.params;
+    if (o.params !== undefined && !isObj(o.params)) bad(`params must be a mapping, got ${show(o.params)}`);
+    slide.params = (o.params as Rec | undefined) ?? {};
+    return slide;
+  }
+
+  slide.layout = layout;
+  if (TITLED.includes(layout) && slide.title === undefined) bad(`title is required (layout ${layout})`);
+  fields(o, def.req, def.opt, "", bad);
+  for (const k of own) if (o[k] !== undefined) slide.params[k] = o[k];
+  def.rules?.(slide.params, bad);
+  for (const path of LAYOUT_FILES[layout]) {
+    eachAt(slide.params, path, "", (holder, key, at) => {
+      const file = resolve(dir, holder[key] as string);
+      if (!isFile(file)) bad(`${at}: file not found: ${file}`);
+      holder[key] = file;
+    });
+  }
+  return slide;
+}
+
+/** A path from meta, resolved against the deck folder; the file must exist. */
+function metaFile(v: unknown, at: string, dir: string): string {
+  text(v, at, fail);
+  const file = resolve(dir, v as string);
+  if (!isFile(file)) fail(`${at}: file not found: ${file}`);
+  return file;
+}
+
+function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
+  if (!isObj(raw)) fail(`meta is required: a mapping with title, aspect and lang, got ${show(raw)}`);
+  const m = raw as Rec;
+  unknownKeys(m, ["title", "aspect", "lang", "theme", "brand"], "meta", fail);
+  text(m.title, "meta.title", fail);
+  if (m.aspect !== "16:9") fail(`meta.aspect must be "16:9" (the one stage size, 1920×1080), got ${show(m.aspect)}`);
+  text(m.lang, "meta.lang", fail);
+  const meta: DeckSpec["meta"] = { title: m.title as string, aspect: "16:9", lang: m.lang as string };
+  if (!absent(m.theme)) {
+    const theme = metaFile(m.theme, "meta.theme", dir);
+    const selector = ':root[data-aspect="16:9"]';
+    if (!readFileSync(theme, "utf8").includes(selector)) {
+      fail(`meta.theme: ${theme} must use the selector ${selector} (a bare :root loses to the core tokens)`);
+    }
+    meta.theme = theme;
+  }
+  if (!absent(m.brand)) {
+    if (!isObj(m.brand)) fail(`meta.brand must be a mapping with logo and/or footer, got ${show(m.brand)}`);
+    const b = m.brand as Rec;
+    unknownKeys(b, ["logo", "footer"], "meta.brand", fail);
+    const brand: NonNullable<DeckSpec["meta"]["brand"]> = {};
+    if (!absent(b.logo)) brand.logo = metaFile(b.logo, "meta.brand.logo", dir);
+    if (!absent(b.footer)) {
+      text(b.footer, "meta.brand.footer", fail);
+      brand.footer = b.footer as string;
+    }
+    meta.brand = brand;
+  }
+  return meta;
+}
+
+export async function loadDeck(path: string): Promise<LoadedDeck> {
+  const abs = resolve(path);
+  const dir = dirname(abs);
+  let source: string;
+  try {
+    source = readFileSync(abs, "utf8");
+  } catch (e) {
+    fail(`cannot read ${abs}: ${(e as Error).message}`);
+  }
+  let doc: unknown;
+  try {
+    doc = parse(source);
+  } catch (e) {
+    fail(`not valid YAML (${abs}): ${(e as Error).message}`);
+  }
+  if (!isObj(doc)) fail(`${abs} must be a mapping with meta and slides`);
+  const d = doc as Rec;
+  unknownKeys(d, ["meta", "slides", "appendix"], "", fail);
+  const meta = loadMeta(d.meta, dir);
+  if (!Array.isArray(d.slides) || d.slides.length === 0) fail(`slides must be a list of at least one slide, got ${show(d.slides)}`);
+  if (!absent(d.appendix) && !Array.isArray(d.appendix)) fail(`appendix must be a list of slides, got ${show(d.appendix)}`);
+  const seen = new Map<string, string>();
+  const slides = [
+    ...(d.slides as unknown[]).map((s, i) => loadSlide(s, `slide #${i + 1}`, false, dir, seen)),
+    ...((d.appendix as unknown[] | null | undefined) ?? []).map((s, i) => loadSlide(s, `appendix slide #${i + 1}`, true, dir, seen)),
+  ];
+  return { spec: { meta, slides }, path: abs, dir };
+}

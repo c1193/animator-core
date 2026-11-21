@@ -1,0 +1,50 @@
+meta:
+  title: Fixture deck
+  aspect: "16:9"
+  lang: en
+slides:
+  - id: title
+    layout: title
+    title: A deck for tests
+    subtitle: Five slides and one in the appendix
+    notes: |
+      Speaker notes for the title slide. They are shown in the presenter window only.
+
+  - id: points
+    layout: bullets
+    title: Three points
+    build: each
+    items:
+      - One register for every record
+      - text: Reminders before each deadline
+        sub: [Sixty days ahead, Thirty days ahead]
+      - Reports in one click
+
+  - id: compare
+    layout: table
+    tag: "2.1"
+    title: Before and after
+    build: rows
+    columns: [Today, With the tool, How to measure it]
+    rows:
+      - [Spreadsheets by email, One shared register, Zero missed dates]
+      - [Reminders by hand, Reminders on schedule, Hours saved per month]
+
+  - id: pulse
+    scene: scenes/pulse.ts
+    title: Two pulses
+
+  - id: end
+    layout: end
+    title: Thank you
+    lines: [Questions are welcome]
+
+appendix:
+  - id: fig
+    layout: figure
+    title: A figure with two spots
+    src: assets/pic.png
+    caption: A plain blue picture
+    spots:
+      - { x: 16, y: 16, w: 128, h: 64, label: The first spot }
+      - { x: 176, y: 100, w: 128, h: 64 }

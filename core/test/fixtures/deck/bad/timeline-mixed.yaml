@@ -1,0 +1,8 @@
+meta: { title: Bad deck, aspect: "16:9", lang: en }
+slides:
+  - id: a
+    layout: timeline
+    total: 10
+    phases:
+      - { label: Plan, from: 0, to: 4 }
+      - { label: Build }

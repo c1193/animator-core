@@ -1,0 +1,8 @@
+meta: { title: Bad deck, aspect: "16:9", lang: en }
+slides:
+  - id: a
+    layout: table
+    columns: [One, Two, Three]
+    rows:
+      - [a, b, c]
+      - [d, e]

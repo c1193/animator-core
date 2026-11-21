@@ -1,0 +1,3 @@
+meta: { title: Bad deck, aspect: "16:9", lang: en }
+slides:
+  - { id: a, layout: statement, scene: ../basic/scenes/pulse.ts, text: Both }
