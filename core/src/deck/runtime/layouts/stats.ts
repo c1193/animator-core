@@ -36,20 +36,22 @@ function roller(v: number, d: number): { el: HTMLDivElement; roll(tl: Timeline, 
   const to = Math.round(Math.abs(v) * 10 ** d);
   const n = Math.max(d + 1, String(to).length);
   const el = htmlEl("div", "", "l-roll");
-  const cell = (cls: string, text: string, clip: boolean) => {
+  // a fixed 1.2 em cell (styles.css), below Anuphan's 1.3 em glyph box: the glyph may overhang it (audit opt-out, as
+  // the kit's), the sign's as much as the separator's and the point's
+  const cell = (cls: string, text: string) => {
     const c = htmlEl("div", "", cls);
     c.textContent = text;
-    if (clip) c.dataset.audit = "clip-ok"; // fixed cell: the glyph may overhang it (audit opt-out, as the kit's)
+    c.dataset.audit = "clip-ok";
     el.append(c);
     return c;
   };
-  if (v < 0) cell("l-roll-sign", "−", false);
+  if (v < 0) cell("l-roll-sign", "−");
   const cols: { strip: HTMLDivElement; col: HTMLDivElement; p: number }[] = [];
   for (let i = 0; i < n; i++) {
     const p = n - 1 - i;
     const q = p - d; // place in the whole part (< 0: a decimal)
-    if (i > 0 && q >= 2 && q % 3 === 2) cell("l-roll-sep", ",", true);
-    if (q === -1) cell("l-roll-point", ".", true);
+    if (i > 0 && q >= 2 && q % 3 === 2) cell("l-roll-sep", ",");
+    if (q === -1) cell("l-roll-point", ".");
     const col = htmlEl("div", "", "l-roll-digit");
     col.dataset.audit = "clip-ok"; // clip window onto the digit strip (audit opt-out)
     const strip = htmlEl("div", "", "l-roll-strip");

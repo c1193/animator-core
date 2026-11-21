@@ -138,6 +138,13 @@ test("an agenda that runs onto the footer is reported as text on the footer", ()
   expect(agenda.some((i) => /deck-footer-text|deck-page/.test(i.detail))).toBe(true);
 });
 
+test("a stats slide with values below 0 and with decimals checks clean", () => {
+  // the roller's sign, digits and point sit in 1.2 em cells, below Anuphan's 1.3 em glyph box: all clip-ok, as the
+  // kit counter's, so no text-overflow for a glyph that overhangs its cell
+  expect(of(audited.issues, "stats")).toEqual([]);
+  expect(audited.stills.map((s) => basename(s))).toContain("07-stats-h1.png");
+});
+
 test("deck.pdf has one page per slide and contact.png exists", () => {
   expect(basic.pdf).toBe(join(work, "basic/deck.pdf"));
   expect(readFileSync(basic.pdf, "latin1").startsWith("%PDF-")).toBe(true);
@@ -147,7 +154,7 @@ test("deck.pdf has one page per slide and contact.png exists", () => {
   expect((raw.match(/\/MediaBox\s*\[[^\]]*\]/g) ?? []).map((b) => b.replace(/\s+/g, " "))).toEqual(Array(6).fill("/MediaBox [0 0 1440 810]"));
   expect((raw.match(/\/Width 1920\b/g) ?? []).length).toBe(6);
   expect((raw.match(/\/Height 1080\b/g) ?? []).length).toBe(6);
-  expect(pdfPages(audited.pdf)).toBe(6);
+  expect(pdfPages(audited.pdf)).toBe(7);
   expect(basic.contact).toBe(join(work, "basic/contact.png"));
   // 6 slides at 5 per row, cut to the sheet: 32 px margins, 384×216 thumbnails 24 px apart, a 44 px caption under each
   expect(pngSize(basic.contact)).toEqual({ w: 2 * 32 + 5 * 384 + 4 * 24, h: 2 * 32 + 2 * (216 + 44) + 24 });

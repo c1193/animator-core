@@ -42,3 +42,13 @@ slides:
       - { label: What changes for each team and what stays the same as it is now in every office, minutes: 5 }
       - { label: Questions, minutes: 10 }
       - { label: Next steps, minutes: 2 }
+
+  # a real layout that must check clean: values below 0 and with decimals roll on the deck roller (sign, digits and
+  # point in fixed cells, clip-ok as the kit counter's); a whole number >= 0 rolls on the kit counter
+  - id: stats
+    layout: stats
+    title: Negative and decimal numbers
+    items:
+      - { value: -12, label: Change, note: Since last year }
+      - { value: -3.5, label: Drift, suffix: "%" }
+      - { value: 42, label: Count, prefix: "~" }

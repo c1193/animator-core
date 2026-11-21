@@ -330,8 +330,10 @@ test("stats rolls decimals and values below 0 from 0, decimals respected", () =>
     expect({ v, text: rollText(r) }).toEqual({ v, text: end });
     // at rest every cell of the number is fully shown, none half faded
     expect({ v, faint: [...r.children].map((c) => (c as HTMLElement).style.opacity || "1").filter((o) => o !== "1") }).toEqual({ v, faint: [] });
-    // the digit windows clip their strips on purpose (the audit's opt-out, as the kit counter's)
-    for (const d of r.querySelectorAll<HTMLElement>(".l-roll-digit")) expect(d.dataset.audit).toBe("clip-ok");
+    // every cell is fixed at 1.2 em, below the display font's glyph box: the digit windows clip their strips, and the
+    // sign, separator and point glyphs overhang their cells, all on purpose (the audit's opt-out, as the kit counter's)
+    const cells = [...r.children].map((c) => ({ cls: c.className, audit: (c as HTMLElement).dataset.audit }));
+    expect({ v, cells }).toEqual({ v, cells: cells.map((c) => ({ ...c, audit: "clip-ok" })) });
   }
 });
 
