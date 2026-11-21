@@ -45,7 +45,14 @@ const isObj = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.i
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const show = (v: unknown): string => JSON.stringify(v) ?? String(v);
 const absent = (v: unknown): boolean => v === undefined || v === null;
-const isFile = (p: string): boolean => statSync(p, { throwIfNoEntry: false })?.isFile() === true;
+/** False for any stat failure: throwIfNoEntry only covers ENOENT, and ENOTDIR or EACCES would escape as raw errors. */
+const isFile = (p: string): boolean => {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
 
 const text: Check = (v, at, bad) => {
   if (typeof v === "string" && v.trim() !== "") return;
@@ -295,7 +302,13 @@ function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
   if (!absent(m.theme)) {
     const theme = metaFile(m.theme, "meta.theme", dir);
     const selector = ':root[data-aspect="16:9"]';
-    if (!readFileSync(theme, "utf8").includes(selector)) {
+    let css: string;
+    try {
+      css = readFileSync(theme, "utf8");
+    } catch (e) {
+      fail(`meta.theme: cannot read ${theme}: ${(e as Error).message}`);
+    }
+    if (!css.includes(selector)) {
       fail(`meta.theme: ${theme} must use the selector ${selector} (a bare :root loses to the core tokens)`);
     }
     meta.theme = theme;

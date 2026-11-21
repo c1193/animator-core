@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeckSpecError, LAYOUT_NAMES, loadDeck } from "../../src/deck/spec.ts";
@@ -131,6 +131,10 @@ test("every error is a DeckSpecError starting with 'deck.yaml: '", async () => {
     "slide-scalar.yaml": `${META}slides: [just text]\n`,
     "row-scalar.yaml": `${META}slides:\n  - { id: a, layout: table, columns: [x, y], rows: [[a, b], oops] }\n`,
     "appendix-scalar.yaml": `${META}slides:\n  - { id: a, layout: statement, text: Hi }\nappendix: 3\n`,
+    // a path through an existing file (ENOTDIR, not ENOENT)
+    "src-not-dir.yaml": `${META}slides:\n  - { id: a, layout: figure, src: ${PIC}/x.png }\n`,
+    "scene-not-dir.yaml": `${META}slides:\n  - { id: a, scene: ${PIC}/x.ts }\n`,
+    "theme-not-dir.yaml": `meta: { title: T, aspect: "16:9", lang: en, theme: ${PIC}/x.css }\nslides:\n  - { id: a, layout: statement, text: Hi }\n`,
   };
   await inTemp(extra, async (tmp) => {
     const paths = [
@@ -138,13 +142,29 @@ test("every error is a DeckSpecError starting with 'deck.yaml: '", async () => {
       ...Object.keys(extra).map((f) => join(tmp, f)),
       join(tmp, "missing.yaml"),
     ];
-    expect(paths.length).toBe(12 + 7 + 1);
+    expect(paths.length).toBe(12 + 10 + 1);
     const wrong: string[] = [];
     for (const p of paths) {
       const err = await loadDeck(p).then(() => "loaded", (e: unknown) => e);
       if (!(err instanceof DeckSpecError) || !err.message.startsWith("deck.yaml: ")) wrong.push(`${p}: ${String(err)}`);
     }
     expect(wrong).toEqual([]);
+    await expect(loadDeck(join(tmp, "src-not-dir.yaml"))).rejects.toThrow(/slide "a": src: file not found: .*pic\.png\/x\.png/);
+    await expect(loadDeck(join(tmp, "scene-not-dir.yaml"))).rejects.toThrow(/slide "a": scene not found: .*pic\.png\/x\.ts/);
+    await expect(loadDeck(join(tmp, "theme-not-dir.yaml"))).rejects.toThrow(/meta\.theme: file not found: .*pic\.png\/x\.css/);
+  });
+});
+
+// root can read a mode-000 file, so there is nothing to test as root
+test.skipIf(process.getuid?.() === 0)("an unreadable theme is a located DeckSpecError", async () => {
+  await inTemp({
+    "deck.yaml": `meta: { title: T, aspect: "16:9", lang: en, theme: theme.css }\nslides:\n  - { id: a, layout: statement, text: Hi }\n`,
+    "theme.css": ':root[data-aspect="16:9"] { --deck-accent: #2e6db4; }\n',
+  }, async (tmp) => {
+    chmodSync(join(tmp, "theme.css"), 0o000);
+    const err = await loadDeck(join(tmp, "deck.yaml")).then(() => "loaded", (e: unknown) => e);
+    expect(err).toBeInstanceOf(DeckSpecError);
+    expect((err as Error).message).toMatch(/^deck\.yaml: meta\.theme: cannot read .*theme\.css: .*EACCES/);
   });
 });
 
