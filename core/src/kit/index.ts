@@ -15,3 +15,6 @@ export * from "./morph.ts";
 export * from "./card.ts";
 export * from "./fx.ts";
 export * from "./footage.ts";
+export * from "./steps.ts";
+export * from "./spotlight.ts";
+export * from "./logo.ts";
