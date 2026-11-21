@@ -311,6 +311,10 @@ test("stats rolls decimals and values below 0 from 0, decimals respected", () =>
     [{ value: 1234.5, decimals: 1 }, "0.0", "1,234.5"],
     [{ value: -12 }, "−0", "−12"],
     [{ value: -3.5, decimals: 2 }, "−0.00", "−3.50"],
+    // values just past a column's carry: the new leading digit has come in fully
+    [{ value: 100.5, decimals: 1 }, "0.0", "100.5"],
+    [{ value: 10.2, decimals: 1 }, "0.0", "10.2"],
+    [{ value: -100 }, "−0", "−100"],
   ];
   for (const [v, start, end] of cases) {
     const m = mount("stats", { params: { items: [{ ...v, label: "A figure" }] } });
@@ -324,6 +328,8 @@ test("stats rolls decimals and values below 0 from 0, decimals respected", () =>
     expect(mid).toBeLessThan(Number(end.replace(/[−,]/g, "")));
     m.tl.totalTime(m.holds[0]!, true);
     expect({ v, text: rollText(r) }).toEqual({ v, text: end });
+    // at rest every cell of the number is fully shown, none half faded
+    expect({ v, faint: [...r.children].map((c) => (c as HTMLElement).style.opacity || "1").filter((o) => o !== "1") }).toEqual({ v, faint: [] });
     // the digit windows clip their strips on purpose (the audit's opt-out, as the kit counter's)
     for (const d of r.querySelectorAll<HTMLElement>(".l-roll-digit")) expect(d.dataset.audit).toBe("clip-ok");
   }

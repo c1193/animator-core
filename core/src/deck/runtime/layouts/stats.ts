@@ -27,7 +27,9 @@ const places = (v: number, decimals?: number): number => decimals ?? (String(v).
  * vertical strip of 0–9 moved by a pure function of the value (odometerDigit on v × 10^d, so carries are the kit's),
  * the "," thousands separator and the "." point in fixed cells, a "−" in front of a value below 0. The units column
  * and the decimals always show (0.0 at the start, never .0); a higher column, and the separator before it, fades in
- * as the value reaches it, as the kit's do. No entrance of its own (the layout rises it); every size is styles.css
+ * over the carry that brings it to 1 (from 10^p − 1 to 10^p on the scaled value), so at rest every digit the value
+ * has is fully shown (the kit's wider ramp, a tenth of the place value, leaves 100–109 with a faint leading "1"; not
+ * copied). No entrance of its own (the layout rises it); every size is styles.css
  * (em of the number's font size, the kit counter's proportions). `roll(tl, at)` adds the roll to `tl`.
  */
 function roller(v: number, d: number): { el: HTMLDivElement; roll(tl: Timeline, at: number): void } {
@@ -65,7 +67,7 @@ function roller(v: number, d: number): { el: HTMLDivElement; roll(tl: Timeline, 
       // the strip is 11 cells: one digit = 100/11 % of its own height
       c.strip.style.transform = `translateY(${n3((-odometerDigit(s, c.p) * 100) / 11)}%)`;
       const need = 10 ** c.p;
-      c.col.style.opacity = c.p <= d ? "1" : n3(clamp((s - need + 1) / Math.max(1, need * 0.1)));
+      c.col.style.opacity = c.p <= d ? "1" : n3(clamp(s - need + 1));
     }
     // a separator shows with the column on its left ("210", never ",210")
     for (const s of el.querySelectorAll<HTMLElement>(".l-roll-sep")) s.style.opacity = (s.previousElementSibling as HTMLElement).style.opacity;
