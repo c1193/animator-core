@@ -152,7 +152,8 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       const ctx: SlideCtx = {
         size: { ...data.size }, aspect: data.aspect, safe: { ...safe },
         content: slide.chrome ? { ...FRAME.content } : { ...safeBox },
-        text, camera: createCamera(world, data.size), gsap, params: slide.params, brand: data.brand,
+        text, camera: createCamera(world, data.size), gsap, params: slide.params,
+        slide: { id: slide.id, title: slide.title, tag: slide.tag }, brand: data.brand,
       };
       const out = mod.mount(world, ctx);
       const result: SlideResult | undefined = out && typeof (out as Timeline).duration === "function" ? { tl: out as Timeline } : out as SlideResult;

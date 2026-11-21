@@ -25,6 +25,8 @@ export interface SlideCtx {
   camera: Camera;
   gsap: typeof import("gsap").gsap;
   params: Record<string, unknown>;
+  /** The slide's common fields. The page frame draws title and tag; layouts without chrome (title, end) draw the title themselves. */
+  slide: { id: string; title?: string; tag?: string };
   /** the deck's brand (logo, footer), for layouts that show it */
   brand?: { logo?: ImageRef; footer?: string };
 }

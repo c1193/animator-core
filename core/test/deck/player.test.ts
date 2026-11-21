@@ -305,6 +305,24 @@ test("layout slides use the module of their layout, and ctx.content follows chro
   expect(seq("b").querySelector(".deck-chrome")).toBeNull();
 });
 
+test("ctx.slide carries the slide's id, title and tag", async () => {
+  const seen: unknown[] = [];
+  const probe: SlideModule = {
+    mount(_root, ctx) {
+      seen.push(ctx.slide);
+      return ctx.gsap.timeline({ paused: true });
+    },
+  };
+  const data = deckData([
+    { id: "a", layout: "title", title: "Deck title", tag: "Part one" },
+    { id: "b", layout: "title" },
+  ]);
+  data.segments = { "Deck title": ["Deck", " ", "title"], "Part one": ["Part", " ", "one"] };
+  await start(data, { title: probe });
+  expect(seen[0]).toEqual({ id: "a", title: "Deck title", tag: "Part one" });
+  expect(seen[1]).toEqual({ id: "b" });
+});
+
 test("keys map to navigation events", () => {
   const k = (key: string, o: { shiftKey?: boolean; repeat?: boolean } = {}) => keyToNav({ key, code: "", shiftKey: false, repeat: false, ...o }, 5);
   expect(k("ArrowRight")).toEqual({ type: "next", at: 5, repeat: false });

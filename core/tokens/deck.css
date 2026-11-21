@@ -16,4 +16,11 @@
   --fs-deck-body: 36px;
   --fs-deck-small: 28px;
   --fs-chip: 28px;
+
+  /* classic layouts */
+  --fs-deck-hero: 112px;       /* the headline of title and end */
+  --fs-deck-statement: 72px;   /* the statement */
+  --fs-deck-lead: 44px;        /* kicker, subtitle, statement note, bullet items, agenda rows, end lines */
+  --deck-bar: 8px;             /* thickness of the accent bar and of the accent tabs on rules */
+  --deck-line: 2px;            /* rules between items */
 }
