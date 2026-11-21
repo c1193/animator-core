@@ -12,13 +12,14 @@ export const MOTION = { enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25, swa
 /**
  * Page frame geometry at 1920×1080, inside the 16:9 safe area (96 px left/right, 54 px top/bottom).
  * Builder tunes the numbers once; layouts and scenes only read them.
- * tag: the chip row above the title; title: up to two lines; footer: footer text, page number and logo;
+ * tag: the chip row above the title; title: up to two lines (at --lh-deck-display); footer: footer text, page number
+ * and logo;
  * content: what a slide with chrome may fill (ctx.content);
  * logo: the brand mark on the slides without chrome that show it (title, end): h tall, smaller if it would pass w.
  */
 export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; logo: Box } = {
   tag: { x: 96, y: 56, w: 1200, h: 48 },
-  title: { x: 96, y: 112, w: 1728, h: 144 },
+  title: { x: 96, y: 108, w: 1728, h: 162 },
   content: { x: 96, y: 288, w: 1728, h: 672 },
   footer: { x: 96, y: 984, w: 1728, h: 40 },
   logo: { x: 96, y: 72, w: 480, h: 72 },
@@ -26,10 +27,12 @@ export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; logo: Box
 
 /**
  * Long lists, so that the counts the loader accepts (bullets 1–8, agenda 2–12) fit FRAME.content at the core tokens.
- * Measured in Chrome with single-line items: full-size bullets fit 6 rows, full-size agenda rows fit 7.
+ * Measured in Chrome with single-line items (at --lh-deck-body, 2026-11-22): full-size bullets fit 6 rows (64 px
+ * spare), full-size agenda rows fit 7 (20 px spare).
  * bulletsCompact: a bullets slide with more rows than this (items + sub lines) takes the compact step (styles.css),
- * which fits 8 items with 2 sub lines; agendaSplit: an agenda with this many items or more is set in two columns,
- * the left one filled first (12 items with a tag each fit). More text than that (sub-line-heavy bullets, wrapped
+ * which fits 8 items with 2 sub lines (14 px spare) or 7 items with 3 (38 px; 7 with 4 run 8 px past);
+ * agendaSplit: an agenda with this many items or more is set in two columns, the left one filled first (12 items
+ * with a tag each fit, 175 px spare). More text than that (sub-line-heavy bullets, wrapped
  * agenda labels) runs past ctx.content: the check (runtime/audit.ts) reports it once it reaches the footer's text
  * (overlap) or the stage edge (overflow-stage), not while it only passes ctx.content.
  */

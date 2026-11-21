@@ -1,7 +1,7 @@
 // Layout `bullets`: a list of items (the loader accepts 1 to 8), each on a rule that carries a short accent tab,
 // with optional sub lines (one level). `build: each` brings one item (with its sub lines) per press; `all` (the
 // default) the list at once. More than LISTS.bulletsCompact rows (items + sub lines) take the compact step, so 8
-// single-line items fit ctx.content with 2 sub lines (7 items with 4). More text than that runs past ctx.content;
+// single-line items fit ctx.content with 2 sub lines (7 items with 3). More text than that runs past ctx.content;
 // the check (runtime/audit.ts) reports it once it reaches the footer's text (overlap) or the stage edge, not while
 // it only passes ctx.content. data-n on the box is the item count.
 import { htmlEl } from "../../../kit/util.ts";

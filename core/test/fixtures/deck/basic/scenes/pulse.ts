@@ -10,7 +10,7 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   texts.forEach((t, i) => {
     const el = document.createElement("div");
     el.className = "pulse";
-    el.style.cssText = `position:absolute;left:${x}px;top:${y + i * 120}px;width:${w}px;font-size:64px;line-height:1.2;color:var(--deck-ink)`;
+    el.style.cssText = `position:absolute;left:${x}px;top:${y + i * 120}px;width:${w}px;font-size:64px;line-height:1.65;color:var(--deck-ink)`;
     ctx.text.th(el, t);
     root.append(el);
     s.step(`pulse-${i + 1}`, (tl) => {

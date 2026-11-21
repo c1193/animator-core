@@ -110,11 +110,25 @@ test("text on text is reported, the page title included; nesting and data-audit 
   expect(over.some((i) => i.includes("deck-title") && i.includes('"On the title"'))).toBe(true);
 });
 
-test("text cut off by its box is still text-overflow (glyph boxes below a tight line-height are not)", () => {
+test("text cut off by its box is text-overflow", () => {
   const cut = of(audited.issues, "cut");
   expect(cut.length).toBeGreaterThan(0);
   expect(cut.every((i) => i.startsWith("text-overflow ") && i.includes("div.one-line"))).toBe(true);
-  expect(cut.some((i) => /scrollHeight \d+ > clientHeight 58/.test(i))).toBe(true);
+  expect(cut.some((i) => /scrollHeight \d+ > clientHeight 73/.test(i))).toBe(true);
+});
+
+test("a line-height below the glyph box is reported: glyphs out of their box, and lines one line box apart collide", () => {
+  const tight = of(audited.issues, "tight");
+  // each label's glyphs hang 7.7 px out of its 57.2 px box (the frame audit, unfiltered)
+  for (const name of ["A tight line", "Upper tight", "Lower tight"]) {
+    expect(tight.some((i) => i.startsWith("text-overflow ") && i.includes(`"${name}"`) && /scrollHeight \d+ > clientHeight 57/.test(i))).toBe(true);
+  }
+  // their line boxes only touch, their glyph boxes overlap by 15.4 px
+  const over = tight.filter((i) => i.startsWith("overlap "));
+  expect(over).toHaveLength(1);
+  expect(over[0]).toContain('"Upper tight"');
+  expect(over[0]).toContain('"Lower tight"');
+  expect(tight).toHaveLength(4);
 });
 
 test("an agenda that runs onto the footer is reported as text on the footer", () => {
@@ -133,7 +147,7 @@ test("deck.pdf has one page per slide and contact.png exists", () => {
   expect((raw.match(/\/MediaBox\s*\[[^\]]*\]/g) ?? []).map((b) => b.replace(/\s+/g, " "))).toEqual(Array(6).fill("/MediaBox [0 0 1440 810]"));
   expect((raw.match(/\/Width 1920\b/g) ?? []).length).toBe(6);
   expect((raw.match(/\/Height 1080\b/g) ?? []).length).toBe(6);
-  expect(pdfPages(audited.pdf)).toBe(5);
+  expect(pdfPages(audited.pdf)).toBe(6);
   expect(basic.contact).toBe(join(work, "basic/contact.png"));
   // 6 slides at 5 per row, cut to the sheet: 32 px margins, 384×216 thumbnails 24 px apart, a 44 px caption under each
   expect(pngSize(basic.contact)).toEqual({ w: 2 * 32 + 5 * 384 + 4 * 24, h: 2 * 32 + 2 * (216 + 44) + 24 });

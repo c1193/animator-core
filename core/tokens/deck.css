@@ -23,4 +23,10 @@
   --fs-deck-lead: 44px;        /* kicker, subtitle, statement note, bullet items, agenda rows, end lines */
   --deck-bar: 8px;             /* thickness of the accent bar and of the accent tabs on rules */
   --deck-line: 2px;            /* rules between items */
+
+  /* line-heights, never below the font's glyph box (ascent + descent: the room Thai marks above and below a line
+     take; the check reports a tighter one). IBM Plex Sans Thai's is 1.65. Anuphan's is 1.3, but the deepest
+     below-vowel of one line and the tallest stacked marks of the next need 1.345 em of ink (measured in Chrome). */
+  --lh-deck-body: 1.65;        /* --font-body */
+  --lh-deck-display: 1.35;     /* --font-display */
 }

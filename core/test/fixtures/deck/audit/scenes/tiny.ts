@@ -15,7 +15,7 @@ function box(parent: HTMLElement, cls: string, css: string): HTMLDivElement {
 export function mount(root: HTMLElement, ctx: SlideCtx) {
   const { x, y } = ctx.content;
   const label = (parent: HTMLElement, cls: string, text: string, css: string) =>
-    ctx.text.th(box(parent, cls, `line-height:1.3;color:var(--deck-ink);${css}`), text);
+    ctx.text.th(box(parent, cls, `line-height:1.65;color:var(--deck-ink);${css}`), text);
 
   label(root, "tiny", "Tiny label", `left:${x}px;top:${y}px;font-size:20px`);
   const exempt = box(root, "exempt", `left:${x}px;top:${y + 100}px`);

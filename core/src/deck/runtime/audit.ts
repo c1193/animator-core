@@ -1,9 +1,11 @@
 // Deck self-audit (browser side) of the frame on screen: the frame audit of the video path (core/src/runtime/audit.ts,
-// reused unchanged; its downward text-overflow is dropped where it is only glyph boxes below the deck's tight
-// line-heights, see glyphOverhang) plus the deck's own checks on the current slide, its page frame included:
+// reused unchanged and unfiltered) plus the deck's own checks on the current slide, its page frame included:
 // - text-too-small: visible text whose size on screen is below 28 px (the legibility floor at 1920×1080);
 // - line-too-thin: a visible border, or an SVG stroke, thinner than 2 px on screen;
-// - overlap: two visible text holders whose lines lie on top of each other.
+// - overlap: two visible text holders whose glyph boxes lie on top of each other.
+// Glyph boxes are the fonts' full height (1.65 em for IBM Plex Sans Thai, 1.3 em for Anuphan): the room Thai marks
+// above and below a line take. So a line-height below that is reported twice over: the frame audit's text-overflow
+// (the last line's glyphs hang out of the box) and overlap (against the text set right above or below it).
 // Sizes on screen are relative to the stage (its fit to the window aside): font-size or line width × the element's
 // own and its ancestors' transforms (a camera zoom, a scaled group). data-audit~="small-ok" on an element or an
 // ancestor exempts it from the first two (a figure's own pixels); data-audit~="overlap-ok" from the third.
@@ -117,7 +119,7 @@ function scaleOf(el: Element, stage: HTMLElement, stageScale: number): number {
 
 /**
  * The glyph boxes of the element's own text (direct text nodes and word spans), one per line fragment, in viewport px.
- * A glyph box is the font's full height: about 1.3 em for Anuphan and 1.6 em for IBM Plex Sans Thai.
+ * A glyph box is the font's full height (ascent + descent), whatever the line-height.
  */
 function glyphRects(el: Element): DOMRect[] {
   const rects: DOMRect[] = [];
@@ -133,36 +135,12 @@ function glyphRects(el: Element): DOMRect[] {
   return rects.filter((r) => r.width > 0 && r.height > 0);
 }
 
-/**
- * The frame audit's detail for a downward text-overflow of `el` (core/src/runtime/audit.ts words it so) when all that
- * overflows is the glyph boxes of its last line, hanging below a line-height tighter than the font: half of glyph
- * height minus line-height (capped at half a line), plus the audit's 1 px. No line is cut off. The deck's line-heights
- * (1.15 to 1.4) are below its fonts' glyph boxes; the video path's (--lh-th 1.65) are not, which is why the frame
- * audit counts every scroll overflow. `toViewport`: the element's px to viewport px. Undefined otherwise.
- */
-function glyphOverhang(el: Element, cs: CSSStyleDeclaration, toViewport: number): string | undefined {
-  if (el.namespaceURI !== HTML_NS || cs.display === "inline" || !cs.lineHeight.endsWith("px") || el.closest(CLIP_OK)) return undefined;
-  const h = el as HTMLElement;
-  const over = h.scrollHeight - h.clientHeight;
-  const lh = parseFloat(cs.lineHeight);
-  const glyph = Math.max(0, ...glyphRects(el).map((r) => r.height / toViewport));
-  const allowance = Math.min((glyph - lh) / 2, lh / 2);
-  if (over <= 1 || allowance <= 0 || over > allowance + 1) return undefined;
-  return `${describe(el)}: scrollHeight ${h.scrollHeight} > clientHeight ${h.clientHeight}`;
-}
-
-/**
- * The element's own lines on screen: each glyph box cut to its line box (equal parts off the top and bottom, as a
- * line-height below the glyph height takes them: adjacent lines would otherwise "overlap"), to the clip-ok window it
- * sits in and to the stage. `toViewport`: the element's px to viewport px.
- */
-function lineBoxes(el: Element, cs: CSSStyleDeclaration, toViewport: number, win: Element | null, stageBox: Box): Box[] {
-  const lh = el.namespaceURI === HTML_NS && cs.lineHeight.endsWith("px") ? parseFloat(cs.lineHeight) * toViewport : Infinity;
+/** The element's own lines on screen: its glyph boxes, cut to the clip-ok window it sits in and to the stage. */
+function lineBoxes(el: Element, win: Element | null, stageBox: Box): Box[] {
   const winBox = win ? boxOf(win.getBoundingClientRect()) : undefined;
   const out: Box[] = [];
   for (const r of glyphRects(el)) {
-    const cut = Math.max(0, (r.height - lh) / 2);
-    let b: Box | undefined = { left: r.left, top: r.top + cut, right: r.right, bottom: r.bottom - cut };
+    let b: Box | undefined = boxOf(r);
     if (winBox) b = clip(b, winBox);
     if (b) b = clip(b, stageBox);
     if (b) out.push(b);
@@ -205,7 +183,7 @@ function strokeWidth(el: Element, cs: CSSStyleDeclaration): number | undefined {
 
 /**
  * Checks the frame on screen. `slide` is the current slide's id (its `.seq` must be on the stage), `hold` 1-based.
- * The frame audit's issues come first, less the downward text-overflow that is only glyph boxes (glyphOverhang).
+ * The frame audit's issues come first.
  */
 export function deckAudit(stage: HTMLElement, slide: string, hold: number): DeckIssue[] {
   const root = [...stage.querySelectorAll<HTMLElement>(":scope > .seq")].find((s) => s.dataset.seq === slide);
@@ -216,16 +194,7 @@ export function deckAudit(stage: HTMLElement, slide: string, hold: number): Deck
   const stageScale = stage.offsetWidth > 0 ? sb.width / stage.offsetWidth : 1;
   const els = [root, ...root.querySelectorAll("*")];
 
-  // the frame audit checks text whatever its opacity (a later hold's text too): so is the overhang
-  const overhang = new Set<string>();
-  for (const el of els) {
-    if (!holdsText(el)) continue;
-    const d = glyphOverhang(el, view.getComputedStyle(el), scaleOf(el, stage, stageScale) * stageScale);
-    if (d) overhang.add(d);
-  }
-  const issues: DeckIssue[] = audit(0, stage)
-    .filter((i) => !(i.kind === "text-overflow" && overhang.has(i.detail)))
-    .map((i) => ({ slide, hold, kind: i.kind, detail: i.detail }));
+  const issues: DeckIssue[] = audit(0, stage).map((i) => ({ slide, hold, kind: i.kind, detail: i.detail }));
   const add = (kind: DeckIssueKind, detail: string) => issues.push({ slide, hold, kind, detail });
 
   const texts: { el: Element; lines: Box[]; win: Element | null }[] = [];
@@ -251,7 +220,7 @@ export function deckAudit(stage: HTMLElement, slide: string, hold: number): Deck
     }
     if (text && !el.closest(OVERLAP_OK)) {
       const win = el.closest(CLIP_OK);
-      const lines = lineBoxes(el, cs, scale * stageScale, win, stageBox);
+      const lines = lineBoxes(el, win, stageBox);
       if (lines.length) texts.push({ el, lines, win });
     }
   }

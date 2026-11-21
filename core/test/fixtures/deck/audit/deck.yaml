@@ -20,10 +20,15 @@ slides:
     scene: scenes/overlap.ts
     title: Text on text
 
-  # two lines in a box one line tall: cut off, so still text-overflow (the glyph-box allowance is less than a line)
+  # two lines in a box one line tall: cut off, so text-overflow
   - id: cut
     scene: scenes/cut.ts
     title: A box too short
+
+  # a line-height below the font's glyph box: the glyphs hang out of the box, and lines one line box apart collide
+  - id: tight
+    scene: scenes/tight.ts
+    title: Lines set too tight
 
   # a real layout: agenda rows whose labels wrap run past the content area onto the footer
   - id: long-agenda
