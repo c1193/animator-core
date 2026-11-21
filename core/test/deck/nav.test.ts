@@ -166,6 +166,34 @@ test("an out-of-range slide number does nothing", () => {
   }
 });
 
+test("digits followed by a non-Enter key are dropped", () => {
+  // the reviewer's sequence: "3", then → plays on, so the next Enter is a plain next, not a jump to slide 3
+  const arrow = run([digit("3", 0), key("next", 100), settled, key("enter", 100 + RAPID_MS)]);
+  expect(arrow.actions).toEqual([NONE, play(0, 1), play(1, 0)]);
+  expect(arrow.state.origin).toBeNull();
+  expect(arrow.state.digits).toBe("");
+
+  // a key swallowed by the overview or blank gate drops the number too
+  for (const gate of ["overview", "blank"] as const) {
+    const gated = run([digit("3", 0), key(gate, 100), key(gate, 200), key("enter", 300)]);
+    expect(gated.actions).toEqual([NONE, { type: gate, on: true }, { type: gate, on: false }, play(0, 1)]);
+    expect(gated.state.origin).toBeNull();
+    expect(gated.state.digits).toBe("");
+  }
+
+  // every key but a digit or Enter leaves no buffer behind, whatever it does
+  const keys = ["next", "prev", "nextSlide", "prevSlide", "home", "end", "back", "blank", "overview", "pause"] as const;
+  for (const e of [...keys.map((t) => key(t, 100)), goto(P(1, 1), 100)]) {
+    expect(run([digit("2", 0), e], P(1, 1)).state.digits).toBe("");
+  }
+});
+
+test("settled does not drop a typed number", () => {
+  const { actions, state } = run([key("next", 0), digit("2", 100), settled, key("enter", 200)]);
+  expect(actions).toEqual([play(0, 1), NONE, jump(1, 0)]);
+  expect(state.origin).toEqual(P(0, 1));
+});
+
 test("a slide number past the main slides opens the appendix", () => {
   const { actions, state } = run([digit("4", 0), key("enter", 100)], P(1, 2));
   expect(actions).toEqual([NONE, jump(3, 0)]);

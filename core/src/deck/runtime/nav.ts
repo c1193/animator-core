@@ -61,6 +61,14 @@ export function reduce(state: NavState, event: NavEvent, deck: NavDeck): Result 
   // `settled` is the player reporting that a play ended, not a key: it gets through blank and overview
   if (event.type === "settled") return state.playing ? { state: { ...state, playing: null }, action: NONE } : same;
   if ("repeat" in event && event.repeat) return same;
+  // any key but a digit or Enter drops a half-typed slide number, even when the blank or overview gate then swallows the key
+  const drop = state.digits !== "" && event.type !== "digit" && event.type !== "enter";
+  return keyPress(drop ? { ...state, digits: "" } : state, event, deck);
+}
+
+/** A key press, after `settled`, repeats and the digit buffer are dealt with. */
+function keyPress(state: NavState, event: Exclude<NavEvent, { type: "settled" }>, deck: NavDeck): Result {
+  const same: Result = { state, action: NONE };
   if (state.blank) {
     return event.type === "blank" ? { state: { ...state, blank: false }, action: { type: "blank", on: false } } : same;
   }
