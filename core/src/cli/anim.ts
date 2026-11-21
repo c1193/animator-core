@@ -3,6 +3,7 @@
 //   build  : video.yaml -> TTS (cached) -> newmm segments -> timing -> captions -> composition page
 //   check  : build + in-browser DOM audit and stills at every cue and beat start
 //   render : build + narration mix (+ music bed, + sound effects) + HyperFrames render + mux -> <slug>.mp4 / .srt / report.json
+//   deck   : live decks (deck.yaml), parsed by core/src/deck/cli.ts before the video commands' parser
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -15,6 +16,7 @@ import { buildSfxTrack, type SfxClip } from "../audio/sfx-track.ts";
 import { chunkCaptions, DEFAULT_MAX_GRAPHEMES, type CaptionCue, type ChunkOptions } from "../captions/chunk.ts";
 import { toSrt } from "../captions/srt.ts";
 import { runChecks, type Issue } from "../check/run.ts";
+import { deckMain } from "../deck/cli.ts";
 import { renderHyperFrames, hyperframesVersion, type RenderOpts } from "../render/hyperframes.ts";
 import { buildCompositionPlan } from "../render/plan.ts";
 import { writeComposition, type CompositionBuild } from "../render/write.ts";
@@ -39,6 +41,7 @@ Usage:
   anim build  <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]]
   anim check  <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]]
   anim render <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]] [--quality draft|looks|delivery] [--workers N]
+  anim deck   build|serve|check <deck.yaml> …  (live decks: see anim deck --help)
 
 Commands:
   build   TTS (cached in <video dir>/cache/tts) -> Thai segments -> timing -> captions -> composition.
@@ -352,6 +355,7 @@ function parseCli(argv: string[]) {
 }
 
 export async function main(argv: string[]): Promise<number> {
+  if (argv[0] === "deck") return deckMain(argv.slice(1));
   let args;
   try {
     args = parseCli(argv);

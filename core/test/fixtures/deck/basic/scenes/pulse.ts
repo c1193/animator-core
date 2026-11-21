@@ -1,7 +1,6 @@
 // Fixture scene: two steps of 0.4 s, each fading one line in.
-// Imports the kit and the deck types by relative path until core/src/deck/index.ts exists.
-import { steps } from "../../../../../src/kit/index.ts";
-import type { SlideCtx } from "../../../../../src/deck/runtime/types.ts";
+// Imports only the scene entry point, by relative path, as every deck scene does.
+import { steps, type SlideCtx } from "../../../../../src/deck/index.ts";
 
 export const texts = ["Pulse one", "Pulse two"];
 

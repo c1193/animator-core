@@ -18,6 +18,8 @@ Examples:
 - `project/slice/sequences/s01-slice.ts`: small, plain DOM, no kit.
 - `project/kit-demo/`: Explainer Kit usage. It does **not** pass `check` as shipped: about 10 real `overflow-stage` hits where the camera framing cuts labels and cards at the frame edge (around 16.9, 19.75 and 21.5 s).
 
+Live decks: `anim deck build`, `anim deck serve`, `anim deck check`; see `core/skills/animtool/DECK.md`
+
 ## 1. Consumer project layout
 
 ```

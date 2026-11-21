@@ -205,9 +205,9 @@ const COMMON_KEYS = ["id", ...Object.keys(COMMON)];
 
 /**
  * Calls `fn` for each value at `path` inside `node`, with its path for messages. A segment ending in `[]`
- * ("items[].icon") is a list whose items hold the rest of the path.
+ * ("items[].icon") is a list whose items hold the rest of the path. Also used by the build (media.ts).
  */
-function eachAt(node: unknown, path: string, at: string, fn: (holder: Rec, key: string, at: string) => void): void {
+export function eachAt(node: unknown, path: string, at: string, fn: (holder: Rec, key: string, at: string) => void): void {
   const [head, ...rest] = path.split(".");
   if (!isObj(node)) return;
   const many = head.endsWith("[]");
