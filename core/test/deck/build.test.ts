@@ -148,6 +148,38 @@ test("a file name that would break a relative URL is made safe", async () => {
   expect((r.slides[0]!.params.src as ImageRef).url).toMatch(/^\.\/media\/[0-9a-f]{8}-my_pic_2\.png$/);
 });
 
+test("an svg picture takes its size from its root <svg>, not from ffprobe", async () => {
+  const ns = 'xmlns="http://www.w3.org/2000/svg"';
+  const body = '<rect width="10" height="10"/></svg>';
+  const pics: Record<string, string> = {
+    // a viewBox only: ffprobe would say 100x100
+    "wide.svg": `<?xml version="1.0"?>\n<!-- <svg width="1" height="1"> -->\n<svg ${ns} viewBox="0 0 240 80">${body}`,
+    // width and height win over the viewBox; px and unitless both count
+    "sized.svg": `<svg ${ns} width="480px" height='160' viewBox="0,0,240,80">${body}`,
+    // one length: the other comes from the viewBox's ratio, as a browser sizes it
+    "half.svg": `<svg ${ns} width="480" viewBox="0 0 240 80">${body}`,
+    // percentages and look-alike attributes are no size: the viewBox is
+    "traps.svg": `<svg ${ns} stroke-width="2" data-height="9" width="100%" height="100%" title="a > b" viewBox="10 20 300 50">${body}`,
+  };
+  const ids = Object.keys(pics).map((f) => f.replace(".svg", ""));
+  const yaml = `${META}slides:\n` + ids.map((id) => `  - id: ${id}\n    layout: figure\n    src: art/${id}.svg\n`).join("");
+  const files = Object.fromEntries(Object.entries(pics).map(([f, c]) => [`art/${f}`, c]));
+  const r = await resolveAssets(await loadDeck(tempDeck("svg-pics", yaml, files)));
+  const sizes = Object.fromEntries(r.slides.map((s) => {
+    const { url, w, h } = s.params.src as ImageRef;
+    expect(url).toBe(`./media/${sha256(new TextEncoder().encode(pics[`${s.id}.svg`]!)).slice(0, 8)}-${s.id}.svg`);
+    return [s.id, [w, h]];
+  }));
+  expect(sizes).toEqual({ wide: [240, 80], sized: [480, 160], half: [480, 160], traps: [300, 50] });
+  expect(r.copies.length).toBe(4);
+
+  const bad = (name: string, svg: string) =>
+    loadDeck(tempDeck(name, `${META}slides:\n  - id: fig\n    layout: figure\n    src: art/x.svg\n`, { "art/x.svg": svg })).then(resolveAssets);
+  await expect(bad("svg-nosize", `<svg ${ns} width="50%">${body}`)).rejects.toThrow(
+    /slide "fig": src: .*x\.svg: an SVG picture needs a width and height in px, or a viewBox/);
+  await expect(bad("svg-not", "<html>no picture</html>")).rejects.toThrow(/slide "fig": src: .*x\.svg: not an SVG \(no <svg> element\)/);
+});
+
 test("an svg icon is inlined as markup", async () => {
   const yaml = `${META}slides:\n  - id: cols\n    layout: columns\n    items:\n` +
     "      - { heading: First, icon: icons/a.svg }\n      - { heading: Second, text: No icon }\n";

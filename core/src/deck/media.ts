@@ -1,7 +1,8 @@
 // Deck assets at build: the file-valued fields of a loaded deck become what the browser bundle needs.
 // Node code. A picture becomes an ImageRef (the file is copied to media/<sha8>-<name>, its pixel size read with
-// ffprobe); an .svg under an `icon` field becomes its markup (the kit draws it recoloured). Video slides wait for
-// the video build (Task 14). The loaded deck is never changed: collectStrings reads it after this runs.
+// ffprobe, an .svg's from its root <svg> element); an .svg under an `icon` field becomes its markup (the kit draws
+// it recoloured). Video slides wait for the video build (Task 14). The loaded deck is never changed: collectStrings
+// reads it after this runs.
 import { statSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { run } from "../audio/probe.ts";
@@ -31,13 +32,40 @@ async function pixelSize(file: string): Promise<{ w: number; h: number }> {
   return { w: w!, h: h! };
 }
 
+/**
+ * The size a browser gives an .svg picture, read from its root <svg> tag (plain text: this runs where there is no
+ * DOM). ffprobe is no use here: it reports 100x100 for an SVG with only a viewBox, and needs an ffmpeg built with
+ * librsvg. Width and height in px (or unitless) win; given one of them, the other follows the viewBox's ratio;
+ * given neither (or %, em, mm…), the viewBox's width and height are the size. Anything else is refused.
+ */
+function svgSize(markup: string): { w: number; h: number } {
+  // the first <svg tag outside comments, up to its first unquoted ">"
+  const tag = markup.replace(/<!--[\s\S]*?-->/g, "").match(/<svg\b((?:[^>"']|"[^"]*"|'[^']*')*)>/)?.[1];
+  if (tag === undefined) throw new Error("not an SVG (no <svg> element)");
+  const attr = (name: string) => tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`))?.slice(1).find((v) => v !== undefined);
+  const px = (v: string | undefined) => {
+    const m = v?.match(/^\s*(\d*\.?\d+(?:[eE][+-]?\d+)?)\s*(?:px)?\s*$/);
+    const n = m ? Number(m[1]) : NaN;
+    return n > 0 && Number.isFinite(n) ? n : undefined;
+  };
+  const vb = (attr("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+  const box = vb.length === 4 && vb.every(Number.isFinite) && vb[2]! > 0 && vb[3]! > 0 ? { w: vb[2]!, h: vb[3]! } : undefined;
+  const w = px(attr("width"));
+  const h = px(attr("height"));
+  if (w && h) return { w, h };
+  if (box && w) return { w, h: (w * box.h) / box.w };
+  if (box && h) return { w: (h * box.w) / box.h, h };
+  if (box) return box;
+  throw new Error("an SVG picture needs a width and height in px, or a viewBox");
+}
+
 /** media/<first 8 hex of the sha256 of the bytes>-<file name>, the name cut down to characters safe in a relative URL. */
 async function mediaName(file: string): Promise<string> {
   const sha = new Bun.CryptoHasher("sha256").update(await Bun.file(file).arrayBuffer()).digest("hex");
   return `media/${sha.slice(0, 8)}-${basename(file).replace(/[^A-Za-z0-9._-]+/g, "_")}`;
 }
 
-/** Replaces file-valued params: images → ImageRef (copied to media/<sha8>-<name>, size from ffprobe); .svg under an `icon` field → its markup. */
+/** Replaces file-valued params: images → ImageRef (copied to media/<sha8>-<name>, size from ffprobe; an .svg's from its root <svg>); .svg under an `icon` field → its markup. */
 export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
   const images = new Map<string, ImageRef>();
   const icons = new Map<string, string>();
@@ -52,7 +80,7 @@ export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
     if (!IMAGE_EXTS.includes(ext)) throw new Error(`${where}: not a picture (${IMAGE_EXTS.join(" ")}): ${file}`);
     let size: { w: number; h: number };
     try {
-      size = await pixelSize(file);
+      size = ext === ".svg" ? svgSize(await Bun.file(file).text()) : await pixelSize(file);
     } catch (e) {
       throw new Error(`${where}: cannot read the picture size of ${file}: ${message(e)}`, { cause: e });
     }
