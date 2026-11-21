@@ -30,3 +30,23 @@ export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; logo: Box
  * text that overflows its own box or the stage, not ctx.content.
  */
 export const LISTS = { bulletsCompact: 6, agendaSplit: 8 } as const;
+
+/**
+ * The px the classic layouts compute in code (positions the arrows and the spotlight need, the figure fit, the
+ * counter's size); everything else inside a layout is styles.css. Provisional: tuned on the stills (Task 20).
+ * columns: space between columns (an arrow, when asked, is drawn in it) and the icon size;
+ * arrow: an arrow in such a gap (columns, timeline blocks): its box height, its inset from each end, its stroke;
+ * stats: the number's font size (the kit counter takes px; styles.css reads it back as --l-stat-size);
+ * timeline: bar thickness, space between equal blocks, the most tick labels on a scale;
+ * figure: room kept under the plate for the caption, the spotlight's pad around a spot, the widest a spot label
+ * may be and its distance from the spot;
+ * table: the font step-down when a table would pass ctx.content (px per step, and the floor: the legibility rule).
+ */
+export const GEOMETRY = {
+  columns: { gap: 96, icon: 72 },
+  arrow: { h: 48, inset: 16, stroke: 3 },
+  stats: { size: 144 },
+  timeline: { bar: 16, gap: 96, ticks: 8 },
+  figure: { caption: 88, pad: 8, label: 480, gap: 24 },
+  table: { step: 2, floor: 28 },
+} as const;

@@ -187,7 +187,7 @@ html, body {
   position: relative;
   border-top: var(--deck-line) solid var(--deck-rule);
 }
-.l-item::before, .l-row[data-current="true"]::before {
+.l-item::before, .l-row[data-current="true"]::before, .l-col::before, .l-stat::before {
   content: "";
   position: absolute;
   left: 0;
@@ -291,6 +291,286 @@ html, body {
 }
 .layout-agenda.is-split .l-minutes {
   font-size: var(--fs-deck-small);
+}
+
+/*
+ * table: the header over a rule of --deck-ink, each row on a rule of --deck-rule, one column template
+ * (--l-cols, set by table.ts from `widths`). The emphasis column (data-emphasis) is tinted with the accent at low
+ * alpha and set in 600. table.ts steps .l-table's font size down when the table would pass ctx.content.
+ */
+.layout-table {
+  align-items: stretch;
+}
+.l-table {
+  font-size: var(--fs-deck-body);
+  line-height: 1.3;
+  color: var(--deck-ink);
+}
+.l-thead, .l-tr {
+  display: grid;
+  grid-template-columns: var(--l-cols);
+}
+.l-th, .l-td {
+  min-width: 0;
+  padding: 14px 32px 16px 0;
+}
+.l-th {
+  font-weight: 600;
+  color: var(--deck-ink-soft);
+}
+.l-rule {
+  height: var(--deck-line);
+  background: var(--deck-ink);
+}
+.l-tr + .l-tr {
+  border-top: var(--deck-line) solid var(--deck-rule);
+}
+.l-th[data-emphasis], .l-td[data-emphasis] {
+  padding-left: 24px;
+  background: color-mix(in srgb, var(--deck-accent) 12%, transparent);
+  font-weight: 600;
+}
+.l-th[data-emphasis] {
+  color: var(--deck-accent);
+}
+
+/* Arrows in a gap (columns, timeline blocks): placed and sized by the layout (GEOMETRY.arrow). */
+.l-arrow {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* columns: left/width from columns.ts; each column on a rule with the accent tab, the arrows on that rule line */
+.l-col {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  padding-top: 32px;
+  border-top: var(--deck-line) solid var(--deck-rule);
+}
+.l-icon {
+  margin-bottom: 24px;
+}
+.l-heading {
+  font-size: var(--fs-deck-lead);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--deck-ink);
+}
+.l-coltext {
+  margin-top: 16px;
+  font-size: var(--fs-deck-body);
+  line-height: 1.4;
+  color: var(--deck-ink-soft);
+}
+.l-point {
+  position: relative;
+  margin-top: 12px;
+  padding-left: 32px;
+  font-size: var(--fs-deck-body);
+  line-height: 1.35;
+  color: var(--deck-ink);
+}
+.l-point::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.65em;
+  width: 16px;
+  height: var(--deck-line);
+  background: var(--deck-accent);
+}
+
+/*
+ * stats: equal shares of ctx.content in one row, set across its middle, each figure on a rule with the accent tab.
+ * The number is --l-stat-size (stats.ts sets it from GEOMETRY.stats.size, the size the kit counter is drawn at);
+ * the counter colours itself with --ink, pointed here at the deck ink.
+ */
+.layout-stats {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: flex-start;
+  column-gap: 96px;
+}
+.l-stat {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding-top: 32px;
+  border-top: var(--deck-line) solid var(--deck-rule);
+}
+.l-stat-value {
+  --ink: var(--deck-ink);
+  display: flex;
+  align-items: flex-end;
+  font-family: var(--font-display);
+  font-size: var(--l-stat-size);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--deck-ink);
+}
+.l-stat-affix {
+  padding-bottom: 0.2em;
+  font-size: calc(var(--l-stat-size) / 2);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.l-stat-label {
+  margin-top: 16px;
+  font-size: var(--fs-deck-lead);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--deck-ink);
+}
+.l-stat-note {
+  margin-top: 8px;
+  font-size: var(--fs-deck-body);
+  line-height: 1.4;
+  color: var(--deck-ink-soft);
+}
+
+/*
+ * timeline: horizontal positions come from timeline.ts (inline px: bars, ticks, milestones, label anchors); the
+ * vertical rhythm is here. Scaled: milestone labels over diamonds on the axis, tick labels under it, then one row
+ * per phase (label and note over its bar). Blocks: equal blocks (bar, label, note) in a row, arrows along the bars.
+ */
+.layout-timeline {
+  align-items: stretch;
+}
+.l-marks {
+  position: relative;
+  z-index: 1;
+  height: 88px;
+}
+.l-ms {
+  position: absolute;
+  bottom: 0;
+  max-width: 480px;
+  padding-bottom: 24px;
+}
+.l-ms.is-end {
+  text-align: right;
+}
+.l-ms-label {
+  font-size: var(--fs-deck-small);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--deck-ink);
+}
+.l-ms-mark {
+  position: absolute;
+  left: -11px;
+  bottom: -11px;
+  width: 22px;
+  height: 22px;
+  background: var(--deck-accent);
+  transform: rotate(45deg);
+}
+.l-ms.is-end .l-ms-mark {
+  left: auto;
+  right: -11px;
+}
+.l-axis-row {
+  position: relative;
+  height: 64px;
+}
+.l-axis {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--deck-line);
+  background: var(--deck-ink);
+}
+.l-tick {
+  position: absolute;
+  top: 0;
+  padding: 14px 0 0 10px;
+  font-size: var(--fs-deck-small);
+  line-height: 1.3;
+  color: var(--deck-ink-soft);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.l-tick::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--deck-line);
+  height: 14px;
+  background: var(--deck-ink);
+}
+.l-phase + .l-phase {
+  margin-top: 16px;
+}
+.l-phase-head.is-end {
+  text-align: right;
+}
+.l-phase-label {
+  font-size: var(--fs-deck-body);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--deck-ink);
+}
+.l-phase-note {
+  font-size: var(--fs-deck-small);
+  line-height: 1.35;
+  color: var(--deck-ink-soft);
+}
+.l-phase-bar {
+  margin-top: 8px;
+  background: var(--deck-accent);
+}
+.l-blocks {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+.l-block {
+  flex: none;
+}
+.l-block .l-phase-bar {
+  margin-top: 0;
+}
+.l-block .l-phase-head {
+  margin-top: 20px;
+}
+
+/*
+ * figure: the image on a plate (size and left margin from figure.ts), the caption under it, the spot labels set
+ * next to their spot by figure.ts. The spotlight dims with the kit's --ink, pointed here at the deck ink.
+ */
+.l-plate {
+  position: relative;
+  flex: none;
+  background: var(--deck-plate);
+  outline: var(--deck-line) solid var(--deck-rule);
+}
+.l-plate > svg {
+  display: block;
+}
+.l-plate .k-spotlight {
+  --ink: var(--deck-ink);
+  overflow: visible;
+}
+.l-figcap {
+  margin-top: 24px;
+  font-size: var(--fs-deck-small);
+  line-height: 1.35;
+  color: var(--deck-ink-soft);
+}
+.l-spot-label {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 12px 20px;
+  border-left: var(--deck-bar) solid var(--deck-accent);
+  background: var(--deck-plate);
+  font-size: var(--fs-deck-body);
+  line-height: 1.3;
+  color: var(--deck-ink);
 }
 
 /* B or . : black over everything, letterbox included. */
