@@ -40,3 +40,7 @@ The root `.gitignore` is a whitelist: `core/`, `tools/`, `.mcp.json`, this file,
 - **`core/`**: the engine. Its manual is `core/skills/animtool/SKILL.md`.
 - **`tools/sfx-mcp/`**: the evidence-based SFX picker (an MCP server and CLI; see its `README.md`). Run `bun install` inside it after cloning. `.mcp.json` registers it.
 - **`project/<name>/`**: each project is meant to be its own nested private repo, which the whitelist ignores here.
+- **`.workspace/`**: the private `animator-workspace` repo, also ignored here. It holds `docs/`, `reports/`, `research_notes/` and `.superpowers/` (they appear at the root as symlinks) and a snapshot of Claude's memory.
+  - `.workspace/README.md` maps every repo and says where the current work is.
+  - New machine: clone it as `.workspace/` and run `.workspace/bootstrap.sh`.
+  - Changing machines: `.workspace/sync.sh push` before leaving, `.workspace/sync.sh pull` on arriving. The code repos use plain git.
