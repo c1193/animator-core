@@ -268,7 +268,7 @@ test("a change in the deck folder triggers one rebuild and a reload event", asyn
   const s = await serveDeck(deck, { onBuild: (r) => builds.push(r) });
   const ev = await events(s.server.url);
   try {
-    expect(builds).toEqual([{ dir: out, indexHtml: join(out, "index.html"), slides: BASIC_SLIDES }]);
+    expect(builds).toEqual([{ dir: out, indexHtml: join(out, "index.html"), slides: BASIC_SLIDES, clips: [], warnings: [] }]);
     expect(await (await get(s.server.url)).text()).toContain("<title>Fixture deck</title>");
 
     writeFileSync(deck, readFileSync(deck, "utf8").replace("title: Fixture deck", "title: Edited deck"));

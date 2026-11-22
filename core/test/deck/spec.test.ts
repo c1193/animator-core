@@ -98,12 +98,17 @@ test("a slide of every layout, with its optional fields, loads", async () => {
 appendix:
   - { id: s-video-list, layout: video, src: clip.mp4, marks: [{ t: 0, caption: Start }, { t: 2, hold: true }] }
 `;
-  await inTemp({ "deck.yaml": yaml, "clip.mp4": "stand-in bytes\n", "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>\n' }, async (tmp) => {
+  const marksFile = '[{ "t": 0.516667, "hold": true, "spot": { "x": 1, "y": 2, "w": 3, "h": 4 } }, { "t": 0.55, "spot": null }]';
+  await inTemp({ "deck.yaml": yaml, "clip.mp4": "stand-in bytes\n", "clip.marks.json": marksFile, "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>\n' }, async (tmp) => {
     const { spec } = await loadDeck(join(tmp, "deck.yaml"));
     expect(spec.slides.map((s) => s.layout)).toEqual([...LAYOUT_NAMES, "video"]);
     const [title, , , , , , , , , , video, videoList] = spec.slides;
     expect([title.chrome, title.transition, title.budget]).toEqual([true, "cut", 1.5]);
-    expect(video.params).toEqual({ src: join(tmp, "clip.mp4"), marks: "clip.marks.json", from: 1.5, to: 9, frame: "browser", url: "https://example.com/app" });
+    // a marks file is read by the loader: the loaded deck holds the list, spot: null kept
+    expect(video.params).toEqual({
+      src: join(tmp, "clip.mp4"), marks: [{ t: 0.516667, hold: true, spot: { x: 1, y: 2, w: 3, h: 4 } }, { t: 0.55, spot: null }],
+      from: 1.5, to: 9, frame: "browser", url: "https://example.com/app",
+    });
     expect(videoList.params.marks).toEqual([{ t: 0, caption: "Start" }, { t: 2, hold: true }]);
   });
 });

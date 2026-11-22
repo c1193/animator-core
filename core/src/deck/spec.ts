@@ -3,6 +3,7 @@
 import { dirname, extname, resolve } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import { parse } from "yaml";
+import type { Mark } from "./runtime/types.ts";
 
 export const LAYOUT_NAMES = ["title", "statement", "bullets", "table", "columns", "stats", "figure", "timeline", "agenda", "end", "video"] as const;
 export type LayoutName = (typeof LAYOUT_NAMES)[number];
@@ -19,7 +20,10 @@ export interface SlideSpec {
   appendix: boolean;
   /** an art column beside the text (ART_LAYOUTS only); src or scene is absolute after loading */
   art?: ArtSpec;
-  /** layout fields (everything that is not a common field), or the scene's `params` */
+  /**
+   * layout fields (everything that is not a common field), or the scene's `params`. A video slide's `marks` is
+   * always a list after loading: a marks file is read and checked by the loader.
+   */
   params: Record<string, unknown>;
 }
 /**
@@ -153,12 +157,63 @@ const cell: Check = (v, at, bad) => {
 const textOrNumber: Check = (v, at, bad) => {
   if (!isNum(v)) text(v, at, bad);
 };
+/** A video slide's `marks`: a list, or a path to a .json file holding one (loadMarks reads it). */
 const marks: Check = (v, at, bad) => {
-  // Only the shape here; the marks themselves are validated with the video build.
   if (!Array.isArray(v) && !(typeof v === "string" && /\.json$/i.test(v.trim()))) {
     bad(`${at} must be a list of marks or a path to a .json file, got ${show(v)}`);
   }
 };
+/** The fastest a video slide may play a stretch of its clip (`rate`, exclusive of 0). */
+export const MARK_RATE_MAX = 4;
+const MARK_KEYS = ["t", "hold", "spot", "caption", "rate"];
+const spotBox = obj({ x: nonNeg, y: nonNeg, w: positive, h: positive });
+
+/**
+ * The rules of a marks list that need no clip: each mark's shape, `t` >= 0 and in order (equal times are allowed),
+ * `rate` in (0, MARK_RATE_MAX]. `spot: null` and `caption: null` are kept (they turn the spot or the caption off,
+ * where an absent field leaves it as it is); an empty `hold` or `rate` counts as absent and is removed. The rules
+ * that need the clip (`t` within it, the spot inside the source frame) are checked by the build (media.ts).
+ */
+export function checkMarks(v: unknown, bad: (msg: string) => never): Mark[] {
+  if (!Array.isArray(v)) bad(`marks must be a list of marks, got ${show(v)}`);
+  const list = v as unknown[];
+  list.forEach((m, i) => {
+    const at = `marks[${i}]`;
+    if (!isObj(m)) bad(`${at} must be a mapping with t (and hold, spot, caption, rate), got ${show(m)}`);
+    const o = m as Rec;
+    unknownKeys(o, MARK_KEYS, at, bad);
+    if (absent(o.t)) bad(`${at}.t is required`);
+    nonNeg(o.t, `${at}.t`, bad);
+    for (const k of ["hold", "rate"]) if (o[k] === null) delete o[k];
+    if (o.hold !== undefined) bool(o.hold, `${at}.hold`, bad);
+    if (o.spot !== undefined && o.spot !== null) spotBox(o.spot, `${at}.spot`, bad);
+    if (o.caption !== undefined && o.caption !== null) text(o.caption, `${at}.caption`, bad);
+    if (o.rate !== undefined) number((n) => n > 0 && n <= MARK_RATE_MAX, `a playback rate above 0 and at most ${MARK_RATE_MAX}`)(o.rate, `${at}.rate`, bad);
+    const prev = i > 0 ? ((list[i - 1] as Rec).t as number) : 0;
+    if (i > 0 && (o.t as number) < prev) bad(`${at}.t must not be before marks[${i - 1}].t (${o.t} < ${prev})`);
+  });
+  return list as Mark[];
+}
+
+/** A video slide's marks as a list: given inline, or read from the .json file it names (relative to the deck folder). */
+function loadMarks(v: unknown, dir: string, bad: Bad): Mark[] {
+  if (typeof v !== "string") return checkMarks(v, bad);
+  const file = resolve(dir, v.trim());
+  if (!isFile(file)) bad(`marks: file not found: ${file}`);
+  let source: string;
+  try {
+    source = readFileSync(file, "utf8");
+  } catch (e) {
+    bad(`marks: cannot read ${file}: ${(e as Error).message}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch (e) {
+    bad(`marks: ${file} is not valid JSON: ${(e as Error).message}`);
+  }
+  return checkMarks(parsed, (msg) => bad(`${msg} (in ${file})`));
+}
 
 interface LayoutDef {
   req: Record<string, Check>;
@@ -334,6 +389,8 @@ function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, 
   if (TITLED.includes(layout) && slide.title === undefined) bad(`title is required (layout ${layout})`);
   fields(o, def.req, def.opt, "", bad);
   for (const k of own) if (o[k] !== undefined) slide.params[k] = o[k];
+  // a marks file is read here, so the loaded deck always holds the list (its captions are on-screen text)
+  if (layout === "video") slide.params.marks = loadMarks(slide.params.marks, dir, bad);
   def.rules?.(slide.params, bad);
   for (const path of LAYOUT_FILES[layout]) {
     eachAt(slide.params, path, "", (holder, key, at) => {

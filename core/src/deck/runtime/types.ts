@@ -42,6 +42,17 @@ export interface SlideModule {
   mount(root: HTMLElement, ctx: SlideCtx): Timeline | SlideResult;
 }
 export interface ImageRef { url: string; w: number; h: number }
+/**
+ * One mark of a video slide. `t` is clip seconds (from the slide's `from`); after the build it is the centre of its
+ * frame. `hold`: the clip stops on that frame for a key press. `spot` (source pixels), `caption` and `rate` hold until
+ * a later mark sets them again: an absent field leaves the current value, `null` turns the spot or the caption off.
+ */
+export interface Mark { t: number; hold?: boolean; spot?: { x: number; y: number; w: number; h: number } | null; caption?: string | null; rate?: number }
+/**
+ * An encoded clip of a video slide: 30 fps H.264, `w`×`h` as encoded (at most 2560×1440), `duration` = frames / 30.
+ * `source` is the size of the file it was cut from, the pixel space of the marks' spots.
+ */
+export interface VideoRef { url: string; w: number; h: number; duration: number; fps: 30; source: { w: number; h: number } }
 /** An icon or an art picture after the build: an .svg's markup (inlined, drawn in its own colours) or a raster. */
 export type Picture = string | ImageRef;
 /**

@@ -13,8 +13,11 @@ import { launchBrowser, openDeck } from "./browser.ts";
 import { buildDeck } from "./build.ts";
 import type { DeckIssue } from "./runtime/audit.ts";
 
-/** contact and pdf: their paths in the out folder (with o.slide, an earlier full run's, not written by this one). */
-export interface DeckCheck { issues: DeckIssue[]; stills: string[]; contact: string; pdf: string }
+/**
+ * contact and pdf: their paths in the out folder (with o.slide, an earlier full run's, not written by this one).
+ * warnings: the build's (a large clip, a hold on a moving picture); the CLI prints them, they are not issues.
+ */
+export interface DeckCheck { issues: DeckIssue[]; stills: string[]; contact: string; pdf: string; warnings: string[] }
 
 /** A still's name: <NN>-<slide id>-h<k>.png (NN the slide's number, k its hold, both from 1). */
 const STILL = /^\d{2,}-[a-z0-9][a-z0-9-]*-h\d+\.png$/;
@@ -109,7 +112,8 @@ export async function checkDeck(deckPath: string, outDir?: string, o: { slide?: 
       if (d.errors.length) throw new Error(`the deck reported errors while it was checked:\n${d.errors.join("\n")}`);
       const contact = join(out, "contact.png");
       const pdf = join(out, "deck.pdf");
-      if (o.slide !== undefined) return { issues, stills, contact, pdf };
+      const warnings = build.warnings;
+      if (o.slide !== undefined) return { issues, stills, contact, pdf, warnings };
 
       // the sheets are pages of the built folder (its fonts.css), with copies of the last-hold stills
       const sheets = join(build.dir, "check");
@@ -144,7 +148,7 @@ img:last-child { break-after: auto; }`,
       await withSheet(browser, `${d.base}check/contact.html`, sheet, (p) => p.screenshot({ path: contact as `${string}.png`, type: "png" }));
       await withSheet(browser, `${d.base}check/pdf.html`, { w: 1920, h: 1080 }, (p) =>
         p.pdf({ path: pdf, width: "1920px", height: "1080px", printBackground: true, preferCSSPageSize: true }));
-      return { issues, stills, contact, pdf };
+      return { issues, stills, contact, pdf, warnings };
     } finally {
       await d.close();
     }

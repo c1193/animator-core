@@ -17,6 +17,8 @@ Commands:
   build   deck.yaml + scenes -> one static folder: index.html, bundle.js, fonts, css, media/.
           Open index.html in Chrome straight from the folder (file://); nothing is fetched at run time.
           Prints the folder. An existing folder is replaced only when it is empty or an earlier deck build.
+          Video slides: each clip is cut and encoded once (cached in <deck dir>/cache/media); stderr gets one
+          line per clip (size, bitrate, length) and a warning for a clip above 150 MB or a hold on a moving picture.
   serve   For editing: builds into <deck dir>/out/deck and serves it on 127.0.0.1 (Range for video seeks).
           A change in the deck folder (out/ and cache/ aside) rebuilds and reloads the open page on the same
           slide; a failed rebuild keeps the last good build and shows the error over it.
@@ -84,6 +86,11 @@ const summary = (b: DeckBuild) => {
   const appendix = b.slides.filter((s) => s.appendix).length;
   return `${b.slides.length - appendix} slides + ${appendix} in the appendix -> ${b.indexHtml}`;
 };
+/** A build's clip lines and warnings, on stderr, each line prefixed with `anim deck <command>: `. */
+const report = (command: string, lines: { clips?: string[]; warnings: string[] }) => {
+  for (const c of lines.clips ?? []) console.error(`anim deck ${command}: ${c}`);
+  for (const w of lines.warnings) console.error(`anim deck ${command}: warning: ${w}`);
+};
 
 /** Until SIGINT (Ctrl+C) or SIGTERM. */
 const interrupted = () =>
@@ -112,6 +119,7 @@ export async function deckMain(argv: string[]): Promise<number> {
   try {
     if (args.command === "check") {
       const r = await checkDeck(args.deck, args.out, { slide: args.slide });
+      report("check", r);
       for (const i of r.issues) process.stdout.write(`${i.slide} h${i.hold} ${i.kind}: ${i.detail}\n`);
       const n = r.issues.length;
       console.error(`anim deck check: ${r.stills.length} stills, ${n} issue${n === 1 ? "" : "s"} -> ${dirname(r.contact)}`);
@@ -121,10 +129,11 @@ export async function deckMain(argv: string[]): Promise<number> {
       const s = await serveDeck(args.deck, {
         port: args.port,
         watch: args.watch,
-        onBuild: (r) =>
-          console.error(r instanceof Error
-            ? `anim deck serve: rebuild failed, still serving the last good build:\n${r.message}`
-            : `anim deck serve: ${summary(r)}`),
+        onBuild: (r) => {
+          if (r instanceof Error) return console.error(`anim deck serve: rebuild failed, still serving the last good build:\n${r.message}`);
+          report("serve", r);
+          console.error(`anim deck serve: ${summary(r)}`);
+        },
       });
       process.stdout.write(`${s.server.url}\n`);
       await interrupted();
@@ -132,6 +141,7 @@ export async function deckMain(argv: string[]): Promise<number> {
       return 0;
     }
     const b = await buildDeck(args.deck, args.out);
+    report("build", b);
     console.error(`anim deck build: ${summary(b)}`);
     process.stdout.write(`${b.dir}\n`);
     return 0;

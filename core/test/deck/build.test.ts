@@ -257,10 +257,11 @@ test("missing media names the slide and field", async () => {
   expect(leftovers(join(work, "missing"))).toEqual([]);
 });
 
-test("a video slide waits for the video build", async () => {
+test("a video slide whose src is not a clip fails the build, named", async () => {
+  // the video build itself is media-video.test.ts
   const yaml = `${META}slides:\n  - id: demo\n    layout: video\n    title: Demo\n    src: clip.mp4\n    marks: []\n`;
   const deck = await loadDeck(tempDeck("video", yaml, { "clip.mp4": "not a real clip" }));
-  await expect(resolveAssets(deck)).rejects.toThrow('slide "demo": video slides need the video build (not available yet)');
+  await expect(resolveAssets(deck)).rejects.toThrow(/^slide "demo": src: cannot read the clip .*clip\.mp4: ffprobe exited/);
 });
 
 test("a scene that fails to bundle fails the build with its path", async () => {

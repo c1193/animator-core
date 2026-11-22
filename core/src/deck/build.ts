@@ -12,7 +12,11 @@ import type { DeckData } from "./runtime/types.ts";
 import { loadDeck, type LoadedDeck } from "./spec.ts";
 import { collectStrings, segmentDeck } from "./text.ts";
 
-export interface DeckBuild { dir: string; indexHtml: string; slides: { id: string; appendix: boolean }[] }
+/**
+ * `clips`: one line per video slide (`<slide id>: 12.3 MB, 1.9 Mbps, 52.0 s`); `warnings`: a clip above 150 MB, a
+ * hold on a moving picture. The callers print both on stderr (stdout carries the folder, serve's JSON, check's issues).
+ */
+export interface DeckBuild { dir: string; indexHtml: string; slides: { id: string; appendix: boolean }[]; clips: string[]; warnings: string[] }
 
 const CORE = resolve(import.meta.dir, "../..");
 const PLAYER = join(CORE, "src/deck/runtime/player.ts");
@@ -203,5 +207,8 @@ export async function buildDeck(deckPath: string, outDir?: string): Promise<Deck
     await rm(tmp, { recursive: true, force: true });
     throw e;
   }
-  return { dir: out, indexHtml: join(out, "index.html"), slides: data.slides.map((s) => ({ id: s.id, appendix: s.appendix })) };
+  return {
+    dir: out, indexHtml: join(out, "index.html"), slides: data.slides.map((s) => ({ id: s.id, appendix: s.appendix })),
+    clips: assets.clips, warnings: assets.warnings,
+  };
 }
