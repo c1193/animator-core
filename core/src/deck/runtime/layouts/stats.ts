@@ -1,12 +1,13 @@
 // Layout `stats`: 1 to 4 figures side by side, each on its own card of paper (equal shares of ctx.content, at most
 // GEOMETRY.stats.max wide): the value, its label under it and an optional note, smaller, under that; an optional
-// icon (a picture) stands on the card's top edge at the right (at most GEOMETRY.icon.wide times as wide as it is
-// tall and no wider than the card's inner width: a wider picture is drawn less tall). A numeric value rolls up from
-// 0 (thousands separated); a string value rises in as it is. `prefix` and `suffix` are static text either side of the value, at
-// half its size, on its baseline. A whole number >= 0 rolls on the kit counter; the kit counter rolls whole numbers
-// >= 0 only (and is frozen), so a value with decimals (`decimals` > 0, or a fraction in the yaml when `decimals` is
-// not given) or below 0 rolls on `roller()` below, the same odometer (the kit's odometerDigit) with a point and a
-// sign. Either number enters with the deck rise like the text around it: the kit counter's own entrance is dropped.
+// icon (a picture) stands on the card's top edge at the right, in a square of GEOMETRY.icon.stat px (a picture wider
+// than it is tall is drawn less tall, centred on the square; the square is no wider than the card's inner width). A
+// numeric value rolls up from 0 (thousands separated); a string value rises in as it is. `prefix` and `suffix` are
+// static text either side of the value, at half its size, on its baseline. A whole number >= 0 rolls on the kit
+// counter; the kit counter rolls whole numbers >= 0 only (and is frozen), so a value with decimals (`decimals` > 0,
+// or a fraction in the yaml when `decimals` is not given) or below 0 rolls on `roller()` below, the same odometer
+// (the kit's odometerDigit) with a point and a sign. Either number enters with the deck rise like the text around
+// it: the kit counter's own entrance is dropped.
 // The number's size: GEOMETRY.stats.size px, stepped down so that the widest value of the slide fits its card (every
 // figure of a slide is set at one size), and no further than GEOMETRY.stats.floor; a string value that is still too
 // wide wraps. The size is computed from the characters, not measured, so it is the same wherever the slide mounts.
@@ -171,7 +172,7 @@ export const stats: SlideModule = {
         value.append(el);
         rise.push(moving);
       };
-      if (it.icon !== undefined) item.append(iconEl(it.icon, GEOMETRY.icon.stat, Math.min(GEOMETRY.icon.stat * GEOMETRY.icon.wide, cardW - 2 * G.pad)));
+      if (it.icon !== undefined) item.append(iconEl(it.icon, GEOMETRY.icon.stat, Math.min(GEOMETRY.icon.stat, cardW - 2 * G.pad)));
       if (it.prefix) add(textEl(ctx, "div", "l-stat-affix", it.prefix));
       let roll: ((tl: Timeline, at: number) => void) | null = null;
       if (typeof it.value === "number") {

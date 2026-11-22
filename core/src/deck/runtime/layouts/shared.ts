@@ -79,11 +79,14 @@ export function flowLabel(ctx: SlideCtx, text: string, o: Omit<LabelOpts, "x" | 
 /**
  * An item's picture (`icon` in the yaml, a Picture after the build) `h` px tall, class `l-icon`. Its width follows
  * the picture's shape: a layout that gives the icon a slot of its own passes `maxW`, the widest it may be (a wider
- * picture is drawn less tall); in a row that makes room for it (agenda, a scaled timeline, a column's head) it is
- * left as wide as it comes.
+ * picture is drawn less tall, and is then centred in the slot's height: its margins make up the `h` px); in a row
+ * that makes room for it (agenda, a scaled timeline, a column's head) it is left as wide as it comes.
  */
 export function iconEl(icon: Picture, h: number, maxW?: number): HTMLElement {
-  return picture(icon, h, { cls: "l-icon", ...(maxW === undefined ? {} : { maxW }) });
+  const el = picture(icon, h, { cls: "l-icon", ...(maxW === undefined ? {} : { maxW }) });
+  const short = h - parseFloat(el.style.height);
+  if (short > 0.5) el.style.margin = `${n3(short / 2)}px 0`;
+  return el;
 }
 
 /**

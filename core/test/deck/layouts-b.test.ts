@@ -474,20 +474,28 @@ test("timeline build: each has one hold per phase; bars wipe in and milestones j
   expect(firstShown).toEqual([0, 0, 1, 2]);
 });
 
-test("a wide icon on a stat card or a timeline block is capped: GEOMETRY.icon.wide times its height, and the room its slot has", () => {
+test("a wide icon on a stat card or a timeline block is capped: a square on the card, GEOMETRY.icon.wide times its height on the block, and the room its slot has", () => {
   const WIDE: ImageRef = { url: "media/wide.png", w: 400, h: 100 };
   const { stat, phase, wide } = GEOMETRY.icon;
   const width = (m: Mounted) => all(m, ".l-icon").map((i) => parseFloat(i.style.width));
   const cards = (n: number, content?: Box) => mount("stats", { params: { items: Array.from({ length: n }, (_, i) => ({ value: i + 1, label: "A figure", icon: WIDE })) }, ...(content ? { content } : {}) });
-  // four cards across the content box: twice the icon's height
-  expect(width(cards(4))).toEqual([0, 1, 2, 3].map(() => stat * wide));
-  // four cards beside a wide art column: no wider than the card's inner width
-  const narrow = { ...C, w: 800 };
+  // four cards across the content box: the square a square icon takes, the picture less tall and centred in it
+  // (its margins make up the square's height)
+  const four = all(cards(4), ".l-icon");
+  expect(four.map((i) => parseFloat(i.style.width))).toEqual([0, 1, 2, 3].map(() => stat));
+  for (const i of four) {
+    const h = parseFloat(i.style.height);
+    expect(h).toBeLessThan(stat / 2);
+    expect(parseFloat(i.style.marginTop)).toBeCloseTo((stat - h) / 2, 3);
+    expect(parseFloat(i.style.marginBottom)).toBeCloseTo((stat - h) / 2, 3);
+  }
+  // four cards in a narrow text column: no wider than the card's inner width
+  const narrow = { ...C, w: 600 };
   const cardW = (narrow.w - 3 * GEOMETRY.stats.gap) / 4;
-  expect(cardW - 2 * GEOMETRY.stats.pad).toBeLessThan(stat * wide);
+  expect(cardW - 2 * GEOMETRY.stats.pad).toBeLessThan(stat);
   for (const w of width(cards(4, narrow))) expect(w).toBeCloseTo(cardW - 2 * GEOMETRY.stats.pad, 3);
   // a square icon is not touched
-  expect(all(mount("stats", { params: { items: [{ value: 1, label: "A figure", icon: PAGE_SVG }] } }), ".l-icon").map((i) => i.style.height)).toEqual([`${stat}px`]);
+  expect(all(mount("stats", { params: { items: [{ value: 1, label: "A figure", icon: PAGE_SVG }] } }), ".l-icon").map((i) => [i.style.height, i.style.margin])).toEqual([[`${stat}px`, ""]]);
 
   const blocks = (n: number) => mount("timeline", { params: { phases: Array.from({ length: n }, (_, i) => ({ label: `Step ${i + 1}`, icon: WIDE })) }, derived: Array.from({ length: n }, (_, i) => String(i + 1)) });
   expect(width(blocks(3))).toEqual([0, 1, 2].map(() => phase * wide));

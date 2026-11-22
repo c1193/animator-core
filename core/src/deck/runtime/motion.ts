@@ -57,8 +57,8 @@ export const REST = { share: 0.4, layouts: ["bullets", "agenda", "columns", "tab
  * stats: the number's font size at most and at least (the half-size prefix and suffix are then 28 px), the space
  *   between cards, a card's inner padding plus outline on each side, and the widest a card may be;
  * icon: the height of an item's icon in bullets (full size, compact), agenda rows, on a stat card, on a timeline phase;
- *   `wide`: where an icon has a slot of its own (a bullet's pin column, the corner of a stat card or of a timeline
- *   block), the most it may be as wide as that many times its height: a wider picture is drawn less tall;
+ *   `wide`: in a bullet's pin column and beside a timeline block's number badge, an icon is at most that many
+ *   times as wide as its height: a wider picture is drawn less tall (on a stat card it keeps to a square);
  * timeline: bar thickness, space between equal blocks, the most tick labels on a scale, the share of the sheet the
  *   phase labels take, the sheet's inner padding plus outline, the height of one tier of milestone flags, the
  *   ruler's height (styles.css draws it), how far under a block's top the arrows between blocks run (level with

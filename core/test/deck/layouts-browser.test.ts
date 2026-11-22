@@ -11,7 +11,7 @@ import type { Browser, Page } from "puppeteer-core";
 import { buildDeck } from "../../src/deck/build.ts";
 import { checkDeck, type DeckCheck } from "../../src/deck/check.ts";
 import { artSplit, ART } from "../../src/deck/runtime/art.ts";
-import { FRAME, REST } from "../../src/deck/runtime/motion.ts";
+import { FRAME, GEOMETRY, REST } from "../../src/deck/runtime/motion.ts";
 import { LAYOUT_NAMES, loadDeck, type SlideSpec } from "../../src/deck/spec.ts";
 import { launchBrowser, openDeck, type OpenDeck } from "./e2e.ts";
 
@@ -509,8 +509,11 @@ slides:
       }
       expect(Math.min(...it.texts.map((t) => t.left))).toBeGreaterThanOrEqual(it.pin!.right);
     }
-    // stats: on its own card, clear of the number, the label and the card beside it
-    clear("cards", await read("cards", ".l-stat"), 4);
+    // stats: on its own card, clear of the number, the label and the card beside it, and no bigger than the square
+    // a square icon takes on the card's top edge
+    const cards = await read("cards", ".l-stat");
+    clear("cards", cards, 4);
+    for (const icon of cards.flatMap((c) => c.icons)) expect(icon.w).toBeLessThanOrEqual(GEOMETRY.icon.stat);
     // timeline blocks: on its own block, clear of the number badge and the phase's name
     clear("blocks", await read("blocks", ".l-block"), 6);
     expect(d.errors).toEqual([]);
@@ -533,7 +536,7 @@ slides:
     caption: The caption under the figure, which no label may cover
     spots:
       - { x: 20, y: 20, w: 1560, h: 560, label: A label under a tall spot that covers most of the picture and wraps onto more than one line of text }
-      - { x: 700, y: 380, w: 440, h: 60, label: A long label beside a spot that lies just above the middle of the picture and keeps going for line after line until it has said a good deal more than a label should ever have to say about one row of a list }
+      - { x: 700, y: 380, w: 440, h: 60, label: A long label beside a spot that lies just above the middle of the picture and keeps going for line after line until it has said a good deal more than a label should ever have to say about one row of a list and then goes on for two lines more about the row under it }
 `);
   const check = await checkDeck(join(dir, "deck.yaml"), join(dir, "check"));
   expect(check.issues).toEqual([]);
@@ -555,7 +558,7 @@ slides:
       expect(m.labels).toHaveLength(1);
       const label = m.labels[0]!;
       // long enough to matter, and still whole: above the caption, no lower than the picture, inside the content box
-      expect(label.lines).toBeGreaterThanOrEqual(hold === 1 ? 3 : 6);
+      expect(label.lines).toBeGreaterThanOrEqual(hold === 1 ? 3 : 9);
       expect({ hold, clear: label.bottom <= m.caption.top }).toEqual({ hold, clear: true });
       expect(label.bottom).toBeLessThanOrEqual(m.shot.bottom + EPS);
       expect(inside(label, m.layout)).toBe(true);
