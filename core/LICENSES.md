@@ -36,6 +36,7 @@ Each family's OFL text sits next to its files as `fonts/OFL-<Family>.txt`. Brack
 | IBMPlexSansThai-SemiBold.ttf: IBM Plex Sans Thai 600, body face | https://github.com/google/fonts/tree/main/ofl/ibmplexsansthai | OFL-1.1 with Reserved Font Name "Plex". See note 2 | 2026-11-15 |
 | IBMPlexSansThai-Bold.ttf: IBM Plex Sans Thai 700, body face | https://github.com/google/fonts/tree/main/ofl/ibmplexsansthai | OFL-1.1 with Reserved Font Name "Plex". See note 2 | 2026-11-15 |
 | NotoSansThai-wdth-wght.ttf: Noto Sans Thai variable, wdth 62.5–100, wght 100–900, fallback face. Upstream name `NotoSansThai[wdth,wght].ttf`. © 2022 The Noto Project Authors | https://github.com/google/fonts/tree/main/ofl/notosansthai (upstream https://github.com/notofonts/thai) | OFL-1.1 (`fonts/OFL-NotoSansThai.txt`) | 2026-11-15 |
+| Kanit-Regular.ttf, Kanit-Medium.ttf, Kanit-SemiBold.ttf, Kanit-Bold.ttf: Kanit 400, 500, 600, 700, the live deck face (`tokens/deck.css`). © 2020 The Kanit Project Authors (Cadson Demak) | https://github.com/google/fonts/tree/main/ofl/kanit (upstream https://github.com/cadsondemak/kanit) | OFL-1.1 (`fonts/OFL-Kanit.txt`) | 2026-11-22 |
 
 ## Test fixtures (not shipped in renders)
 
