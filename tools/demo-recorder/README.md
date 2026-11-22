@@ -17,12 +17,17 @@ bun src/cli.ts record --cases <demo-cases.json> --out <dir> [--base <folder|url>
 | `--base <folder\|url>` | what case URLs are relative to. A folder is served over http on `127.0.0.1` (a free port) by the recorder; an `http(s)` URL is used as is. Default: the cases file's folder |
 | `--case <name>` | record only this case (repeatable) |
 | `--chrome <path>` | Chrome to drive. Default: `$DEMO_RECORDER_CHROME`, then the newest headless shell under `~/.cache/hyperframes/chrome/` (the browser the animation tool's renderer installs: `npx hyperframes browser ensure`) |
-| `--still-timeout <s>` | clip seconds a hold may wait for the page to become still, and a click for its target to appear (default 5) |
-| `--now <date>` | what `Date.now()` returns when a page opens (default `2026-01-01T00:00:00Z`) |
+| `--still-timeout <s>` | clip seconds a hold may wait for the page to become still and its hook to be visible, and a click for its target (default 5); also how far after a hold a pending page timer is warned about |
+| `--now <date>` | what `Date.now()` returns when a page opens (default `2026-01-01T00:00:00Z`). Pass the prototype's "today", with its offset (`2026-03-03T09:00:00+07:00`): a stray `new Date()` then agrees with the seeded data |
 | `--tz <zone>` | IANA time zone of the pages (default `UTC`) |
+| `--allow-blocked` | a request outside the prototype is reported as a warning instead of failing its case (it is blocked either way) |
 
 Needs `bun` and `ffmpeg`/`ffprobe` (with libx264) on `PATH`. Exit code 0 when every case recorded, 1 when any case
 failed (the others still record), 2 on a usage error.
+
+Recording is CPU-heavy: a still stretch records at about 60 frames a second but keeps about 5 cores busy, and a
+stretch where every frame changes records at about 10 frames a second on a busy 8-thread machine. Record when nothing
+else is running.
 
 ## The cases file
 
@@ -53,10 +58,41 @@ failed (the others still record), 2 on a usage error.
     character.
   - `{ "wait": <ms> }`: records that long.
   - `{ "hold": <data-demo name> }`: a stop of the deck on `[data-demo="<name>"]` (see marks).
+- **Visible** means rendered (no `display: none` or `content-visibility: hidden` on the element or a parent), not
+  `visibility: hidden`, and not `opacity: 0` on the element or a parent. Only visible elements count, for clicks,
+  typing and holds: a one-page prototype may keep its other screens in the document, hidden, with their own copies of
+  a hook. A copy that is merely off-screen or covered still counts, and fails a click or hold as ambiguous.
+- Selectors are checked when the page opens, before anything is recorded. An unquoted attribute value must be a CSS
+  identifier: `[data-demo=new-task]` works, `[data-demo=01-register]` does not (it starts with a digit), so quote it:
+  `[data-demo="01-register"]`.
 
 A failing step fails its case with a message that names the case, the step and the problem, for example
 `case "add-task", step 5 (hold "task-5"): no element matches [data-demo="task-5"]`, and leaves no clip or marks
 for that case.
+
+### Rules for the prototype and its cases
+
+These come from what a scripted, frame-by-frame recording can and cannot drive. The recorder fails loudly on the
+ones it can detect.
+
+- **Something that changes on its own needs a `wait` before its hold.** A hold stops at the first 0.5 s of still
+  picture. If the page changes the hooked element later on a timer (a status that moves on, a delayed answer, a
+  "thinking" pause), the hold shows the earlier state. Put a `wait` that covers the delay before the hold. The
+  recorder warns when a page timer is due within `--still-timeout` of a hold's mark
+  (`step 4 (hold "status"): a page timer is due 1.97 s after the mark; …`).
+- **No file pickers.** A file chooser cannot be scripted. A click that opens one (on a file input, its label, or a
+  button that calls `input.click()`) fails the step with `a file chooser opened; file pickers are not supported`.
+  Attach with a plain button that adds a sample file to the page.
+- **No native date or time inputs.** Chrome orders the digits of `<input type=date>` (and `datetime-local`, `month`,
+  `week`, `time`) by the operating system's region, which no browser setting changes: the same keys give 14 March on
+  one machine and 3 December on another. Typing into one fails the step. Type dates into a text input.
+- **Native `<select>`: type, do not click.** Its option list never appears in a headless recording and an `<option>`
+  cannot be clicked (that fails with advice). `{ "type": "<the select>", "text": "<option label>" }` picks the option
+  by typing its label. For a list the clip should show opening, build it from plain elements.
+- **No PDF previews.** The headless browser has no PDF viewer, and iframes keep the real clock. Show a preview as
+  HTML or an image.
+- **Offline.** A request to another origin than the prototype's (a CDN, a web font) is blocked and fails the case:
+  the page would record unstyled or with a fallback font. `--allow-blocked` turns that into a warning.
 
 ## What a clip looks like
 
@@ -87,7 +123,7 @@ A JSON array in the deck's `Mark` shape (`{ t, hold?, spot?, caption?, rate? }`)
 ]
 ```
 
-- **One hold mark per `hold` step.** The recorder waits until the hook element exists and the picture stops
+- **One hold mark per `hold` step.** The recorder waits until the hook element is visible and the picture stops
   changing (no running animation, identical pixels), then records 0.5 s more of the still picture and puts the mark
   there: the deck's spotlight, which moves in during the 0.45 s before a hold, arrives over a still picture. Another
   ⅓ s of the same picture follows the mark, so the frames 0.3 s before and after it are identical (the deck warns
@@ -96,14 +132,17 @@ A JSON array in the deck's `Mark` shape (`{ t, hold?, spot?, caption?, rate? }`)
 - `t` is in clip seconds and always the centre of a frame, `(n + 0.5) / 30`, rounded to 6 decimals, so the deck's
   frame snapping leaves it unchanged.
 - `spot` is the element's `getBoundingClientRect()` in clip pixels (CSS px at 1920×1080, device pixel ratio 1),
-  rounded outwards to whole pixels. A hook whose box is empty or not fully inside the frame fails the case.
+  rounded outwards to whole pixels. A hook that stays hidden for `--still-timeout` fails the case and says why
+  (`[data-demo="x"] is hidden (visibility: hidden)`), and so does one whose box is empty or not fully inside the frame.
 - **`{ "t", "spot": null }`** one frame after a hold, when the next step is an action (click, type or wait): it
   takes the spotlight away before the cursor moves. Between two holds in a row the spot simply moves on.
 - No `caption` and no `rate`: add them in the deck. Re-recording rewrites this file.
 
-`summary.json` lists every case of the run: `ok`, the clip and marks paths, the frame count and duration, and per
-hold its name, `t`, mark frame, first still frame (`stillFrom`) and spot, plus any error and warnings (page errors,
-console errors, accepted dialogs, blocked requests).
+`summary.json` records the run's `settings` (`now`, `timezone`, `stillTimeout`, `allowBlocked`: what a re-record
+needs to give the same clips) and lists every case of the run: `ok`, the clip and marks paths, the frame count and
+duration, and per hold its name, `t`, mark frame, first still frame (`stillFrom`) and spot, plus any error and
+warnings (page errors, console errors, accepted dialogs, blocked requests under `--allow-blocked`, page timers due
+after a hold).
 
 ## How it stays deterministic
 
@@ -113,7 +152,9 @@ moves exactly 1/30 s between two screenshots: `setTimeout`/`setInterval`, `reque
 (`Animation.setPlaybackRate 0`), and each frame the script moves every running Web Animation (CSS transitions, CSS
 animations, `element.animate()`) forward by one frame. Text carets are steady (`caret-animation: manual`) and smooth
 scrolling is off. Requests are waited for before the next frame, so a response always lands on the same frame.
-Requests to other origins than the prototype's are blocked (and reported). Chrome runs with
+Requests to other origins than the prototype's are blocked (and fail the case). The page's locale is `en-US`
+(`Intl`, `toLocaleDateString()`: `11/20/2026`) on every machine, but native date inputs ignore it and follow the
+operating system's region (see the rules above). Chrome runs with
 `--run-all-compositor-stages-before-draw`, `--disable-checker-imaging` and `--disable-threaded-animation`, so a
 screenshot shows a fully drawn frame. Frames in which nothing could have changed reuse the previous screenshot.
 
@@ -128,13 +169,18 @@ screenshot shows a fully drawn frame. Frames in which nothing could have changed
   frame.
 - A page that keeps changing (a looping animation, a ticking clock) never holds: the hold fails after
   `--still-timeout`. A click waits for finite animations only.
-- No scrolling, no second tab or window, no file pickers. Hooks inside shadow DOM are not found by `[data-demo]`.
-- Navigations are followed (the new page's clock starts at 0), but a case is meant to stay on one page.
+- No scrolling, no second tab or window, no file pickers, no PDF viewer. Hooks inside shadow DOM are not found by
+  `[data-demo]`.
+- Navigations are followed: a link to another page of the prototype works, and the new page's clock starts at 0.
+- The fake cursor stays where it clicked until the next click, so it may sit over the button that led to a hold.
 
 ## Tests
 
-`bun test` (about 30 s) records the fixture prototype in `test/fixtures/tasks/` (an invented task list that follows
-the demo contract: fixed 1920×1080 layout, seeded data, `?case=` URLs, `data-demo` hooks, short transitions) and
-checks the clips with ffprobe and ffmpeg frame hashes: size, frame rate and codec; marks against the fixture's pixel
-geometry; identical frames inside every hold; identical frames across two recordings; and the failures (missing
-hook, a page that never settles, an ambiguous selector, the CLI's exit code). `bunx tsc --noEmit -p .` typechecks.
+`bun test` (about a minute) records the fixture prototype in `test/fixtures/tasks/` (an invented task list that
+follows the demo contract: fixed 1920×1080 layout, seeded data, `?case=` URLs, `data-demo` hooks, short
+transitions, plus `probes.html` and `page-2.html` for edge cases) and checks the clips with ffprobe and ffmpeg frame
+hashes: size, frame rate and codec; marks against the fixture's pixel geometry; identical frames inside every hold;
+identical frames across two recordings, also of a case that loads a second page; hooks repeated on a hidden screen;
+and the failures (missing hook, hidden hook, a page that never settles, an ambiguous or invalid selector, a file
+picker, a date input, a clicked `<option>`, a blocked request, the CLI's exit code). `bunx tsc --noEmit -p .`
+typechecks.

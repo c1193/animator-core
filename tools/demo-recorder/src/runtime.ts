@@ -36,11 +36,28 @@ export interface StepReport {
 }
 
 export interface HookReport {
+  /** Elements the selector matches, shown or not. */
+  matches: number;
+  /**
+   * Matches that can be seen: rendered (no display:none or content-visibility:hidden on them or a parent), not
+   * visibility:hidden, not opacity 0 on them or a parent. Only these count: a one-page prototype may keep its other
+   * screens, and their copies of a hook, in the document.
+   */
   count: number;
+  /** When something matches but nothing can be seen: why the first match cannot. */
+  hidden: string | null;
+  /** The visible match (or, when none is visible, the first match): its tag, with the type for an input (`input[type=date]`). */
+  kind: string | null;
   box: { x: number; y: number; w: number; h: number } | null;
   /** For click targets: what the centre point hits when that is not the element or inside it. */
   covered: string | null;
   focused: boolean;
+}
+
+export interface PendingTimer {
+  /** ms of page time until it fires. */
+  inMs: number;
+  interval: boolean;
 }
 
 export interface RecorderApi {
@@ -48,6 +65,10 @@ export interface RecorderApi {
   /** Marks the next step dirty (the recorder sent input). */
   touch(): void;
   query(selector: string): HookReport;
+  /** The index of the first selector that is not valid CSS, or -1. */
+  badSelector(selectors: string[]): number;
+  /** The page timer that fires next within `withinMs` of page time, if any. */
+  pendingTimer(withinMs: number): PendingTimer | null;
   /** Lets real-time work the page queued (message tasks, promise chains after input) run, then one rendering frame. */
   yieldTasks(): Promise<void>;
   /** The virtual clock in ms. */
@@ -249,10 +270,21 @@ export function pageRuntime(cfg: RuntimeConfig): void {
     return { dirty: changed, running, infinite, names };
   };
 
+  const seeable = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const whyHidden = (e: Element) =>
+    !e.checkVisibility() ? "not rendered: display: none on it or a parent"
+      : !e.checkVisibility({ visibilityProperty: true }) ? "visibility: hidden"
+        : "opacity: 0 on it or a parent";
   const query = (selector: string): HookReport => {
-    const all = document.querySelectorAll(selector);
-    if (all.length !== 1) return { count: all.length, box: null, covered: null, focused: false };
-    const el = all[0] as HTMLElement;
+    const all = [...document.querySelectorAll(selector)];
+    const shown = all.filter(seeable);
+    const kindOf = (e: Element) => (e instanceof HTMLInputElement ? `input[type=${e.type}]` : e.tagName.toLowerCase());
+    if (shown.length !== 1) {
+      const first = shown.length === 0 && all.length ? all[0]! : null;
+      return { matches: all.length, count: shown.length, hidden: first && whyHidden(first), kind: first && kindOf(first), box: null, covered: null, focused: false };
+    }
+    const el = shown[0] as HTMLElement;
+    const kind = kindOf(el);
     const r = el.getBoundingClientRect();
     const box = r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
     let covered: string | null = null;
@@ -262,13 +294,21 @@ export function pageRuntime(cfg: RuntimeConfig): void {
         covered = `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}${hit.getAttribute("data-demo") ? `[data-demo="${hit.getAttribute("data-demo")}"]` : ""}`;
       }
     }
-    return { count: 1, box, covered, focused: document.activeElement === el };
+    return { matches: all.length, count: 1, hidden: null, kind, box, covered, focused: document.activeElement === el };
   };
 
   const api: RecorderApi = {
     step,
     touch: () => { dirty = true; },
     query,
+    badSelector: (selectors) => selectors.findIndex((s) => {
+      try { document.querySelector(s); return false; } catch { return true; }
+    }),
+    pendingTimer: (withinMs) => {
+      let next: Timer | null = null;
+      for (const t of timers.values()) if (t.due - vnow <= withinMs && (!next || t.due < next.due)) next = t;
+      return next ? { inMs: next.due - vnow, interval: next.interval !== null } : null;
+    },
     yieldTasks: async () => {
       for (let i = 0; i < 2; i++) await new Promise<void>((r) => nativeSetTimeout(r, 0));
       await new Promise<void>((r) => nativeRaf(() => r()));

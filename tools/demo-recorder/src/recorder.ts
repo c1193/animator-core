@@ -9,7 +9,7 @@ import { hookSelector, stepLabel, type DemoCase, type Step } from "./cases.ts";
 import { CHAR_FRAMES, Cursor, entryPoint, glideFrames, glidePath, PRESS_FRAMES, type Point } from "./cursor.ts";
 import { Encoder } from "./encoder.ts";
 import { buildMarks, FPS, frameCentre, insideFrame, LEAD, spotOf, TAIL, type Box, type HoldRecord } from "./marks.ts";
-import { pageRuntime, type CursorVisual, type HookReport, type RecorderApi, type StepReport } from "./runtime.ts";
+import { pageRuntime, type CursorVisual, type HookReport, type PendingTimer, type RecorderApi, type StepReport } from "./runtime.ts";
 import { serveFolder, type FolderServer } from "./serve.ts";
 
 export const VERSION = "0.1.0";
@@ -31,8 +31,13 @@ export interface RecordOptions {
   now?: string;
   /** IANA time zone the pages run in. Default UTC. */
   timezone?: string;
+  /** A request outside the prototype is blocked either way; this only reports it as a warning instead of failing. */
+  allowBlocked?: boolean;
   log?: (line: string) => void;
 }
+
+/** The options a re-record needs to reproduce a run, as summary.json records them. */
+export interface RunSettings { now: string; timezone: string; stillTimeout: number; allowBlocked: boolean }
 
 export interface HoldResult { name: string; t: number; frame: number; stillFrom: number; spot: Box }
 
@@ -55,6 +60,7 @@ export interface RunSummary {
   viewport: { width: number; height: number };
   fps: number;
   base: string;
+  settings: RunSettings;
   ok: boolean;
   cases: CaseResult[];
 }
@@ -87,7 +93,8 @@ export async function recordCases(o: RecordOptions): Promise<RunSummary> {
     if (missing.length) throw new Error(`no case named ${missing.map((n) => `"${n}"`).join(", ")} in the cases file`);
   }
   const cases = wanted ? o.cases.filter((c) => wanted.includes(c.case)) : o.cases;
-  const epoch = Date.parse(o.now ?? DEFAULT_NOW);
+  const settings: RunSettings = { now: o.now ?? DEFAULT_NOW, timezone: o.timezone ?? "UTC", stillTimeout: o.stillTimeout ?? 5, allowBlocked: !!o.allowBlocked };
+  const epoch = Date.parse(settings.now);
   if (!Number.isFinite(epoch)) throw new Error(`--now ${o.now} is not a date`);
   const out = resolve(o.out);
   mkdirSync(out, { recursive: true });
@@ -98,7 +105,7 @@ export async function recordCases(o: RecordOptions): Promise<RunSummary> {
   try {
     for (const c of cases) {
       const t0 = performance.now();
-      const r = await recordCase(browser, c, { baseUrl, out, epoch, timezone: o.timezone ?? "UTC", stillTimeout: o.stillTimeout ?? 5 });
+      const r = await recordCase(browser, c, { baseUrl, out, epoch, timezone: settings.timezone, stillTimeout: settings.stillTimeout, allowBlocked: settings.allowBlocked });
       results.push(r);
       const secs = ((performance.now() - t0) / 1000).toFixed(1);
       if (r.ok) log(`${c.case}: ${r.frames} frames (${r.duration!.toFixed(2)} s), ${r.holds!.length} hold(s) -> ${r.clip} [${secs} s]`);
@@ -112,6 +119,7 @@ export async function recordCases(o: RecordOptions): Promise<RunSummary> {
       viewport: { ...VIEWPORT },
       fps: FPS,
       base: o.base,
+      settings,
       ok: results.every((r) => r.ok),
       cases: results,
     };
@@ -123,7 +131,7 @@ export async function recordCases(o: RecordOptions): Promise<RunSummary> {
   }
 }
 
-interface CaseEnv { baseUrl: string; out: string; epoch: number; timezone: string; stillTimeout: number }
+interface CaseEnv { baseUrl: string; out: string; epoch: number; timezone: string; stillTimeout: number; allowBlocked: boolean }
 
 async function recordCase(browser: Browser, c: DemoCase, env: CaseEnv): Promise<CaseResult> {
   const clip = join(env.out, `${c.case}.mp4`);
@@ -151,7 +159,7 @@ async function recordCase(browser: Browser, c: DemoCase, env: CaseEnv): Promise<
       warnings,
     };
   } catch (e) {
-    rec?.abort();
+    await rec?.abort(); // ffmpeg must have exited, or it could recreate the file after it is removed
     rmSync(partial, { force: true });
     const msg = e instanceof CaseError ? e.message : `case "${c.case}": ${(e as Error).message}`;
     return { case: c.case, ok: false, error: msg, warnings };
@@ -186,6 +194,10 @@ class CaseRecorder {
   private docOrigin = 0;
   private origins: Set<string>;
   private blocked = new Set<string>();
+  /** File choosers the page opened (intercepted over CDP, so none is shown). */
+  private choosers = 0;
+  /** The step being recorded, for messages that come from the frame loop. */
+  private where = "opening the page";
   private readonly timeoutFrames: number;
   private readonly page: Page;
   private readonly cdp: CDPSession;
@@ -209,8 +221,8 @@ class CaseRecorder {
     throw new CaseError(`case "${this.c.case}", ${where}: ${msg}`);
   }
 
-  abort(): void {
-    this.encoder?.abort();
+  async abort(): Promise<void> {
+    await this.encoder?.abort();
   }
 
   // ---- page setup ---------------------------------------------------------------------------------------------
@@ -228,6 +240,11 @@ class CaseRecorder {
       { name: "prefers-reduced-motion", value: "no-preference" },
     ]);
     await page.evaluateOnNewDocument(pageRuntime, { epoch: this.env.epoch });
+    // A file picker cannot be scripted: catch every one the page opens (a click on a file input, its label, or a
+    // button that calls input.click()) and fail the step instead of recording a click that did nothing.
+    cdp.on("Page.fileChooserOpened", () => { this.choosers++; });
+    await cdp.send("Page.enable");
+    await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true });
     await page.setRequestInterception(true);
     page.on("request", (req) => {
       const url = req.url();
@@ -235,7 +252,10 @@ class CaseRecorder {
       let allowed = false;
       try { allowed = this.origins.has(new URL(url).origin); } catch { /* unparsable: block */ }
       if (!allowed) {
-        if (!this.blocked.has(url)) { this.blocked.add(url); this.warnings.push(`blocked a request outside the prototype: ${url}`); }
+        if (!this.blocked.has(url)) {
+          this.blocked.add(url);
+          if (this.env.allowBlocked) this.warnings.push(`blocked a request outside the prototype: ${url}`);
+        }
         return void req.abort("blockedbyclient").catch(() => undefined);
       }
       this.inflight.add(req);
@@ -246,7 +266,10 @@ class CaseRecorder {
     page.on("requestfinished", done);
     page.on("requestfailed", done);
     page.on("pageerror", (e) => { this.warnings.push(`page error: ${e instanceof Error ? e.message : String(e)}`); });
-    page.on("console", (m) => { if (m.type() === "error") this.warnings.push(`console error: ${m.text()}`); });
+    page.on("console", (m) => {
+      // Chrome logs each request the recorder blocked; that is already reported (or failed) with its URL.
+      if (m.type() === "error" && !m.text().includes("ERR_BLOCKED_BY_CLIENT")) this.warnings.push(`console error: ${m.text()}`);
+    });
     page.on("dialog", (d) => {
       this.warnings.push(`accepted a ${d.type()} dialog: "${d.message()}"`);
       d.accept().catch(() => undefined);
@@ -281,7 +304,14 @@ class CaseRecorder {
     await this.networkIdle(where);
   }
 
+  /** A blocked request fails the case (unless --allow-blocked): the page may be unstyled or missing a font. */
+  private checkBlocked(where: string): void {
+    if (this.env.allowBlocked || this.blocked.size === 0) return;
+    this.fail(where, `blocked a request outside the prototype: ${[...this.blocked][0]} (the prototype must work offline; --allow-blocked records anyway)`);
+  }
+
   private async networkIdle(where: string): Promise<void> {
+    this.checkBlocked(where);
     if (this.inflight.size === 0) return;
     const t0 = Date.now();
     while (this.inflight.size > 0) {
@@ -291,10 +321,11 @@ class CaseRecorder {
       await Bun.sleep(5);
     }
     await this.call("yieldTasks");
+    this.checkBlocked(where);
   }
 
   /** Calls a method of the page runtime; first waits out a navigation that replaced the document. */
-  private async call<T>(method: "step" | "touch" | "query" | "yieldTasks", ...args: unknown[]): Promise<T> {
+  private async call<T>(method: "step" | "touch" | "query" | "badSelector" | "pendingTimer" | "yieldTasks", ...args: unknown[]): Promise<T> {
     const run = () => this.page.evaluate((m: string, a: unknown[]) => {
       const api = (window as RecorderWindow).__demoRecorder as unknown as Record<string, (...x: unknown[]) => unknown> | undefined;
       if (!api) throw new Error("demo-recorder runtime missing");
@@ -327,7 +358,7 @@ class CaseRecorder {
 
   /** Advances the page one frame. */
   private async step(cursor: CursorVisual | null): Promise<StepReport> {
-    await this.networkIdle(`frame ${this.frames}`);
+    await this.networkIdle(this.where);
     this.docFrame++;
     return this.call<StepReport>("step", (this.docFrame * 1000) / FPS, cursor);
   }
@@ -368,13 +399,21 @@ class CaseRecorder {
 
   async run(): Promise<HoldRecord[]> {
     await this.open();
+    const steps = this.c.steps;
+    // A selector the browser cannot parse fails here, before anything is recorded, naming its step.
+    const targets = steps.flatMap((s, i) => ("click" in s ? [{ i, sel: s.click }] : "type" in s ? [{ i, sel: s.type }] : []));
+    const bad = await this.call<number>("badSelector", targets.map((t) => t.sel));
+    if (bad >= 0) {
+      const { i, sel } = targets[bad]!;
+      this.fail(stepLabel(i, steps[i]!), `${sel} is not a valid CSS selector (an attribute value that is not a CSS identifier, for example one starting with a digit, needs quotes: [data-demo="name"])`);
+    }
     await this.preroll();
     const holds: HoldRecord[] = [];
-    const steps = this.c.steps;
     if (!("hold" in steps[0]!)) for (let i = 0; i < LEAD; i++) await this.frame(); // let the first screen show
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i]!;
       const where = stepLabel(i, s);
+      this.where = where;
       if ("click" in s) await this.click(s.click, where);
       else if ("type" in s) await this.type(s.type, s.text, where);
       else if ("wait" in s) for (let k = Math.round((s.wait * FPS) / 1000); k > 0; k--) await this.frame();
@@ -399,9 +438,11 @@ class CaseRecorder {
   }
 
   private describeHook(q: HookReport, sel: string): string {
-    if (q.count === 0) return `no element matches ${sel}`;
-    if (q.count > 1) return `${sel} matches ${q.count} elements; it must match exactly one`;
-    if (!q.box) return `${sel} has no box (hidden or zero size)`;
+    if (q.matches === 0) return `no element matches ${sel}`;
+    if (q.kind === "option" && !q.box) return `${sel} is an <option> of a native <select>, which cannot be clicked: use { "type": <the select>, "text": <the option's label> }`;
+    if (q.count === 0) return q.matches === 1 ? `${sel} is hidden (${q.hidden})` : `${sel} matches ${q.matches} elements and none is visible (the first: ${q.hidden})`;
+    if (q.count > 1) return `${sel} matches ${q.count} visible elements; it must match exactly one`;
+    if (!q.box) return `${sel} has no box (zero size)`;
     const b = spotOf(q.box);
     if (!insideFrame(b, VIEWPORT.width, VIEWPORT.height)) return `${sel} at ${b.x},${b.y} ${b.w}x${b.h} is not inside the ${VIEWPORT.width}x${VIEWPORT.height} frame`;
     if (q.covered) return `${sel} is covered by ${q.covered} at its centre`;
@@ -434,7 +475,7 @@ class CaseRecorder {
     const p = { x: Math.round(t.box.x + t.box.w / 2), y: Math.round(t.box.y + t.box.h / 2) };
     await this.glideTo(p);
     const { mouse } = this.page;
-    const navBefore = this.navRequests;
+    const before = this.inputMark();
     await mouse.move(p.x, p.y);
     await mouse.down();
     await this.touch();
@@ -442,27 +483,37 @@ class CaseRecorder {
     for (let k = 0; k < PRESS_FRAMES; k++) await this.frame();
     await mouse.up();
     await mouse.move(PARK.x, PARK.y);
-    await this.afterInput(where, navBefore);
+    await this.afterInput(where, before);
   }
 
   private async type(sel: string, text: string, where: string): Promise<void> {
     await this.waitSettled(where);
     const t = await this.target(sel, where);
+    // Chrome orders the digits of these fields by the OS region (dd/mm/yyyy or mm/dd/yyyy), which neither the
+    // recorder's locale override nor --lang changes: the same keys give different dates on different machines.
+    if (/^input\[type=(date|datetime-local|month|week|time)\]$/.test(t.kind ?? "")) {
+      this.fail(where, `${sel} is an <${t.kind!.replace(/\[(.*)\]$/, " $1")}>, whose digit order follows the machine's region settings; type dates into a text input`);
+    }
     if (!t.focused) await this.click(sel, where);
     for (const ch of text) {
-      const navBefore = this.navRequests;
+      const before = this.inputMark();
       await this.page.keyboard.type(ch);
-      await this.afterInput(where, navBefore);
+      await this.afterInput(where, before);
       for (let k = 0; k < CHAR_FRAMES; k++) await this.frame();
     }
   }
 
-  /** Lets the page finish what the input started; follows a navigation it caused. */
-  private async afterInput(where: string, navBefore: number): Promise<void> {
+  private inputMark(): { nav: number; choosers: number } {
+    return { nav: this.navRequests, choosers: this.choosers };
+  }
+
+  /** Lets the page finish what the input started; fails on a file picker; follows a navigation it caused. */
+  private async afterInput(where: string, before: { nav: number; choosers: number }): Promise<void> {
     try {
       await this.page.evaluate(async () => { await (window as RecorderWindow).__demoRecorder?.yieldTasks(); });
     } catch { /* the document is being replaced */ }
-    if (this.navRequests > navBefore) await this.newDocument(where);
+    if (this.choosers > before.choosers) this.fail(where, "a file chooser opened; file pickers are not supported (attach with a button that adds a sample file to the page)");
+    if (this.navRequests > before.nav) await this.newDocument(where);
     await this.networkIdle(where);
     await this.touch();
   }
@@ -499,6 +550,13 @@ class CaseRecorder {
         }
       }
       if (broken) continue;
+      // Still now, but the page may have scheduled a change (a status that moves on, a delayed answer): the hold
+      // would then show the state before it. The recorder cannot tell a visible change from a silent one, so warn.
+      const due = await this.call<PendingTimer | null>("pendingTimer", this.env.stillTimeout * 1000);
+      if (due) {
+        const afterMark = due.inMs / 1000 + (this.frames - 1 - markFrame) / FPS;
+        this.warnings.push(`${where}: a page ${due.interval ? "interval timer" : "timer"} is due ${afterMark.toFixed(2)} s after the mark; if it changes the picture, put a wait before this hold`);
+      }
       return { name, stillFrom: runStart, frame: markFrame, spot: spotOf(q.box!), release };
     }
   }

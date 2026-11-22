@@ -39,7 +39,11 @@ export class Encoder {
     if (code !== 0) throw new Error(`ffmpeg failed (exit ${code}) writing ${this.file}: ${(await this.stderr).trim()}`);
   }
 
-  abort(): void {
-    try { this.proc.kill(); } catch { /* already gone */ }
+  /** Stops ffmpeg and waits for it to exit, so the caller can remove the file without ffmpeg writing it again. */
+  async abort(): Promise<void> {
+    // SIGKILL: ffmpeg blocked reading an open stdin does not act on SIGTERM (the read is restarted).
+    try { this.proc.kill("SIGKILL"); } catch { /* already gone */ }
+    try { await this.proc.stdin.end(); } catch { /* the pipe is closed */ }
+    await this.proc.exited;
   }
 }

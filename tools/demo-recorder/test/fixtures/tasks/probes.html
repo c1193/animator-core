@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Probes (prototype)</title>
+<!-- Edge cases for the recorder's tests, one page so each test opens it with its own steps. Fixed geometry (px at
+     1920x1080): panel 160,200 600x300; toggle 160,560 240x80; status 440,560 400x80; send 880,560 240x80;
+     attach 160,680 240x80; when 440,680 320x80; site 800,680 320x80; next-page 160,800 240x80; ghost 1000,200
+     300x100; faded 1000,340 300x100. -->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  body { background: #f4f5f7; color: #1d2430; font: 28px/1.3 "Helvetica Neue", Arial, sans-serif; }
+  .abs { position: absolute; margin: 0; }
+  .panel { left: 160px; top: 200px; width: 600px; height: 300px; background: #fff; box-shadow: inset 0 0 0 2px #d3d9e2; }
+  .panel.on { background: #eaf1fb; }
+  button, input, select, a { font: inherit; }
+  .toggle { left: 160px; top: 560px; width: 240px; height: 80px; }
+  .status { left: 440px; top: 560px; width: 400px; height: 80px; line-height: 80px; }
+  .send { left: 880px; top: 560px; width: 240px; height: 80px; }
+  .attach { left: 160px; top: 680px; width: 240px; height: 80px; }
+  .when { left: 440px; top: 680px; width: 320px; height: 80px; }
+  .site { left: 800px; top: 680px; width: 320px; height: 80px; }
+  .next { left: 160px; top: 800px; width: 240px; height: 80px; line-height: 80px; text-align: center; background: #e7ecf3; }
+  .ghost { left: 1000px; top: 200px; width: 300px; height: 100px; background: #c33; visibility: hidden; }
+  .faded { left: 1000px; top: 340px; width: 300px; height: 100px; background: #c33; opacity: 0; }
+</style>
+</head>
+<body>
+<section class="screen">
+  <div class="abs panel" data-demo="panel"></div>
+  <button class="abs toggle" data-demo="toggle">Toggle</button>
+  <p class="abs status" data-demo="status">Draft</p>
+  <button class="abs send" data-demo="send">Send</button>
+  <button class="abs attach" data-demo="attach">Attach</button>
+  <input class="abs file" type="file" hidden>
+  <input class="abs when" type="date" data-demo="when">
+  <select class="abs site" data-demo="site"><option value="s1">Site 1</option><option value="s2">Site 2</option></select>
+  <a class="abs next" data-demo="next-page" href="page-2.html">Next page</a>
+  <div class="abs ghost" data-demo="ghost"></div>
+  <div class="abs faded" data-demo="faded"></div>
+</section>
+<!-- Another screen of a one-page prototype, kept in the DOM but not shown: its hooks repeat the visible ones. -->
+<section class="screen" hidden>
+  <div class="abs panel" data-demo="panel"></div>
+  <button class="abs toggle" data-demo="toggle">Toggle</button>
+</section>
+<script>
+  const params = new URLSearchParams(location.search);
+  if (params.get("case") === "offsite") {
+    // A stylesheet from a CDN: the contract says the prototype works offline, so the recorder must not let this pass.
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = "https://cdn.example.com/probe.css";
+    document.head.appendChild(l);
+  }
+  const $ = (s) => document.querySelector(s);
+  $(".screen .toggle").addEventListener("click", () => $(".screen .panel").classList.toggle("on"));
+  // A status that a pretend service moves on later, on its own timers.
+  $(".send").addEventListener("click", () => {
+    $(".status").textContent = "Sent";
+    setTimeout(() => { $(".status").textContent = "Viewed"; }, 1500);
+    setTimeout(() => { $(".status").textContent = "Signed"; }, 3000);
+  });
+  // The usual styled attach button: it opens the hidden file input's picker.
+  $(".attach").addEventListener("click", () => $(".file").click());
+</script>
+</body>
+</html>

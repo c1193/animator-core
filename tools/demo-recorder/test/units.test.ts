@@ -135,10 +135,13 @@ describe("cursor", () => {
 describe("cli arguments", () => {
   test("parses record options; --base defaults to the cases file's folder", () => {
     expect(parseArgs(["record", "--cases", "/p/demo-cases.json", "--out", "o", "--case", "a", "--case", "b", "--still-timeout", "2.5"])).toEqual({
-      cases: "/p/demo-cases.json", out: "o", base: "/p", only: ["a", "b"], chrome: undefined, stillTimeout: 2.5, now: undefined, timezone: undefined,
+      cases: "/p/demo-cases.json", out: "o", base: "/p", only: ["a", "b"], chrome: undefined, stillTimeout: 2.5, now: undefined, timezone: undefined, allowBlocked: false,
     });
     expect(parseArgs(["record", "--cases", "c.json", "--out", "o", "--base", "http://localhost:5173/", "--chrome", "/c", "--now", "2026-03-03T09:00:00Z", "--tz", "Asia/Bangkok"]))
       .toMatchObject({ base: "http://localhost:5173/", chrome: "/c", now: "2026-03-03T09:00:00Z", timezone: "Asia/Bangkok" });
+  });
+  test("--allow-blocked is a flag without a value", () => {
+    expect(parseArgs(["record", "--allow-blocked", "--cases", "c.json", "--out", "o"])).toMatchObject({ cases: "c.json", out: "o", allowBlocked: true });
   });
   for (const [argv, re] of [
     [[], /missing command/],

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page 2 (prototype)</title>
+<!-- The page probes.html links to: a case that loads another page mid-way. Geometry: arrived 160,200 600x300. -->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  body { background: #f4f5f7; color: #1d2430; font: 28px/1.3 "Helvetica Neue", Arial, sans-serif; }
+  .arrived { position: absolute; left: 160px; top: 200px; width: 600px; height: 300px; padding: 40px; background: #fff;
+    box-shadow: inset 0 0 0 2px #d3d9e2; animation: rise 300ms ease-out both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<div class="arrived" data-demo="arrived"><p class="clock">Loading</p></div>
+<script>
+  // The new document's clock starts at 0: this always reads "loaded at 200".
+  setTimeout(() => { document.querySelector(".clock").textContent = `loaded at ${Math.round(performance.now())}`; }, 200);
+</script>
+</body>
+</html>

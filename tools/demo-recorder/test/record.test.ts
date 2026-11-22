@@ -6,7 +6,7 @@ import type { Browser } from "puppeteer-core";
 import { launchChrome, resolveChrome } from "../src/browser.ts";
 import { loadCases, parseCases } from "../src/cases.ts";
 import { FPS, LEAD, TAIL, type Mark } from "../src/marks.ts";
-import { recordCases, type CaseResult, type RunSummary } from "../src/recorder.ts";
+import { recordCases, type CaseResult, type RecordOptions, type RunSummary } from "../src/recorder.ts";
 import { CASES_FILE, FIXTURE, frameHashes, probe, tempDir } from "./helpers.ts";
 
 /** The fixture's hooked elements, from its stylesheet (fixed px at 1920×1080). */
@@ -39,7 +39,10 @@ afterAll(async () => {
 describe("recording the fixture", () => {
   test("every case succeeds and the run writes a summary", () => {
     expect(first.cases.map((c) => [c.case, c.ok, c.error ?? null])).toEqual([["add-task", true, null], ["details", true, null]]);
-    expect(JSON.parse(readFileSync(join(outA, "summary.json"), "utf8")).ok).toBe(true);
+    const summary = JSON.parse(readFileSync(join(outA, "summary.json"), "utf8")) as RunSummary;
+    expect(summary.ok).toBe(true);
+    // what a re-record needs to reproduce the run
+    expect(summary.settings).toEqual({ now: "2026-01-01T00:00:00Z", timezone: "UTC", stillTimeout: 5, allowBlocked: false });
     for (const c of first.cases) expect(c.warnings).toEqual([]);
   });
 
@@ -106,15 +109,16 @@ describe("recording the fixture", () => {
   }, 30_000);
 });
 
-describe("failures", () => {
-  const run = async (name: string, url: string, steps: unknown[], stillTimeout: number) => {
-    const out = tempDir("fail");
-    const cases = parseCases([{ case: name, url, steps }]);
-    const s = await recordCases({ cases, base: FIXTURE, out, browser, stillTimeout, log: quiet });
-    const r = s.cases[0]!;
-    return { s, r, out };
-  };
+/** Records one case of the fixture folder. */
+const run = async (name: string, url: string, steps: unknown[], stillTimeout: number, extra: Partial<RecordOptions> = {}) => {
+  const out = tempDir("case");
+  const cases = parseCases([{ case: name, url, steps }]);
+  const s = await recordCases({ cases, base: FIXTURE, out, browser, stillTimeout, log: quiet, ...extra });
+  const r = s.cases[0]!;
+  return { s, r, out };
+};
 
+describe("failures", () => {
   test("a missing hook fails the case, naming the case and the hook, and leaves no clip", async () => {
     const { s, r, out } = await run("missing-hook", "index.html?case=details", [{ hold: "no-such-hook" }], 0.5);
     expect(s.ok).toBe(false);
@@ -133,7 +137,7 @@ describe("failures", () => {
 
   test("a click selector that matches several elements fails", async () => {
     const { r } = await run("ambiguous", "index.html?case=details", [{ click: ".row .open" }, { hold: "details-panel" }], 0.3);
-    expect(r.error).toBe('case "ambiguous", step 1 (click .row .open): .row .open matches 4 elements; it must match exactly one');
+    expect(r.error).toBe('case "ambiguous", step 1 (click .row .open): .row .open matches 4 visible elements; it must match exactly one');
   }, 30_000);
 
   test("two holds in a row: the spot moves on without a release and the picture stays still", async () => {
@@ -150,6 +154,13 @@ describe("failures", () => {
     expect(hashes.length).toBe(r.frames!);
   }, 30_000);
 
+  test("an invalid selector fails before recording, naming the step", async () => {
+    const { r, out } = await run("bad-selector", "probes.html", [{ hold: "panel" }, { click: "[data-demo=01-toggle]" }], 0.3);
+    expect(r.error).toBe('case "bad-selector", step 2 (click [data-demo=01-toggle]): [data-demo=01-toggle] is not a valid CSS selector'
+      + ' (an attribute value that is not a CSS identifier, for example one starting with a digit, needs quotes: [data-demo="name"])');
+    expect(existsSync(join(out, ".bad-selector.partial.mp4"))).toBe(false);
+  }, 30_000);
+
   test("one failing case does not stop the others", async () => {
     const out = tempDir("mixed");
     const cases = parseCases([
@@ -163,6 +174,76 @@ describe("failures", () => {
     const summary = JSON.parse(readFileSync(join(out, "summary.json"), "utf8")) as RunSummary;
     expect(summary.cases.map((c) => c.ok)).toEqual([false, true]);
   }, 30_000);
+});
+
+describe("prototype edge cases", () => {
+  const PROBE = { panel: { x: 160, y: 200, w: 600, h: 300 }, status: { x: 440, y: 560, w: 400, h: 80 }, arrived: { x: 160, y: 200, w: 600, h: 300 } };
+
+  test("hooks repeated on a screen hidden with display:none are ignored, for a click and a hold", async () => {
+    const { r } = await run("other-screen", "probes.html", [{ hold: "panel" }, { click: "[data-demo=toggle]" }, { hold: "panel" }], 1);
+    expect([r.ok, r.error ?? null]).toEqual([true, null]);
+    expect(r.warnings).toEqual([]);
+    expect(r.holds!.map((h) => h.spot)).toEqual([PROBE.panel, PROBE.panel]);
+  }, 30_000);
+
+  test("a hold on a hook that exists but cannot be seen fails, saying why", async () => {
+    const ghost = await run("ghost", "probes.html", [{ hold: "ghost" }], 0.3);
+    expect(ghost.r.error).toBe('case "ghost", step 1 (hold "ghost"): [data-demo="ghost"] is hidden (visibility: hidden)');
+    const faded = await run("faded", "probes.html", [{ hold: "faded" }], 0.3);
+    expect(faded.r.error).toBe('case "faded", step 1 (hold "faded"): [data-demo="faded"] is hidden (opacity: 0 on it or a parent)');
+    const click = await run("ghost-click", "probes.html", [{ click: "[data-demo=ghost]" }, { hold: "panel" }], 0.3);
+    expect(click.r.error).toBe('case "ghost-click", step 1 (click [data-demo=ghost]): [data-demo=ghost] is hidden (visibility: hidden)');
+  }, 30_000);
+
+  test("a click that opens a file picker fails", async () => {
+    const { r } = await run("picker", "probes.html", [{ click: "[data-demo=attach]" }, { hold: "panel" }], 0.5);
+    expect(r.error).toBe('case "picker", step 1 (click [data-demo=attach]): a file chooser opened; file pickers are not supported'
+      + " (attach with a button that adds a sample file to the page)");
+  }, 30_000);
+
+  test("typing into a native date input fails before any key is sent", async () => {
+    const { r } = await run("date-input", "probes.html", [{ type: "[data-demo=when]", text: "03142027" }, { hold: "when" }], 0.5);
+    expect(r.error).toBe('case "date-input", step 1 (type into [data-demo=when]): [data-demo=when] is an <input type=date>, whose digit order'
+      + " follows the machine's region settings; type dates into a text input");
+  }, 30_000);
+
+  test("a native select is set by typing an option's label; clicking an option fails with that advice", async () => {
+    const typed = await run("select-type", "probes.html", [{ type: "[data-demo=site]", text: "Site 2" }, { hold: "site" }], 0.5);
+    expect([typed.r.ok, typed.r.error ?? null]).toEqual([true, null]);
+    const clicked = await run("select-click", "probes.html", [{ click: "[data-demo=site] option[value=s2]" }, { hold: "site" }], 0.3);
+    expect(clicked.r.error).toBe('case "select-click", step 1 (click [data-demo=site] option[value=s2]): [data-demo=site] option[value=s2] is an <option>'
+      + ' of a native <select>, which cannot be clicked: use { "type": <the select>, "text": <the option\'s label> }');
+  }, 30_000);
+
+  test("a blocked request outside the prototype fails the case unless allowed", async () => {
+    const strict = await run("offsite", "probes.html?case=offsite", [{ hold: "panel" }], 0.5);
+    expect(strict.r.error).toBe('case "offsite", opening the page: blocked a request outside the prototype: https://cdn.example.com/probe.css'
+      + " (the prototype must work offline; --allow-blocked records anyway)");
+    const lax = await run("offsite", "probes.html?case=offsite", [{ hold: "panel" }], 0.5, { allowBlocked: true });
+    expect(lax.r.ok).toBe(true);
+    expect(lax.r.warnings).toEqual(["blocked a request outside the prototype: https://cdn.example.com/probe.css"]);
+    expect(lax.s.settings.allowBlocked).toBe(true);
+  }, 30_000);
+
+  test("a hold taken while a page timer is still due warns", async () => {
+    const { r } = await run("late-status", "probes.html", [{ click: "[data-demo=send]" }, { hold: "status" }], 2);
+    expect(r.ok).toBe(true);
+    expect(r.holds![0]!.spot).toEqual(PROBE.status);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toMatch(/^step 2 \(hold "status"\): a page timer is due \d\.\d\d s after the mark; if it changes the picture, put a wait before this hold$/);
+  }, 30_000);
+
+  test("a case that loads another page records it from its own clock, the same way twice", async () => {
+    const out = tempDir("nav");
+    const steps = [{ hold: "panel" }, { click: "[data-demo=next-page]" }, { hold: "arrived" }];
+    const cases = parseCases([{ case: "nav-a", url: "probes.html", steps }, { case: "nav-b", url: "probes.html", steps }]);
+    const s = await recordCases({ cases, base: FIXTURE, out, browser, stillTimeout: 2, log: quiet });
+    expect(s.cases.map((c) => [c.case, c.ok, c.error ?? null, c.warnings])).toEqual([["nav-a", true, null, []], ["nav-b", true, null, []]]);
+    const [a, b] = s.cases as [CaseResult, CaseResult];
+    expect(a.holds!.map((h) => h.spot)).toEqual([PROBE.panel, PROBE.arrived]);
+    expect(await frameHashes(b.clip!)).toEqual(await frameHashes(a.clip!));
+    expect(readFileSync(b.marks!, "utf8")).toBe(readFileSync(a.marks!, "utf8"));
+  }, 60_000);
 });
 
 describe("cli", () => {
