@@ -63,8 +63,8 @@ else is running.
   typing and holds: a one-page prototype may keep its other screens in the document, hidden, with their own copies of
   a hook. A copy that is merely off-screen or covered still counts, and fails a click or hold as ambiguous.
 - Selectors are checked when the page opens, before anything is recorded. An unquoted attribute value must be a CSS
-  identifier: `[data-demo=new-task]` works, `[data-demo=01-register]` does not (it starts with a digit), so quote it:
-  `[data-demo="01-register"]`.
+  identifier: `[data-demo=new-task]` works, `[data-demo=01-toggle]` does not (it starts with a digit), so quote it:
+  `[data-demo="01-toggle"]`.
 
 A failing step fails its case with a message that names the case, the step and the problem, for example
 `case "add-task", step 5 (hold "task-5"): no element matches [data-demo="task-5"]`, and leaves no clip or marks
@@ -84,8 +84,9 @@ ones it can detect.
   button that calls `input.click()`) fails the step with `a file chooser opened; file pickers are not supported`.
   Attach with a plain button that adds a sample file to the page.
 - **No native date or time inputs.** Chrome orders the digits of `<input type=date>` (and `datetime-local`, `month`,
-  `week`, `time`) by the operating system's region, which no browser setting changes: the same keys give 14 March on
-  one machine and 3 December on another. Typing into one fails the step. Type dates into a text input.
+  `week`, `time`) by the operating system's region, which no browser setting changes: the same keys give one date on
+  a machine whose region writes the month first and another where the day comes first. Typing into one fails the
+  step. Type dates into a text input.
 - **Native `<select>`: type, do not click.** Its option list never appears in a headless recording and an `<option>`
   cannot be clicked (that fails with advice). `{ "type": "<the select>", "text": "<option label>" }` picks the option
   by typing its label. For a list the clip should show opening, build it from plain elements.
@@ -153,7 +154,7 @@ moves exactly 1/30 s between two screenshots: `setTimeout`/`setInterval`, `reque
 animations, `element.animate()`) forward by one frame. Text carets are steady (`caret-animation: manual`) and smooth
 scrolling is off. Requests are waited for before the next frame, so a response always lands on the same frame.
 Requests to other origins than the prototype's are blocked (and fail the case). The page's locale is `en-US`
-(`Intl`, `toLocaleDateString()`: `11/20/2026`) on every machine, but native date inputs ignore it and follow the
+(`Intl`, `toLocaleDateString()` gives month/day/year) on every machine, but native date inputs ignore it and follow the
 operating system's region (see the rules above). Chrome runs with
 `--run-all-compositor-stages-before-draw`, `--disable-checker-imaging` and `--disable-threaded-animation`, so a
 screenshot shows a fully drawn frame. Frames in which nothing could have changed reuse the previous screenshot.

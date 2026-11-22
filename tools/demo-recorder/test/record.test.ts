@@ -202,7 +202,7 @@ describe("prototype edge cases", () => {
   }, 30_000);
 
   test("typing into a native date input fails before any key is sent", async () => {
-    const { r } = await run("date-input", "probes.html", [{ type: "[data-demo=when]", text: "03142027" }, { hold: "when" }], 0.5);
+    const { r } = await run("date-input", "probes.html", [{ type: "[data-demo=when]", text: "07042031" }, { hold: "when" }], 0.5);
     expect(r.error).toBe('case "date-input", step 1 (type into [data-demo=when]): [data-demo=when] is an <input type=date>, whose digit order'
       + " follows the machine's region settings; type dates into a text input");
   }, 30_000);
