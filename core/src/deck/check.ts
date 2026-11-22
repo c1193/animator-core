@@ -1,7 +1,8 @@
 // anim deck check: builds the deck into a temporary folder, opens it over http in the HyperFrames-managed Chrome and,
-// for every slide and hold, awaits __deck.goto(), lets the slide's images decode, runs the deck audit (__deck.audit)
-// and writes a still. Then contact.png (the last-hold still of each slide, 5 per row, numbered) and deck.pdf (one
-// 1920×1080 page per slide, its last-hold still), both laid out by the same Chrome. Node code; prints nothing (the CLI
+// for every slide and hold, awaits __deck.goto(), lets the slide's images decode (and, at a video slide's first hold,
+// its clip's frame reach the screen: VIDEO_ENTRY_MS), runs the deck audit (__deck.audit) and writes a still. Then
+// contact.png (the last-hold still of each slide, 5 per row, numbered) and deck.pdf (one 1920×1080 page per slide,
+// its last-hold still), both laid out by the same Chrome. Node code; prints nothing (the CLI
 // prints the issues). The out folder holds the last run only: its earlier stills are removed first. With o.slide only
 // that slide is checked: its earlier stills are replaced, and the other stills, contact.png and deck.pdf are left as
 // an earlier full run wrote them.
@@ -25,6 +26,15 @@ const STILL = /^\d{2,}-[a-z0-9][a-z0-9-]*-h\d+\.png$/;
 const stillOf = (id: string) => new RegExp(`^\\d{2,}-${id}-h\\d+\\.png$`);
 /** Contact sheet: thumbnails at a fifth of the stage, 5 per row. */
 const SHEET = { perRow: 5, w: 384, h: 216, gap: 24, pad: 32, caption: 44 };
+/**
+ * ms the still of a video slide's first hold waits after the hold has settled. The HyperFrames headless shell
+ * sometimes keeps a clip's first frame on screen after a jump onto a hold of a clip that loaded while its slide was
+ * hidden (the slide before preloads it) and has not been shown yet, although the frame callback reports the hold's
+ * frame presented. Measured on an 8 s 1080p clip: 6 to 18 jumps in 80, and 1 check in 8 wrote frame 0 for the first
+ * hold; every time the hold's frame was on screen 0.6 to 0.85 s later, and a new seek did not clear it sooner.
+ * Desktop Chrome showed the right frame in 110 of 110. The later holds of the slide come from a clip already shown.
+ */
+const VIDEO_ENTRY_MS = 1500;
 /** Nothing that blinks or moves on its own clock in a still (the stage has neither; a scene might). */
 const STILL_CSS = "*, *::before, *::after { caret-color: transparent !important; cursor: none !important; }";
 
@@ -102,6 +112,9 @@ export async function checkDeck(deckPath: string, outDir?: string, o: { slide?: 
         for (let h = 0; h < s.holds; h++) {
           await d.page.evaluate((i: number, h: number) => (window as unknown as DeckWindow).__deck.goto(i, h), i, h);
           await settleMedia(d.page);
+          const video = h === 0 && await d.page.evaluate((id: string) =>
+            !!document.querySelector(`.seq[data-seq="${CSS.escape(id)}"] .deck-video`), s.id);
+          if (video) await new Promise((r) => setTimeout(r, VIDEO_ENTRY_MS));
           issues.push(...(await d.page.evaluate(() => (window as unknown as DeckWindow).__deck.audit())));
           const file = join(stillsDir, `${nn}-${s.id}-h${h + 1}.png`);
           await d.page.screenshot({ path: file as `${string}.png`, type: "png" });

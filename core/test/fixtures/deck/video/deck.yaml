@@ -1,0 +1,34 @@
+# The video e2e (core/test/deck/e2e-video.test.ts) copies this file into a temporary folder and writes clip.mp4 beside
+# it: 8 s of 1920×1080 at 30 fps (frames 0..239), every frame showing its own index as a barcode (makeNumberedClip in
+# core/test/deck/helpers-video.ts). No clip is committed.
+# The holds are on frames 61 and 152, then the clip's end, 239: none a multiple of 3, so k/30 is never an exact
+# decimal and a rounding slip between a mark, a seek and the frame shown would show as the wrong frame.
+# From hold 1 to hold 2: 0.97 s of clip at 1× and 2.07 s at 2×, about 2.0 s of wall time.
+meta:
+  title: Video fixture
+  aspect: "16:9"
+  lang: en
+slides:
+  - id: before
+    layout: statement
+    text: A recorded demo comes next.
+
+  - id: demo
+    layout: video
+    title: A numbered clip
+    src: clip.mp4
+    marks:
+      - { t: 0 }
+      - { t: 2.05, hold: true }           # frame 61
+      - { t: 3.0, rate: 2 }               # frame 90
+      - { t: 5.08, rate: 1, hold: true }  # frame 152
+
+  - id: after
+    layout: statement
+    text: That was the demo.
+
+appendix:
+  # two slides away from the demo: the player has unmounted the demo slide here, so a goto mounts it and loads its clip
+  - id: far
+    layout: statement
+    text: A slide far from the demo.
