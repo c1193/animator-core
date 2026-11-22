@@ -522,6 +522,190 @@ slides:
   }
 }, T);
 
+test("a stat card's icon ends above the ink of the value under it, and still stands on the card", async () => {
+  // square icons (the gallery's) on cards whose value runs under them: four and five digits on four cards, a prefix,
+  // a string value, Thai values with marks above the line, a 4:1 mark, and one large card. The ink is measured in
+  // the page (the canvas' glyph metrics in the element's own font), not taken from the layout's own numbers.
+  const dir = join(work, "stat-icons");
+  mkdirSync(dir, { recursive: true });
+  const icon = (name: string) => join(FIX, "gallery/assets/icons", `${name}.svg`);
+  writeFileSync(join(dir, "wide.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" width="400" height="100"><rect width="400" height="100" rx="20" fill="#3a7bd5"/></svg>');
+  writeFileSync(join(dir, "tile.png"), flatPng(120, 120, [214, 84, 74]));
+  writeFileSync(join(dir, "deck.yaml"), `meta: { title: Stat icons, aspect: "16:9", lang: en }
+slides:
+  - id: four
+    layout: stats
+    title: Four cards, ordinary numbers
+    items:
+      - { value: 7000, label: Tenants, icon: ${icon("bell")} }
+      - { value: 12500, label: Readings a day, icon: ${icon("alarm-clock")} }
+      - { value: 4800, prefix: "$", label: Saved per year, icon: ${icon("money-bag")} }
+      - { value: "1,200+", label: Pumps, icon: tile.png }
+  - id: three
+    layout: stats
+    title: Three cards with prefixes
+    items:
+      - { value: 7000, prefix: "~", label: Tenants, note: About seven thousand, icon: ${icon("bell")} }
+      - { value: 250000, prefix: "฿", label: Saved per year, icon: ${icon("money-bag")} }
+      - { value: 16, prefix: "<", suffix: " weeks", label: To all six buildings, icon: ${icon("calendar")} }
+  - id: thai
+    layout: stats
+    title: Values with marks above the line
+    items:
+      - { value: ทุก 10 นาที, label: ปั๊มรายงานตัวเอง, icon: ${icon("alarm-clock")} }
+      - { value: ที่ 1 ในพื้นที่นี้, label: ผู้ที่อยู่เวรรู้ก่อน, icon: ${icon("bell")} }
+      - { value: 21, suffix: " วัน", label: เตือนก่อนปั๊มเสีย, icon: wide.svg }
+      - { value: 1200, label: ปั๊มที่เฝ้าดู }
+  - id: large
+    layout: stats
+    title: Two large cards
+    items:
+      - { value: น้ำไม่หยุดไหลทั้งปี, label: ตลอดปีที่ผ่านมา, icon: ${icon("droplet")} }
+      - { value: 365, label: Days on watch, icon: ${icon("calendar")} }
+`);
+  const check = await checkDeck(join(dir, "deck.yaml"), join(dir, "check"));
+  expect(check.issues).toEqual([]);
+  const d = await openDeck(await buildDeck(join(dir, "deck.yaml"), join(dir, "out")), "http", { browser, suffix: "#four/1" });
+  try {
+    const read = async (slide: string) => {
+      await d.page.evaluate((s: string) => (window as unknown as DeckWindow).__deck.goto(s, 0), slide);
+      return d.page.evaluate((id: string, outline: number, tileShadow: number) => {
+        const box = (r: { left: number; top: number; right: number; bottom: number }) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        const seq = [...document.querySelectorAll<HTMLElement>("#stage > .seq")].find((s) => s.dataset.seq === id)!;
+        const pen = document.createElement("canvas").getContext("2d")!;
+        /**
+         * What `text` inks in `e`, a holder of one line: the face's glyph box (its ascent and descent) is centred on
+         * the holder's height (a word's own box is that glyph box, a digit's window a lower cell), which gives the
+         * baseline; the glyphs' own ascent and descent are measured from it.
+         */
+        const ink = (e: Element, text: string) => {
+          const cs = getComputedStyle(e);
+          pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const m = pen.measureText(text);
+          const r = e.getBoundingClientRect();
+          const base = r.top + (r.height - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
+          return { left: r.left, right: r.right, top: base - m.actualBoundingBoxAscent, bottom: base + m.actualBoundingBoxDescent, value: e.closest(".l-stat-value") !== null };
+        };
+        return [...seq.querySelectorAll<HTMLElement>(".l-stat")].map((card) => ({
+          box: box(card.getBoundingClientRect()),
+          label: card.querySelector(".l-stat-label")!.getBoundingClientRect().top,
+          // what the icon paints. A sticker: its shapes and their shadow (a shape's box leaves its stroke out, and the
+          // outline is a stroke: `outline` px more on every side); a tile: its box and the flat shadow under it
+          icons: [...card.querySelectorAll<HTMLElement>(".l-icon")].map((el) => {
+            const rs = [el, ...el.querySelectorAll("svg *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+            const [more, shadow] = el.classList.contains("d-pic-tile") ? [0, tileShadow] : [outline, 0];
+            return {
+              left: Math.min(...rs.map((r) => r.left)) - more, top: Math.min(...rs.map((r) => r.top)) - more,
+              right: Math.max(...rs.map((r) => r.right)) + more + shadow, bottom: Math.max(...rs.map((r) => r.bottom)) + more + shadow,
+              el: box(el.getBoundingClientRect()), square: Math.abs(el.offsetWidth - el.offsetHeight) < 1,
+            };
+          }),
+          inks: [
+            ...[...card.querySelectorAll(".tw")].filter((e) => e.getClientRects().length === 1).map((e) => ink(e, e.textContent ?? "")),
+            ...[...card.querySelectorAll(".k-digit, .l-roll-digit")].map((e) => ink(e, "0123456789")),
+          ],
+        }));
+      }, slide, ART.iconOutline, ART.tileShadow);
+    };
+    const under: Record<string, number> = {};
+    for (const slide of ["four", "three", "thai", "large"]) {
+      const cards = await read(slide);
+      const icons = cards.flatMap((c) => c.icons);
+      expect({ slide, icons: icons.length }).toEqual({ slide, icons: slide === "thai" ? 3 : cards.length });
+      under[slide] = 0;
+      for (const c of cards) {
+        expect(c.inks.filter((t) => t.value).length).toBeGreaterThan(0);
+        for (const i of c.icons) {
+          // nothing the icon paints lies on ink, and the ink of the value below it starts a few px under it
+          expect({ slide, over: c.inks.filter((t) => meets(i, t)) }).toEqual({ slide, over: [] });
+          const below = c.inks.filter((t) => t.left < i.right && i.left < t.right && t.bottom > i.bottom);
+          under[slide]! += below.filter((t) => t.value).length;
+          for (const t of below) expect({ slide, gap: t.top - i.bottom >= 4, ink: t, icon: i }).toMatchObject({ slide, gap: true });
+          // on its own card: inside its sides, and its picture reaches into the card (a square one from above the
+          // top edge; a picture drawn less tall sits in the middle of that square, on the edge)
+          expect({ slide, left: i.left >= c.box.left, right: i.right <= c.box.right }).toEqual({ slide, left: true, right: true });
+          expect({ slide, above: !i.square || i.el.top < c.box.top, into: i.el.bottom - c.box.top >= 12 }).toEqual({ slide, above: true, into: true });
+        }
+      }
+      // the square icons of a slide stand on one line, and so do the cards' labels
+      expect({ slide, tops: new Set(icons.filter((i) => i.square).map((i) => Math.round(i.el.top))).size }).toEqual({ slide, tops: 1 });
+      expect({ slide, labels: new Set(cards.map((c) => Math.round(c.label))).size }).toEqual({ slide, labels: 1 });
+    }
+    // the test can fail: on the number slides a value does run under its icon
+    expect(under.four).toBeGreaterThanOrEqual(3);
+    expect(under.three).toBeGreaterThanOrEqual(1);
+    expect(d.errors).toEqual([]);
+  } finally {
+    await d.close();
+  }
+}, T);
+
+test("the highlighted row of a split agenda keeps its badge and its minutes in line with the other rows", async () => {
+  // 8 items or more are set on two sheets (is-split), long labels a step tighter (is-tight): the band of the
+  // `current` row reaches past the row on both sides, and what is in the row stays where the other rows have it
+  const dir = join(work, "agenda-current");
+  mkdirSync(dir, { recursive: true });
+  const long = ["Where every record lives today and who is allowed to change it", "What the reminders look like and who receives each one of them",
+    "A walk through one renewal from the first notice to the signed form", "How the quarterly reports are made and who has to check them",
+    "What changes for each team and what stays the same as it is now", "The questions that came up in the first workshop and the answers",
+    "The parts of the plan that depend on other teams being ready", "What the pilot showed in the two buildings over the six months",
+    "How the prices are built up and what is included in each plan", "The twelve weeks from the first sensor to all six buildings",
+    "Who does what during the hand over and in the weeks after it", "Open questions and the next three steps for both sides"];
+  const short = ["What goes wrong today", "How it listens", "The pilot", "Plans and prices", "Twelve weeks", "The team", "Support", "Training", "Security", "Hand over", "Next steps", "Your questions"];
+  const items = (labels: string[]) => labels.map((l, i) => `      - { label: "${l}", minutes: ${3 + (i % 4)} }`).join("\n");
+  writeFileSync(join(dir, "deck.yaml"), `meta: { title: Agenda, aspect: "16:9", lang: en }
+slides:
+  - id: split
+    layout: agenda
+    title: Twelve items, the third is on
+    current: 3
+    items:
+${items(short)}
+  - id: tight
+    layout: agenda
+    title: Twelve long items, the ninth is on
+    current: 9
+    items:
+${items(long)}
+`);
+  const check = await checkDeck(join(dir, "deck.yaml"), join(dir, "check"));
+  expect(check.issues).toEqual([]);
+  const d = await openDeck(await buildDeck(join(dir, "deck.yaml"), join(dir, "out")), "http", { browser, suffix: "#split/1" });
+  try {
+    for (const [slide, steps, current] of [["split", "is-split", 3], ["tight", "is-split is-tight", 9]] as const) {
+      await d.page.evaluate((s: string) => (window as unknown as DeckWindow).__deck.goto(s, 0), slide);
+      const m = await d.page.evaluate((id: string) => {
+        const seq = [...document.querySelectorAll<HTMLElement>("#stage > .seq")].find((s) => s.dataset.seq === id)!;
+        return {
+          steps: [...seq.querySelector(".deck-layout")!.classList].filter((c) => c.startsWith("is-")).join(" "),
+          sheets: [...seq.querySelectorAll<HTMLElement>(".l-sheet")].map((sheet) => [...sheet.querySelectorAll<HTMLElement>(".l-row")].map((row) => ({
+            n: Number(row.querySelector(".d-badge")!.textContent),
+            current: row.dataset.current === "true",
+            left: row.getBoundingClientRect().left, right: row.getBoundingClientRect().right,
+            badge: row.querySelector(".d-badge")!.getBoundingClientRect().left,
+            minutes: row.querySelector(".l-minutes")!.getBoundingClientRect().right,
+          }))),
+        };
+      }, slide);
+      expect({ slide, steps: m.steps }).toEqual({ slide, steps });
+      expect(m.sheets.map((s) => s.length)).toEqual([6, 6]);
+      expect(m.sheets.flat().filter((r) => r.current).map((r) => r.n)).toEqual([current]);
+      for (const rows of m.sheets) {
+        // one left edge for every badge of the sheet, one right edge for every minutes cell
+        expect({ slide, badges: [...new Set(rows.map((r) => Math.round(r.badge)))].length, minutes: [...new Set(rows.map((r) => Math.round(r.minutes)))].length }).toEqual({ slide, badges: 1, minutes: 1 });
+        for (const r of rows) {
+          // a row starts at its badge and ends at its minutes; the current row's band passes both
+          const past = { left: Math.round(r.badge - r.left), right: Math.round(r.right - r.minutes) };
+          expect({ slide, n: r.n, past }).toEqual({ slide, n: r.n, past: r.current ? { left: 20, right: 20 } : { left: 0, right: 0 } });
+        }
+      }
+    }
+    expect(d.errors).toEqual([]);
+  } finally {
+    await d.close();
+  }
+}, T);
+
 test("a figure's spot label ends above the caption, however long it is and wherever its spot lies", async () => {
   // a tall spot in the upper half with no room beside it (its label goes under it), and a spot in the upper half
   // with a long label beside it: both labels are longer than the picture has room for below their spot

@@ -55,7 +55,10 @@ export const REST = { share: 0.4, layouts: ["bullets", "agenda", "columns", "tab
  * columns: space between columns (an arrow, when asked, is drawn in it) and the icon's height;
  * arrow: an arrow in such a gap (columns, timeline blocks): its box height, its inset from each end, its stroke;
  * stats: the number's font size at most and at least (the half-size prefix and suffix are then 28 px), the space
- *   between cards, a card's inner padding plus outline on each side, and the widest a card may be;
+ *   between cards, a card's inner padding plus outline on each side, and the widest a card may be; `top`: a card's
+ *   padding above the value line; a card's icon stands `iconUp` px above the card's inner top edge at least, is
+ *   raised until what it paints ends `iconClear` px above the ink of the value lines, and keeps `iconBite` px of
+ *   itself in the card (stats.ts then moves the value lines down instead);
  * icon: the height of an item's icon in bullets (full size, compact), agenda rows, on a stat card, on a timeline phase;
  *   `wide`: in a bullet's pin column and beside a timeline block's number badge, an icon is at most that many
  *   times as wide as its height: a wider picture is drawn less tall (on a stat card it keeps to a square);
@@ -71,7 +74,7 @@ export const REST = { share: 0.4, layouts: ["bullets", "agenda", "columns", "tab
 export const GEOMETRY = {
   columns: { gap: 72, icon: 88 },
   arrow: { h: 48, inset: 8, stroke: 5 },
-  stats: { size: 128, floor: 56, gap: 48, pad: 35, max: 600 },
+  stats: { size: 128, floor: 56, gap: 48, pad: 35, max: 600, top: 18, iconUp: 34, iconClear: 6, iconBite: 24 },
   icon: { bullet: 56, bulletCompact: 44, agenda: 48, stat: 88, phase: 44, wide: 2 },
   timeline: { bar: 32, gap: 72, ticks: 8, labels: 0.26, pad: 27, flag: 62, ruler: 26, step: 75, iconClear: 106 },
   figure: { caption: 88, frame: 15, pad: 8, label: 480, gap: 28 },

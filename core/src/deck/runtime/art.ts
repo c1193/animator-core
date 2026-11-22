@@ -14,9 +14,11 @@ import type { ArtData, Picture, SlideCtx, SlideModule, SlideResult } from "./typ
 
 /**
  * gap: space between the text column and the art column, px; outline: the sticker outline of an art picture and of
- * an icon, px; tile: padding of a raster's paper tile as a share of its height, and the least it may be, px.
+ * an icon, px; tile: padding of a raster's paper tile as a share of its height, and the least it may be, px;
+ * shadow: how far down a sticker's flat shadow is offset, as a share of its height; tileShadow: the same of a tile's
+ * shadow, px (styles.css .d-pic-tile).
  */
-export const ART = { gap: 64, outline: 5, iconOutline: 3, tile: 0.08, tileMin: 6 } as const;
+export const ART = { gap: 64, outline: 5, iconOutline: 3, tile: 0.08, tileMin: 6, shadow: 0.05, tileShadow: 6 } as const;
 
 /** `content` split into the text column and the art column (`size` of its width, on `side`), ART.gap apart. */
 export function artSplit(content: Box, art: Pick<ArtData, "side" | "size">): { text: Box; art: Box } {
@@ -60,13 +62,20 @@ export function picture(pic: Picture, h: number, o: { outline?: number; maxW?: n
   // artLayers draws bottom-centre at the origin: the viewBox puts that at the bottom centre of the box
   const svg = svgEl("svg", { width: n3(w), height: n3(ah), viewBox: `${n3(-w / 2)} ${n3(-ah)} ${n3(w)} ${n3(ah)}` });
   // the kit character's flat shadow: the silhouette, offset by 4 % and 5 % of the height
-  const shadow = svgEl("g", { class: "d-pic-shadow", transform: `translate(${n3(ah * 0.04)} ${n3(ah * 0.05)})` });
+  const shadow = svgEl("g", { class: "d-pic-shadow", transform: `translate(${n3(ah * 0.04)} ${n3(ah * ART.shadow)})` });
   shadow.append(layers.shadow);
   svg.append(shadow, layers.outline, layers.art);
   el.append(svg);
   el.dataset.audit = "small-ok";
   return el;
 }
+
+/**
+ * How far under its own box a picture drawn `h` px tall by picture() paints at most, px: a sticker's outline and
+ * the offset of its shadow, a tile's shadow.
+ */
+export const paintsBelow = (pic: Picture, h: number, outline: number = ART.iconOutline): number =>
+  typeof pic === "string" ? outline + h * ART.shadow : ART.tileShadow;
 
 /**
  * Mounts a slide's art into `world`: a `div.deck-art` at the world's origin (so an art scene draws in stage px, like a

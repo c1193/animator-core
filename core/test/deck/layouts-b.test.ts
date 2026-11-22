@@ -474,6 +474,45 @@ test("timeline build: each has one hold per phase; bars wipe in and milestones j
   expect(firstShown).toEqual([0, 0, 1, 2]);
 });
 
+test("a stat card's icon is raised clear of the ink of the value lines; where it would leave the card the value lines start lower instead", () => {
+  const G = GEOMETRY.stats;
+  const stat = GEOMETRY.icon.stat;
+  const WIDE: ImageRef = { url: "media/wide.png", w: 400, h: 100 };
+  const read = (items: Record<string, unknown>[]) => {
+    const m = mount("stats", { params: { items } });
+    return { top: parseFloat(all(m, ".layout-stats")[0]!.style.getPropertyValue("--l-stat-top")), icons: all(m, ".l-icon").map((i) => parseFloat(i.style.top)) };
+  };
+  /** A square sticker paints its outline (3 px) and its shadow's offset (5 % of its height) under its box. */
+  const below = 3 + stat * 0.05;
+  /** The value line's baseline lies 0.9525 em under its top; a number's ink reaches 0.66 em above the baseline. */
+  const ink = (size: number, reach = 0.66) => (0.9525 - reach) * size;
+  // no icon: the card's own padding
+  expect(read([{ value: 1, label: "A figure" }])).toEqual({ top: G.top, icons: [] });
+  // one card, the number at full size: the icon's shadow ends G.iconClear px above the digits' ink
+  const one = read([{ value: 1, label: "A figure", icon: PAGE_SVG }]);
+  expect(one.top).toBe(G.top);
+  expect(one.icons[0]!).toBeCloseTo(G.top + ink(G.size) - G.iconClear - below - stat, 2);
+  expect(one.icons[0]!).toBeLessThan(-G.iconUp);
+  // four cards of seven digits: the number is smaller, its ink higher on the card, the icon higher with it; it
+  // stops with G.iconBite px in the card, and the value lines start lower for the rest (all four icons on one line)
+  const size = Math.round((Math.min(G.max, (C.w - 3 * G.gap) / 4) - 2 * G.pad) / (7 * 0.67 + 2 * 0.28));
+  expect(size).toBeGreaterThan(G.floor);
+  const four = read([0, 1, 2, 3].map((i) => ({ value: 1250000 + i, label: "A figure", icon: PAGE_SVG })));
+  expect(four.icons).toEqual([0, 1, 2, 3].map(() => G.iconBite - stat));
+  expect(four.top).toBeCloseTo(G.iconBite + G.iconClear + below - ink(size), 2);
+  expect(four.top).toBeGreaterThan(G.top);
+  // a value with marks above the line (its ink is taken to the top of the glyph box, 1.1 em above the baseline): the
+  // icon cannot stand on the card and clear it, so the lines of every card of the slide start lower
+  const marks = read([{ value: "ทุก 10 นาที", label: "A figure", icon: PAGE_SVG }, { value: 7, label: "A figure" }]);
+  expect(marks.icons).toEqual([G.iconBite - stat]);
+  // (two cards as wide as a card may be; the string's 11 characters at 0.6 em each set the size)
+  expect(marks.top).toBeCloseTo(G.iconBite + G.iconClear + below - ink(Math.round((G.max - 2 * G.pad) / (11 * 0.6)), 1.1), 2);
+  // only a value under an icon counts: the same marks on a card without one move nothing
+  expect(read([{ value: "ทุก 10 นาที", label: "A figure" }, { value: 7, label: "A figure", icon: PAGE_SVG }]).top).toBe(G.top);
+  // a picture drawn less tall ends higher in its square: it is not raised off the card for room it does not need
+  expect(read([{ value: 1, label: "A figure", icon: WIDE }])).toEqual({ top: G.top, icons: [-G.iconUp] });
+});
+
 test("a wide icon on a stat card or a timeline block is capped: a square on the card, GEOMETRY.icon.wide times its height on the block, and the room its slot has", () => {
   const WIDE: ImageRef = { url: "media/wide.png", w: 400, h: 100 };
   const { stat, phase, wide } = GEOMETRY.icon;
