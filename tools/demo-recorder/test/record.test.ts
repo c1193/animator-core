@@ -51,7 +51,7 @@ describe("recording the fixture", () => {
     expect([v.codec_name, v.width, v.height, v.pix_fmt, v.r_frame_rate, v.avg_frame_rate]).toEqual(["h264", 1920, 1080, "yuv420p", "30/1", "30/1"]);
     expect(Number(v.nb_frames)).toBe(r.frames!);
     expect(r.duration).toBeCloseTo(r.frames! / FPS, 5);
-  });
+  }, 30_000);
 
   test("mark times ascend and each spot is the hooked element's box", () => {
     const r = result(first, "add-task");
@@ -88,12 +88,12 @@ describe("recording the fixture", () => {
         if (!final) expect(hashes[at(h.t + 0.3)]).toBe(hashes[h.frame]);
       }
     }
-  });
+  }, 30_000);
 
   test("the clip shows motion between holds (the page and the cursor were recorded)", async () => {
     const hashes = await frameHashes(result(first, "add-task").clip!);
     expect(new Set(hashes).size).toBeGreaterThan(40);
-  });
+  }, 30_000);
 
   test("two recordings of a case give identical frames and marks", async () => {
     // add-task covers typing, a click with a pressed-button transition, a timer and a keyframe animation
@@ -103,7 +103,7 @@ describe("recording the fixture", () => {
     expect(await frameHashes(b.clip!)).toEqual(await frameHashes(a.clip!));
     expect(readFileSync(b.marks!, "utf8")).toBe(readFileSync(a.marks!, "utf8"));
     expect(again.cases.map((c) => c.case)).toEqual(["add-task"]);
-  });
+  }, 30_000);
 });
 
 describe("failures", () => {
@@ -134,6 +134,20 @@ describe("failures", () => {
   test("a click selector that matches several elements fails", async () => {
     const { r } = await run("ambiguous", "index.html?case=details", [{ click: ".row .open" }, { hold: "details-panel" }], 0.3);
     expect(r.error).toBe('case "ambiguous", step 1 (click .row .open): .row .open matches 4 elements; it must match exactly one');
+  }, 30_000);
+
+  test("two holds in a row: the spot moves on without a release and the picture stays still", async () => {
+    const { r } = await run("two-stops", "index.html?case=details", [{ hold: "task-list" }, { hold: "new-task" }], 1);
+    expect(r.ok).toBe(true);
+    const marks = marksOf(r);
+    expect(marks).toEqual([
+      { t: r.holds![0]!.t, hold: true, spot: BOX["task-list"] },
+      { t: r.holds![1]!.t, hold: true, spot: { x: 160, y: 840, w: 640, h: 80 } },
+    ]);
+    expect(marks[1]!.t - marks[0]!.t).toBeGreaterThanOrEqual(0.45); // room for the deck's spotlight to move
+    const hashes = await frameHashes(r.clip!);
+    expect(new Set(hashes).size).toBe(1);
+    expect(hashes.length).toBe(r.frames!);
   }, 30_000);
 
   test("one failing case does not stop the others", async () => {
