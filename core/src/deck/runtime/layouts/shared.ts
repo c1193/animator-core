@@ -76,9 +76,14 @@ export function flowLabel(ctx: SlideCtx, text: string, o: Omit<LabelOpts, "x" | 
   return l;
 }
 
-/** An item's picture (`icon` in the yaml, a Picture after the build) `h` px tall, class `l-icon`. */
-export function iconEl(icon: Picture, h: number): HTMLElement {
-  return picture(icon, h, { cls: "l-icon" });
+/**
+ * An item's picture (`icon` in the yaml, a Picture after the build) `h` px tall, class `l-icon`. Its width follows
+ * the picture's shape: a layout that gives the icon a slot of its own passes `maxW`, the widest it may be (a wider
+ * picture is drawn less tall); in a row that makes room for it (agenda, a scaled timeline, a column's head) it is
+ * left as wide as it comes.
+ */
+export function iconEl(icon: Picture, h: number, maxW?: number): HTMLElement {
+  return picture(icon, h, { cls: "l-icon", ...(maxW === undefined ? {} : { maxW }) });
 }
 
 /**

@@ -133,7 +133,8 @@ export const timeline: SlideModule = {
         head.append(textEl(ctx, "div", "l-phase-label", ph.label));
         if (ph.note) head.append(textEl(ctx, "div", "l-phase-note", ph.note));
         card.append(bar, badge(ctx, i + 1, "l-step"));
-        if (ph.icon !== undefined) card.append(iconEl(ph.icon, GEOMETRY.icon.phase));
+        // beside the number badge: no wider than the block leaves next to it
+        if (ph.icon !== undefined) card.append(iconEl(ph.icon, GEOMETRY.icon.phase, Math.min(GEOMETRY.icon.phase * GEOMETRY.icon.wide, w - G.iconClear)));
         card.append(head);
         wrap.append(card);
         bars.push(bar);

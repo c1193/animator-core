@@ -4,8 +4,10 @@
 // one more press: one kit spotlight (its ring in the accent) moves onto the spot, mapped from source pixels to the
 // displayed picture, then the spot's label rises in next to it: right of the spot if a label GEOMETRY.figure.label
 // px wide fits there inside ctx.content, else left of it, else under it (above it when the spot lies in the lower
-// half of the picture). A label beside a spot in the lower half is set against the spot's bottom and grows upward,
-// so a label never reaches the caption. The previous label fades out as the spotlight moves on.
+// half of the picture). A label beside a spot in the lower half is set against the spot's bottom and grows upward.
+// Where the slide is laid out, a label that would still run past the picture's bottom edge (a long label under or
+// beside a spot in the upper half) is set against that edge instead and grows upward, so a label never reaches the
+// caption; with no room left it lies over its own spot. The previous label fades out as the spotlight moves on.
 // data-x/y/w/h on the picture (.l-shot): its stage box.
 import { artLayers } from "../../../kit/art.ts";
 import { stagger } from "../../../kit/fx.ts";
@@ -73,6 +75,12 @@ export const figure: SlideModule = {
       const el = textEl(ctx, "div", "l-spot-label", sp.label);
       el.style.cssText = `${pos};max-width:${n3(G.label)}px`;
       box.append(el);
+      // measured, so only where the slide is laid out (elsewhere the placement above stands): the label would run
+      // past the picture's bottom edge, towards the caption
+      if (el.offsetHeight > 0 && el.offsetTop + el.offsetHeight > y + h) {
+        el.style.top = "";
+        el.style.bottom = `${n3(c.h - (y + h))}px`;
+      }
       return el;
     });
 

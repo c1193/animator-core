@@ -356,8 +356,9 @@ html, body {
   width: 20px;
   height: calc(var(--fs-deck-lead) * var(--lh-deck-body));
 }
+/* a square icon's column; bullets.ts widens it (--l-pin) to the slide's widest icon */
 .has-icons .l-pin {
-  width: 60px;
+  width: var(--l-pin, 60px);
 }
 .l-body {
   flex: 1 1 0;

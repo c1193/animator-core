@@ -6,6 +6,7 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import type { Browser, Page } from "puppeteer-core";
 import { buildDeck } from "../../src/deck/build.ts";
 import { checkDeck, type DeckCheck } from "../../src/deck/check.ts";
@@ -20,6 +21,7 @@ const GALLERY = join(FIX, "gallery/deck.yaml");
 const OVERFLOW = join(FIX, "overflow/deck.yaml");
 const BASIC = join(FIX, "basic/deck.yaml");
 const VIGNETTE = join(FIX, "gallery/scenes/vignette.ts");
+const SCREEN = join(FIX, "gallery/assets/screen.svg");
 /** One check of a deck of a dozen slides on a loaded machine: a build, a browser, a still per hold. */
 const T = 240_000;
 /** Rounding of a laid-out box, px. */
@@ -164,6 +166,26 @@ afterAll(async () => {
   await browser?.close().catch(() => undefined);
   rmSync(work, { recursive: true, force: true });
 });
+
+/** A one-colour PNG of w × h px, made here: the pictures of a test deck that the fixtures do not have. */
+function flatPng(w: number, h: number, rgb: [number, number, number]): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([len, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head.set([8, 2, 0, 0, 0], 8);   // 8 bits a channel, RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => rgb).flat())]);
+  const rows = Buffer.concat(Array.from({ length: h }, () => row));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+const meets = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 const holdsOf = (d: OpenDeck) => d.page.evaluate(() => (window as unknown as DeckWindow).__deck.slides);
 
@@ -387,6 +409,157 @@ slides:
     // … and nothing in the art moves after it: the same markup at the last hold
     expect(first.art!.html.length).toBeGreaterThan(1000);
     expect(last.art!.html).toBe(first.art!.html);
+    expect(d.errors).toEqual([]);
+  } finally {
+    await d.close();
+  }
+}, T);
+
+test("an icon wider than it is tall keeps clear of the text beside it and stays on its sheet or card", async () => {
+  // the gallery's icons are all square: here a 4:1 mark, once drawn (an svg sticker) and once a raster (a paper
+  // tile), in front of list items, on stat cards and on the blocks of a timeline
+  const dir = join(work, "wide-icons");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "wide.png"), flatPng(400, 100, [214, 84, 74]));
+  writeFileSync(join(dir, "wide.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" width="400" height="100"><rect width="400" height="100" rx="20" fill="#3a7bd5"/></svg>');
+  writeFileSync(join(dir, "deck.yaml"), `meta: { title: Wide icons, aspect: "16:9", lang: en }
+slides:
+  - id: marks
+    layout: bullets
+    title: Wide marks in front of list items
+    items:
+      - { text: A wide raster mark in front of this item, icon: wide.png }
+      - { text: A wide drawn mark in front of this item, icon: wide.svg }
+      - An item without a picture keeps the column
+  - id: cards
+    layout: stats
+    title: Wide marks on stat cards
+    items:
+      - { value: 21038, label: Readings a day, icon: wide.png }
+      - { value: Every 10 minutes, label: Each pump reports, icon: wide.svg }
+      - { value: 99.5, suffix: "%", label: Uptime, icon: wide.png }
+      - { value: 14, label: Breakdowns last year, icon: wide.svg }
+  - id: blocks
+    layout: timeline
+    title: Wide marks on the blocks of a plan
+    phases:
+      - { label: Fit, note: Sensors, icon: wide.png }
+      - { label: Watch, note: Two weeks, icon: wide.svg }
+      - { label: Tune, note: Limits, icon: wide.png }
+      - { label: Train, note: Caretakers, icon: wide.svg }
+      - { label: Run, note: All sites, icon: wide.png }
+      - { label: Review, note: Quarterly, icon: wide.svg }
+`);
+  const check = await checkDeck(join(dir, "deck.yaml"), join(dir, "check"));
+  expect(check.issues).toEqual([]);
+  const d = await openDeck(await buildDeck(join(dir, "deck.yaml"), join(dir, "out")), "http", { browser, suffix: "#marks/1" });
+  try {
+    /** Per `holder` of the slide: its box, what each icon in it paints, and the glyph boxes of the text in it. */
+    const read = async (slide: string, holder: string) => {
+      await d.page.evaluate((s: string) => (window as unknown as DeckWindow).__deck.goto(s, 0), slide);
+      return d.page.evaluate((id: string, sel: string) => {
+        const box = (r: { left: number; top: number; right: number; bottom: number }) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        const seq = [...document.querySelectorAll<HTMLElement>("#stage > .seq")].find((s) => s.dataset.seq === id)!;
+        return [...seq.querySelectorAll<HTMLElement>(sel)].map((h) => ({
+          box: box(h.getBoundingClientRect()),
+          // a sticker's outline and shadow are drawn outside its element: the painted box is what the svg draws
+          icons: [...h.querySelectorAll<HTMLElement>(".l-icon")].map((icon) => {
+            const rs = [icon, ...icon.querySelectorAll("svg *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+            return {
+              left: Math.min(...rs.map((r) => r.left)), top: Math.min(...rs.map((r) => r.top)),
+              right: Math.max(...rs.map((r) => r.right)), bottom: Math.max(...rs.map((r) => r.bottom)),
+              w: icon.offsetWidth, h: icon.offsetHeight,
+            };
+          }),
+          // the ink of the words and of a rolled number's digits (its windows). A word's box is the face's glyph box
+          // (1.495 em) and a digit's window a 1.2 em cell with the glyph centred in it: the top fifth of either holds
+          // no ink of a Latin letter or a digit, and an icon that stands on a stat card's top edge reaches into it
+          texts: [...h.querySelectorAll(".tw, .k-digit, .l-roll-digit")].map((e) => {
+            const r = box(e.getBoundingClientRect());
+            return { ...r, top: r.top + 0.2 * (r.bottom - r.top) };
+          }).filter((r) => r.right > r.left && r.bottom > r.top),
+          pin: [...h.querySelectorAll<HTMLElement>(".l-pin")].map((e) => box(e.getBoundingClientRect()))[0] ?? null,
+        }));
+      }, slide, holder);
+    };
+    const clear = (slide: string, hs: Awaited<ReturnType<typeof read>>, icons: number) => {
+      expect(hs.flatMap((h) => h.icons)).toHaveLength(icons);
+      for (const h of hs) {
+        expect(h.texts.length).toBeGreaterThan(0);
+        for (const icon of h.icons) {
+          expect({ slide, over: h.texts.filter((t) => meets(icon, t)) }).toEqual({ slide, over: [] });
+          expect({ slide, left: icon.left >= h.box.left, right: icon.right <= h.box.right }).toEqual({ slide, left: true, right: true });
+          // still a wide mark, not squeezed into a square
+          expect(icon.w).toBeGreaterThan(1.5 * icon.h);
+        }
+      }
+    };
+
+    // bullets: each icon in its pin column, the columns all one width, the sheet's accent bar and the text clear of it
+    const items = await read("marks", ".l-item");
+    clear("marks", items, 2);
+    const bar = await d.page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".layout-bullets .l-sheet")!, "::before").width));
+    expect(bar).toBeGreaterThan(0);
+    const sheet = (await read("marks", ".l-sheet"))[0]!.box;
+    expect(new Set(items.map((it) => Math.round(it.pin!.right - it.pin!.left))).size).toBe(1);
+    for (const it of items) {
+      for (const icon of it.icons) {
+        expect(icon.left).toBeGreaterThanOrEqual(sheet.left + bar);
+        expect(icon.w).toBeLessThanOrEqual(it.pin!.right - it.pin!.left);
+      }
+      expect(Math.min(...it.texts.map((t) => t.left))).toBeGreaterThanOrEqual(it.pin!.right);
+    }
+    // stats: on its own card, clear of the number, the label and the card beside it
+    clear("cards", await read("cards", ".l-stat"), 4);
+    // timeline blocks: on its own block, clear of the number badge and the phase's name
+    clear("blocks", await read("blocks", ".l-block"), 6);
+    expect(d.errors).toEqual([]);
+  } finally {
+    await d.close();
+  }
+}, T);
+
+test("a figure's spot label ends above the caption, however long it is and wherever its spot lies", async () => {
+  // a tall spot in the upper half with no room beside it (its label goes under it), and a spot in the upper half
+  // with a long label beside it: both labels are longer than the picture has room for below their spot
+  const dir = join(work, "spot-labels");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "deck.yaml"), `meta: { title: Spot labels, aspect: "16:9", lang: en }
+slides:
+  - id: tall-spot
+    layout: figure
+    title: Long labels on spots in the upper half
+    src: ${SCREEN}
+    caption: The caption under the figure, which no label may cover
+    spots:
+      - { x: 20, y: 20, w: 1560, h: 560, label: A label under a tall spot that covers most of the picture and wraps onto more than one line of text }
+      - { x: 700, y: 380, w: 440, h: 60, label: A long label beside a spot that lies just above the middle of the picture and keeps going for line after line until it has said a good deal more than a label should ever have to say about one row of a list }
+`);
+  const check = await checkDeck(join(dir, "deck.yaml"), join(dir, "check"));
+  expect(check.issues).toEqual([]);
+  const d = await openDeck(await buildDeck(join(dir, "deck.yaml"), join(dir, "out")), "http", { browser, suffix: "#tall-spot/1" });
+  try {
+    expect(await holdsOf(d)).toEqual([{ id: "tall-spot", holds: 3, appendix: false }]);
+    for (const hold of [1, 2]) {
+      await d.page.evaluate((h: number) => (window as unknown as DeckWindow).__deck.goto("tall-spot", h), hold);
+      const m = await d.page.evaluate(() => {
+        const box = (r: { left: number; top: number; right: number; bottom: number }) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        const shown = [...document.querySelectorAll<HTMLElement>(".l-spot-label")].filter((l) => getComputedStyle(l).visibility === "visible" && Number(getComputedStyle(l).opacity) === 1);
+        return {
+          labels: shown.map((l) => ({ ...box(l.getBoundingClientRect()), lines: Math.round(l.clientHeight / parseFloat(getComputedStyle(l).lineHeight)) })),
+          caption: box(document.querySelector(".l-figcap")!.getBoundingClientRect()),
+          shot: box(document.querySelector(".l-shot")!.getBoundingClientRect()),
+          layout: box(document.querySelector(".deck-layout")!.getBoundingClientRect()),
+        };
+      });
+      expect(m.labels).toHaveLength(1);
+      const label = m.labels[0]!;
+      // long enough to matter, and still whole: above the caption, no lower than the picture, inside the content box
+      expect(label.lines).toBeGreaterThanOrEqual(hold === 1 ? 3 : 6);
+      expect({ hold, clear: label.bottom <= m.caption.top }).toEqual({ hold, clear: true });
+      expect(label.bottom).toBeLessThanOrEqual(m.shot.bottom + EPS);
+      expect(inside(label, m.layout)).toBe(true);
+    }
     expect(d.errors).toEqual([]);
   } finally {
     await d.close();

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { LAYOUTS } from "../../src/deck/runtime/layouts/index.ts";
 import { ART, artSplit, mountArt, picture } from "../../src/deck/runtime/art.ts";
 import { buildSteps, displayEl, markPhrase, restBox, textEl } from "../../src/deck/runtime/layouts/shared.ts";
-import { FRAME, LISTS, REST } from "../../src/deck/runtime/motion.ts";
+import { FRAME, GEOMETRY, LISTS, REST } from "../../src/deck/runtime/motion.ts";
 import type { ImageRef, SlideCtx, SlideResult } from "../../src/deck/runtime/types.ts";
 import { gsap } from "../../src/kit/util.ts";
 import { createCamera } from "../../src/runtime/camera.ts";
@@ -325,6 +325,34 @@ test("bullets and agenda take an icon per item; once one bullet has one, every b
   const a = mount("agenda", { sample: { params: { items: [{ label: "First", icon: PAGE_SVG }, { label: "Second" }] }, derived: ["1", "2"] } });
   const rows = [...a.root.querySelectorAll(".l-row")];
   expect(rows.map((r) => [...r.children].map((c) => c.className))).toEqual([["d-badge l-num", "d-pic l-icon d-pic-sticker", "l-label"], ["d-badge l-num", "l-label"]]);
+});
+
+test("a bullet's icon is at most GEOMETRY.icon.wide times as wide as it is tall, and the pin column is as wide as the widest", () => {
+  const { bullet, bulletCompact, wide } = GEOMETRY.icon;
+  const WIDE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><rect width="400" height="100" fill="#3a7bd5"/></svg>';
+  const widths = (items: unknown[]) => {
+    const m = mount("bullets", { sample: { params: { items } } });
+    return { icons: [...m.root.querySelectorAll<HTMLElement>(".l-icon")].map((i) => [parseFloat(i.style.width), parseFloat(i.style.height)]), pin: box(m).style.getPropertyValue("--l-pin") };
+  };
+  // a 4:1 raster and a 4:1 svg: both as wide as allowed, less tall than a square icon, their shape kept
+  const w = widths([{ text: "A wide raster", icon: { url: "media/wide.png", w: 400, h: 100 } }, { text: "A wide drawing", icon: WIDE_SVG }, "No picture"]);
+  expect(w.icons.map(([iw]) => iw)).toEqual([bullet * wide, bullet * wide]);
+  for (const [iw, ih] of w.icons) {
+    expect(ih!).toBeLessThan(bullet);
+    expect(iw! / ih!).toBeGreaterThan(wide);
+  }
+  // the column: the widest icon and 2 px either side (styles.css sets a square icon's 60 px when --l-pin is not given)
+  expect(w.pin).toBe(`${bullet * wide + 4}px`);
+  // a 16:9 raster is under the cap: drawn at the full height, the column as wide as it is
+  const r = widths([{ text: "A screenshot", icon: { url: "media/pic.png", w: 320, h: 180 } }]);
+  expect(r.icons[0]![1]).toBe(bullet);
+  expect(r.icons[0]![0]!).toBeGreaterThan(60);
+  expect(parseFloat(r.pin)).toBeCloseTo(r.icons[0]![0]! + 4, 3);
+  // square icons leave the column to styles.css, at both icon sizes
+  expect(widths([{ text: "A square icon", icon: PAGE_SVG }]).pin).toBe("");
+  const compact = widths([...Array.from({ length: LISTS.bulletsCompact }, (_, i) => `Change ${i + 1} for the crews`), { text: "A wide raster", icon: { url: "media/wide.png", w: 400, h: 100 } }]);
+  expect(compact.icons[0]![0]).toBe(bulletCompact * wide);
+  expect(compact.pin).toBe(`${bulletCompact * wide + 4}px`);
 });
 
 test("a mark wraps the words of its phrase and the highlighter swipes them as the text enters", () => {

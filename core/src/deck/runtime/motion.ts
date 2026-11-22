@@ -57,10 +57,13 @@ export const REST = { share: 0.4, layouts: ["bullets", "agenda", "columns", "tab
  * stats: the number's font size at most and at least (the half-size prefix and suffix are then 28 px), the space
  *   between cards, a card's inner padding plus outline on each side, and the widest a card may be;
  * icon: the height of an item's icon in bullets (full size, compact), agenda rows, on a stat card, on a timeline phase;
+ *   `wide`: where an icon has a slot of its own (a bullet's pin column, the corner of a stat card or of a timeline
+ *   block), the most it may be as wide as that many times its height: a wider picture is drawn less tall;
  * timeline: bar thickness, space between equal blocks, the most tick labels on a scale, the share of the sheet the
  *   phase labels take, the sheet's inner padding plus outline, the height of one tier of milestone flags, the
- *   ruler's height (styles.css draws it), and how far under a block's top the arrows between blocks run (level with
- *   the blocks' number badges);
+ *   ruler's height (styles.css draws it), how far under a block's top the arrows between blocks run (level with
+ *   the blocks' number badges), and the width of a block that its icon may not take (styles.css: the number badge
+ *   with its left margin, 72 px, the icon's inset from the right edge, 22 px, and 12 px between the two);
  * figure: room kept under the plate for the caption, the paper frame around the picture (padding plus outline), the
  *   spotlight's pad around a spot, the widest a spot label may be and its distance from the spot;
  * table: the font step-down when a table would pass ctx.content (px per step, and the floor: the legibility rule).
@@ -69,8 +72,8 @@ export const GEOMETRY = {
   columns: { gap: 72, icon: 88 },
   arrow: { h: 48, inset: 8, stroke: 5 },
   stats: { size: 128, floor: 56, gap: 48, pad: 35, max: 600 },
-  icon: { bullet: 56, bulletCompact: 44, agenda: 48, stat: 88, phase: 44 },
-  timeline: { bar: 32, gap: 72, ticks: 8, labels: 0.26, pad: 27, flag: 62, ruler: 26, step: 75 },
+  icon: { bullet: 56, bulletCompact: 44, agenda: 48, stat: 88, phase: 44, wide: 2 },
+  timeline: { bar: 32, gap: 72, ticks: 8, labels: 0.26, pad: 27, flag: 62, ruler: 26, step: 75, iconClear: 106 },
   figure: { caption: 88, frame: 15, pad: 8, label: 480, gap: 28 },
   table: { step: 2, floor: 28 },
 } as const;
