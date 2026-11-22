@@ -1,0 +1,20 @@
+[
+  {
+    "case": "add-task",
+    "url": "index.html?case=add-task",
+    "steps": [
+      { "hold": "task-list" },
+      { "type": "[data-demo=new-task]", "text": "Call the bakery" },
+      { "click": "[data-demo=add-task]" },
+      { "hold": "task-5" }
+    ]
+  },
+  {
+    "case": "details",
+    "url": "index.html?case=details",
+    "steps": [
+      { "click": "[data-demo=open-2]" },
+      { "hold": "details-panel" }
+    ]
+  }
+]

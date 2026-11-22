@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasks (prototype)</title>
+<!-- A synthetic prototype for the recorder's tests. It follows the demo contract: a fixed 1920x1080 layout, seeded
+     data from a local file, one ?case= URL per case, data-demo hooks, short non-looping transitions. The hooked
+     elements have fixed pixel boxes so the tests can check the marks against literal numbers. -->
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Tasks</h1>
+  <span class="proto">Prototype, sample data</span>
+</header>
+<main>
+  <section class="list" data-demo="task-list" aria-label="Task list"></section>
+  <input class="field" data-demo="new-task" placeholder="New task" autocomplete="off">
+  <button class="add" data-demo="add-task">Add</button>
+  <p class="empty">Select a task to see its details</p>
+  <aside class="details" data-demo="details-panel" aria-hidden="true">
+    <h2 class="d-title"></h2>
+    <p class="d-note"></p>
+    <p class="d-due"></p>
+    <button class="close" data-demo="close-details">Close</button>
+  </aside>
+</main>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

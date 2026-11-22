@@ -1,0 +1,4 @@
+# recordings and run output (the root ignore already covers out/ and node_modules/)
+out/
+node_modules/
+.*.partial.mp4
