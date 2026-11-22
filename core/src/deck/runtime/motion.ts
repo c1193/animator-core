@@ -69,7 +69,11 @@ export const REST = { share: 0.4, layouts: ["bullets", "agenda", "columns", "tab
  *   with its left margin, 72 px, the icon's inset from the right edge, 22 px, and 12 px between the two);
  * figure: room kept under the plate for the caption, the paper frame around the picture (padding plus outline), the
  *   spotlight's pad around a spot, the widest a spot label may be and its distance from the spot;
- * table: the font step-down when a table would pass ctx.content (px per step, and the floor: the legibility rule).
+ * table: the font step-down when a table would pass ctx.content (px per step, and the floor: the legibility rule);
+ * video: the paper frame around a `plain` clip (padding plus outline), the room kept under a `plain` or `browser`
+ *   clip for its caption when the slide has captions (`note`, of which `gap` is the space above the caption sheet;
+ *   styles.css: one line at --fs-deck-body), how far above the stage's bottom edge a `bleed` clip's caption ends,
+ *   and the spotlight's pad around a spot.
  */
 export const GEOMETRY = {
   columns: { gap: 72, icon: 88 },
@@ -79,4 +83,5 @@ export const GEOMETRY = {
   timeline: { bar: 32, gap: 72, ticks: 8, labels: 0.26, pad: 27, flag: 62, ruler: 26, step: 75, iconClear: 106 },
   figure: { caption: 88, frame: 15, pad: 8, label: 480, gap: 28 },
   table: { step: 2, floor: 28 },
+  video: { frame: 15, note: 96, gap: 22, bottom: 72, pad: 8 },
 } as const;

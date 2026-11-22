@@ -16,7 +16,7 @@ export interface SlideSpec {
   footnote?: string;
   transition: "swap" | "cut";     // default "swap"
   budget?: number;
-  chrome: boolean;                // default true; default false for layout title and end
+  chrome: boolean;                // default true; default false for layout title and end; always false for a video with frame: bleed
   appendix: boolean;
   /** an art column beside the text (ART_LAYOUTS only); src or scene is absolute after loading */
   art?: ArtSpec;
@@ -357,10 +357,12 @@ function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, 
       : `${kind} takes ${[...own, ...(takesArt ? ["art"] : [])].join(", ") || "no fields of its own"}; every slide takes ${Object.keys(COMMON).join(", ")}`);
   fields(o, {}, COMMON, "", bad);
 
+  // a video with frame: bleed covers the whole stage: it has no page frame, whatever `chrome` says
+  const bleed = layout === "video" && o.frame === "bleed";
   const slide: SlideSpec = {
     id,
     transition: (o.transition as SlideSpec["transition"] | undefined) ?? "swap",
-    chrome: (o.chrome as boolean | undefined) ?? !(def && TITLED.includes(layout)),
+    chrome: bleed ? false : (o.chrome as boolean | undefined) ?? !(def && TITLED.includes(layout)),
     appendix,
     params: {},
   };
@@ -369,6 +371,7 @@ function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, 
   if (o.notes !== undefined) slide.notes = o.notes as string;
   if (o.footnote !== undefined) {
     // the page frame draws the footnote: a slide without one has nowhere to put it
+    if (bleed) bad("footnote needs the page frame, and a video with frame: bleed has none: remove the footnote or use frame plain or browser");
     if (!slide.chrome) bad(`footnote needs the page frame, and this slide has none (chrome: false${o.chrome === undefined ? `, the default for layout ${layout}` : ""}): remove the footnote or set chrome: true`);
     slide.footnote = o.footnote as string;
   }

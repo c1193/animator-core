@@ -11,5 +11,6 @@ import { statement } from "./statement.ts";
 import { table } from "./table.ts";
 import { timeline } from "./timeline.ts";
 import { title } from "./title.ts";
+import { video } from "./video.ts";
 
-export const LAYOUTS: Record<string, SlideModule> = { title, statement, bullets, table, columns, stats, figure, timeline, agenda, end };
+export const LAYOUTS: Record<string, SlideModule> = { title, statement, bullets, table, columns, stats, figure, timeline, agenda, end, video };

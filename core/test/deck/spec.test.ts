@@ -246,6 +246,21 @@ test("a footnote on a slide without the page frame is a loader error", async () 
   });
 });
 
+test("a video with frame: bleed has no page frame, whatever chrome says; a footnote on it is a loader error", async () => {
+  const video = (extra: string) => `${META}slides:\n  - { id: a, layout: video, title: Demo, src: clip.mp4, marks: [], ${extra} }\n`;
+  await inTemp({
+    "bleed.yaml": video("frame: bleed"),
+    "forced.yaml": video("frame: bleed, chrome: true"),
+    "browser.yaml": video("frame: browser"),
+    "noted.yaml": video("frame: bleed, footnote: A note"),
+    "clip.mp4": "stand-in bytes\n",
+  }, async (tmp) => {
+    const chrome = async (f: string) => (await loadDeck(join(tmp, f))).spec.slides[0].chrome;
+    expect([await chrome("bleed.yaml"), await chrome("forced.yaml"), await chrome("browser.yaml")]).toEqual([false, false, true]);
+    await expect(loadDeck(join(tmp, "noted.yaml"))).rejects.toThrow(/slide "a": footnote needs the page frame, and a video with frame: bleed has none/);
+  });
+});
+
 test("a mark that is not in the text is a loader error", async () => {
   await inTemp({
     "ok.yaml": `${META}slides:
