@@ -1,26 +1,96 @@
-// Layout `stats`: 1 to 4 figures side by side (equal shares of ctx.content, styles.css), each on a rule with the
-// accent tab: the value, its label under it and an optional note, smaller, under that. A numeric value rolls up from
-// 0 (thousands separated); a string value rises in as it is. `prefix` and `suffix` are static text either side of the
-// value. A whole number >= 0 rolls on the kit counter; the kit counter rolls whole numbers >= 0 only (and is frozen),
-// so a value with decimals (`decimals` > 0, or a fraction in the yaml when `decimals` is not given) or below 0 rolls
-// on `roller()` below, the same odometer (the kit's odometerDigit) with a point and a sign. Either number enters with
-// the deck rise like the text around it: the kit counter's own entrance is dropped. The kit counter's number is
-// GEOMETRY.stats.size px (it takes px), set on the box as --l-stat-size for the text and the roller around it.
-// `build: each` brings one figure per press, its number rolling on that press; `all` (the default) every figure at once.
+// Layout `stats`: 1 to 4 figures side by side, each on its own card of paper (equal shares of ctx.content, at most
+// GEOMETRY.stats.max wide): the value, its label under it and an optional note, smaller, under that; an optional
+// icon (a picture) stands on the card's top edge at the right. A numeric value rolls up from 0 (thousands
+// separated); a string value rises in as it is. `prefix` and `suffix` are static text either side of the value, at
+// half its size, on its baseline. A whole number >= 0 rolls on the kit counter; the kit counter rolls whole numbers
+// >= 0 only (and is frozen), so a value with decimals (`decimals` > 0, or a fraction in the yaml when `decimals` is
+// not given) or below 0 rolls on `roller()` below, the same odometer (the kit's odometerDigit) with a point and a
+// sign. Either number enters with the deck rise like the text around it: the kit counter's own entrance is dropped.
+// The number's size: GEOMETRY.stats.size px, stepped down so that the widest value of the slide fits its card (every
+// figure of a slide is set at one size), and no further than GEOMETRY.stats.floor; a string value that is still too
+// wide wraps. The size is computed from the characters, not measured, so it is the same wherever the slide mounts.
+// `build: each` brings one figure per press, its number rolling on that press; `all` (the default) every figure at
+// once. With `art` the art column stands beside the cards.
 import { counter, odometerDigit } from "../../../kit/counter.ts";
 import { EASE, channel, clamp, htmlEl, n3, type Timeline } from "../../../kit/util.ts";
 import { GEOMETRY } from "../motion.ts";
-import type { SlideModule } from "../types.ts";
-import { buildSteps, layoutBox, textEl } from "./shared.ts";
+import type { Picture, SlideModule } from "../types.ts";
+import { buildSteps, iconEl, layoutBox, plate, slots, textEl } from "./shared.ts";
 
-interface StatItem { value: number | string; label: string; prefix?: string; suffix?: string; decimals?: number; note?: string }
+interface StatItem { value: number | string; label: string; prefix?: string; suffix?: string; decimals?: number; note?: string; icon?: Picture }
 interface StatsParams { items: StatItem[]; build?: "all" | "each" }
 
 /** Roll length (s): the kit counter's default, for both rollers. */
 const ROLL = 1.6;
+/**
+ * Widths in em of the number's font size, for choosing that size before anything is drawn: the widest digit of the
+ * deck face (Kanit's "0" is 0.67 em; its digits are not tabular), a separator cell (the kit counter's), an average
+ * letter of a string value.
+ */
+const EM = { digit: 0.67, sep: 0.28, letter: 0.6 };
+
+/**
+ * The advance of each digit 0–9 in em, measured in `box` in the number's face (styles.css .l-stat-value); null where
+ * nothing is laid out (the probe mount, tests without a layout engine).
+ */
+function digitWidths(box: HTMLElement): number[] | null {
+  const PX = 1000;
+  const probe = htmlEl("div", `position:absolute;visibility:hidden;font-size:${PX}px`, "l-stat-value");
+  probe.dataset.audit = "small-ok overlap-ok";
+  const cells = Array.from({ length: 10 }, (_, d) => {
+    const c = htmlEl("div", "flex:none");
+    c.textContent = String(d);
+    probe.append(c);
+    return c;
+  });
+  box.append(probe);
+  const w = cells.map((c) => c.offsetWidth / PX);
+  probe.remove();
+  return w.every((x) => x > 0) ? w : null;
+}
+
+/**
+ * Sets a rolled number as text is set: each digit column as wide as the digit it comes to rest on (`digits`, one per
+ * column), where the rollers' own columns are all one width, which leaves a proportional face's "1" standing in a gap
+ * and cuts its "0" off. The strip is centred on its column and the window clips above and below only, so a wider
+ * digit passing through a narrow column is whole while it rolls. `cols` are the windows (.k-digit, .l-roll-digit),
+ * `size` the number's font size in px. A no-op without measured widths.
+ */
+function setDigits(cols: HTMLElement[], digits: string, size: number, widths: number[] | null): void {
+  if (!widths) return;
+  cols.forEach((col, i) => {
+    const strip = col.firstElementChild as HTMLElement;
+    col.style.width = `${n3(widths[Number(digits[i])]! * size)}px`;
+    col.style.overflow = "visible";
+    col.style.clipPath = `inset(0 ${n3(-size)}px)`;
+    strip.style.left = "50%";
+    strip.style.width = `${n3(size)}px`;
+    strip.style.marginLeft = `${n3(-size / 2)}px`;
+  });
+}
+
+/**
+ * Whether the kit counter shows every digit of the whole number `to` at rest. It fades a column in over a tenth of
+ * its place value past the carry, so a number just past a power of ten (100–108, 1,000–1,098) rests with a faint
+ * leading digit: those roll on the deck's roller, which shows the column in full at the carry.
+ */
+function kitShowsAll(to: number): boolean {
+  const need = 10 ** (String(to).length - 1);
+  return need === 1 || to - need + 1 >= Math.max(1, need * 0.1);
+}
 
 /** Digits after the point: `decimals`, else as many as the yaml number has. */
 const places = (v: number, decimals?: number): number => decimals ?? (String(v).split(".")[1]?.length ?? 0);
+
+/** The width of an item's value line in em of the number's font size (prefix and suffix are set at half of it). */
+function widthEm(it: StatItem): number {
+  const affix = ([...(it.prefix ?? "")].length + [...(it.suffix ?? "")].length) * EM.letter * 0.5;
+  if (typeof it.value === "string") return [...it.value].length * EM.letter + affix;
+  const d = places(it.value, it.decimals);
+  const whole = String(Math.floor(Math.abs(it.value))).length;
+  const seps = Math.floor((whole - 1) / 3) + (d > 0 ? 1 : 0) + (it.value < 0 ? 1 : 0);
+  return (whole + d) * EM.digit + seps * EM.sep + affix;
+}
 
 /**
  * `v` with `d` decimals rolling up from 0, an odometer like the kit counter: one fixed-width column per digit, a
@@ -32,11 +102,11 @@ const places = (v: number, decimals?: number): number => decimals ?? (String(v).
  * copied). No entrance of its own (the layout rises it); every size is styles.css
  * (em of the number's font size, the kit counter's proportions). `roll(tl, at)` adds the roll to `tl`.
  */
-function roller(v: number, d: number): { el: HTMLDivElement; roll(tl: Timeline, at: number): void } {
+function roller(v: number, d: number): { el: HTMLDivElement; digits: string; roll(tl: Timeline, at: number): void } {
   const to = Math.round(Math.abs(v) * 10 ** d);
   const n = Math.max(d + 1, String(to).length);
   const el = htmlEl("div", "", "l-roll");
-  // a fixed 1.2 em cell (styles.css), below Anuphan's 1.3 em glyph box: the glyph may overhang it (audit opt-out, as
+  // a fixed 1.2 em cell (styles.css), below the face's 1.495 em glyph box: the glyph may overhang it (audit opt-out, as
   // the kit's), the sign's as much as the separator's and the point's
   const cell = (cls: string, text: string) => {
     const c = htmlEl("div", "", cls);
@@ -72,32 +142,40 @@ function roller(v: number, d: number): { el: HTMLDivElement; roll(tl: Timeline, 
       c.col.style.opacity = c.p <= d ? "1" : n3(clamp(s - need + 1));
     }
     // a separator shows with the column on its left ("210", never ",210")
-    for (const s of el.querySelectorAll<HTMLElement>(".l-roll-sep")) s.style.opacity = (s.previousElementSibling as HTMLElement).style.opacity;
+    for (const sep of el.querySelectorAll<HTMLElement>(".l-roll-sep")) sep.style.opacity = (sep.previousElementSibling as HTMLElement).style.opacity;
   };
   const value = channel(0, write);
-  return { el, roll: (tl, at) => { tl.to(value, { v: to, duration: ROLL, ease: EASE.roll }, at); } };
+  return { el, digits: String(to).padStart(n, "0"), roll: (tl, at) => { tl.to(value, { v: to, duration: ROLL, ease: EASE.roll }, at); } };
 }
 
 export const stats: SlideModule = {
   mount(root, ctx) {
     const p = ctx.params as unknown as StatsParams;   // shape checked by the loader (spec.ts)
     const box = layoutBox(root, ctx, "stats");
-    const size = GEOMETRY.stats.size;
+    const G = GEOMETRY.stats;
+    // one size for every figure of the slide: the largest at which the widest value line fits its card
+    const cardW = Math.min(G.max, slots(ctx.content.w, p.items.length, G.gap)[0]!.w);
+    const widest = Math.max(...p.items.map(widthEm));
+    const size = Math.round(clamp((cardW - 2 * G.pad) / widest, G.floor, G.size));
     box.style.setProperty("--l-stat-size", `${n3(size)}px`);
+    box.style.setProperty("--l-stat-w", `${n3(cardW)}px`);
+    box.style.setProperty("--l-gap", `${n3(G.gap)}px`);
+    const widths = digitWidths(box);
     const rolls: (((tl: Timeline, at: number) => void) | null)[] = [];
     const groups = p.items.map((it) => {
-      const item = htmlEl("div", "", "l-stat");
+      const item = plate("l-stat");
       const value = htmlEl("div", "", "l-stat-value");
-      const rise: HTMLElement[] = [];
+      const rise: HTMLElement[] = [item];
       const add = (el: HTMLElement, moving: HTMLElement = el) => {
         value.append(el);
         rise.push(moving);
       };
+      if (it.icon !== undefined) item.append(iconEl(it.icon, GEOMETRY.icon.stat));
       if (it.prefix) add(textEl(ctx, "div", "l-stat-affix", it.prefix));
       let roll: ((tl: Timeline, at: number) => void) | null = null;
       if (typeof it.value === "number") {
         const d = places(it.value, it.decimals);
-        if (d === 0 && it.value >= 0) {
+        if (d === 0 && it.value >= 0 && kitShowsAll(Math.round(it.value))) {
           const to = Math.round(it.value);
           const c = counter(ctx, { x: 0, y: 0, from: 0, to, at: 0, size, anchor: "left" });
           // the kit's own timeline (its 18 px / 0.4 s entrance and its roll) is never placed, and kill() takes it
@@ -108,14 +186,21 @@ export const stats: SlideModule = {
           c.el.style.position = "relative";
           c.el.style.transform = "none";
           add(c.el, c.el.querySelector<HTMLElement>(".k-counter-body")!);
+          setDigits([...c.el.querySelectorAll<HTMLElement>(".k-digit")], String(to), size, widths);
           roll = (tl, at) => c.rollTo(tl, at, to, ROLL);
         } else {
           const r = roller(it.value, d);
           add(r.el);
+          setDigits([...r.el.querySelectorAll<HTMLElement>(".l-roll-digit")], r.digits, size, widths);
           roll = r.roll;
         }
       } else {
-        add(textEl(ctx, "div", "l-stat-text", it.value));
+        value.classList.add("is-text");
+        const text = textEl(ctx, "div", "l-stat-text", it.value);
+        // set in a line as tall as a number's cell (1.2 em, styles.css), so every card's label starts on one line:
+        // like the cell, lower than the face's glyph box (audit opt-out, as the kit counter's)
+        text.dataset.audit = "clip-ok";
+        add(text);
       }
       if (it.suffix) add(textEl(ctx, "div", "l-stat-affix", it.suffix));
       const label = textEl(ctx, "div", "l-stat-label", it.label);
@@ -130,6 +215,6 @@ export const stats: SlideModule = {
       rolls.push(roll);
       return rise;
     });
-    return buildSteps(groups, p.build ?? "all", undefined, (tl, i, at) => rolls[i]?.(tl, at));
+    return buildSteps(groups, p.build ?? "all", undefined, (tl, i, at) => rolls[i]?.(tl, at), ctx.art);
   },
 };

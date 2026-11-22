@@ -74,6 +74,12 @@ html, body {
   line-height: var(--lh-deck-display);
   color: var(--deck-ink);
 }
+/* A title with no Thai (chrome.ts): 1.25, and the leading it loses is put back above the first line, which so stays
+   where it is at --lh-deck-display; a second line sits closer. The padding also holds the glyph box (1.495 em). */
+.deck-title.is-latin {
+  padding-top: 0.125em;
+  line-height: 1.25;
+}
 /* one line in its own row above the footer (FRAME.footnote); a second line would run onto the footer: the check reports it */
 .deck-footnote {
   font-size: var(--fs-deck-small);
@@ -100,212 +106,411 @@ html, body {
 }
 
 /*
- * Classic layouts (layouts/*.ts) as one system: left-aligned on the safe margin, led by type, the accent spent
- * on one device (a --deck-bar thick bar or tab) and rules of --deck-line in --deck-rule between items.
- * The layout box sits at ctx.content (inline); everything inside it is flow layout from here.
- * Text holders are blocks (their parents may be flex or grid). GSAP owns opacity, visibility and transform of
- * the elements that rise in: no CSS transition or animation here, and dimming is done with colour.
+ * Classic layouts (layouts/*.ts) in the Explainer Kit's world (core/kit/STYLE.md): the stage is the table and the
+ * content is paper lying on it. Each vessel is used for what it means and for nothing else:
+ *   .d-plate         a sheet of paper (ink outline, hard flat shadow): it holds the content
+ *   .d-plate.has-bar a sheet with the accent bar down its left edge: a fact, stated
+ *   .d-banner        the kit's notched ribbon: the name of a group
+ *   .d-badge         a round number: a place in a sequence
+ *   pills            the kit's pill (shared.ts flowLabel) and the frame's chip: the name of a thing
+ *   sticky note      the kit's taped note: an aside
+ *   .d-mark          the highlighter: the phrase that matters
+ *   .d-pic           a picture (an icon, an art column's still) in its own colours, as a kit sticker
+ * The layout box sits at ctx.content (inline); everything inside it is flow layout from here. Text holders are
+ * blocks (their parents may be flex or grid). GSAP owns opacity, visibility and transform of the elements that rise
+ * in: no CSS transition or animation here, and dimming is done with colour.
+ * Every line-height is --lh-deck-body / --lh-deck-display (never below the face's glyph box), every font size is
+ * 28 px or more, every rule and outline 2 px or more.
  */
+#stage {
+  --d-shadow: color-mix(in srgb, var(--deck-ink) 15%, transparent);   /* the kit's flat shadow */
+  --d-rule: color-mix(in srgb, var(--deck-ink) 16%, transparent);     /* a rule between rows on paper */
+  --d-marker: color-mix(in oklab, var(--deck-marker) 58%, var(--deck-plate));   /* highlighter on paper */
+}
 .deck-layout {
   position: absolute;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-}
-.l-bar {
-  background: var(--deck-accent);
+  /* the kit's parts inside a classic layout (pills, sticky notes, counters) follow the deck's tokens */
+  --ink: var(--deck-ink);
+  --ink-soft: var(--deck-ink-soft);
+  --paper: var(--deck-plate);
+  --paper-shade: var(--deck-plate-shade);
+  --system: var(--deck-accent);
+  --auto: var(--deck-marker);
+  --warn: var(--deck-marker);
+  --lh-th: var(--lh-deck-body);
 }
 
-/* title and end: a cover, the text set low, the bar above it; the brand mark is in FRAME.logo */
+/* ---- vessels ------------------------------------------------------------------------------------------------ */
+.d-plate {
+  position: relative;
+  box-sizing: border-box;
+  background: var(--deck-plate);
+  border: var(--deck-outline) solid var(--deck-ink);
+  border-radius: var(--deck-radius);
+  box-shadow: 8px 10px 0 0 var(--d-shadow);
+}
+.d-plate.has-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--deck-bar);
+  border-radius: calc(var(--deck-radius) - var(--deck-outline)) 0 0 calc(var(--deck-radius) - var(--deck-outline));
+  background: var(--deck-accent);
+}
+.d-banner {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 1.2em 3px;
+  background: var(--deck-ink);
+  color: var(--deck-plate);
+  font-family: var(--font-display);
+  font-size: var(--fs-deck-banner);
+  font-weight: 600;
+  line-height: var(--lh-deck-display);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.5em) 50%, 100% 100%, 0 100%, 0.5em 50%);
+}
+.d-badge {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 8px;
+  border: var(--deck-outline) solid var(--deck-ink);
+  border-radius: 999px;
+  background: var(--deck-accent);
+  color: var(--deck-plate);
+  font-family: var(--font-display);
+  font-size: var(--fs-chip);
+  font-weight: 600;
+  line-height: 42px;          /* the 48 px box less its outline: one line, its glyph box (41.9 px at 28 px) inside */
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.d-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--deck-accent);
+}
+/* a kit label set in flow (shared.ts flowLabel) */
+.d-label {
+  flex: none;
+  max-width: 100%;
+}
+/* the highlighter: a band behind the phrase, grown left to right by swipe() (background-size); sliced, so a phrase
+   that wraps is swept line after line */
+.d-mark {
+  margin: 0 -0.12em;
+  padding: 0 0.12em;
+  border-radius: 0.12em;
+  background-image: linear-gradient(var(--d-marker), var(--d-marker));
+  background-repeat: no-repeat;
+  background-position: 0 69%;
+  background-size: 100% 47%;
+}
+
+/* ---- pictures (runtime/art.ts) -------------------------------------------------------------------------------- */
+.deck-art {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.d-pic {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+}
+.d-pic > svg {
+  display: block;
+  overflow: visible;
+}
+.d-pic-shadow {
+  opacity: 0.15;
+}
+.d-pic-tile {
+  border-radius: 12px;
+  background: var(--deck-plate);
+  box-shadow: inset 0 0 0 var(--deck-outline) var(--deck-ink), 5px 6px 0 0 var(--d-shadow);
+}
+
+/* ---- title and end: a cover. The text is set low on the left, straight on the table; the brand mark is in
+   FRAME.logo; with `art` the picture stands beside the text ----------------------------------------------------- */
 .layout-title, .layout-end {
   justify-content: flex-end;
-  padding-bottom: 64px;
-}
-.layout-title .l-bar, .layout-end .l-bar {
-  width: 160px;
-  height: var(--deck-bar);
-  margin-bottom: 48px;
+  padding-bottom: 40px;
 }
 .l-kicker {
-  margin-bottom: 5.1px;
-  font-size: var(--fs-deck-lead);
-  font-weight: 600;
-  line-height: var(--lh-deck-body);
-  color: var(--deck-accent);
+  margin-bottom: 18px;
 }
 .l-headline {
   max-width: 1500px;
   font-family: var(--font-display);
   font-size: var(--fs-deck-hero);
-  font-weight: 600;
+  font-weight: 700;
   line-height: var(--lh-deck-display);
+  letter-spacing: -0.01em;
   color: var(--deck-ink);
+}
+/* display lines with no Thai (shared.ts displayEl) are set tight; the padding holds the face's glyph box (1.495 em),
+   which the line box no longer does */
+.l-headline.is-latin {
+  padding: 0.17em 0;
+  line-height: 1.16;
 }
 .l-subtitle {
   max-width: 1200px;
-  margin-top: 23.3px;
+  margin-top: 4px;
   font-size: var(--fs-deck-lead);
+  font-weight: 500;
   line-height: var(--lh-deck-body);
   color: var(--deck-ink-soft);
+}
+.layout-end {
+  --fs-label: var(--fs-deck-body);
 }
 .layout-end .l-headline {
-  margin-bottom: 25.5px;
+  margin-bottom: 10px;
 }
-.l-line {
-  font-size: var(--fs-deck-lead);
-  line-height: var(--lh-deck-body);
-  color: var(--deck-ink-soft);
+.layout-end .l-line {
+  margin-top: 16px;
 }
 
-/* statement: one sentence, the bar down its left edge */
+/* ---- statement: one sentence on a sheet with the accent bar; the note is taped to its lower right corner ---- */
 .layout-statement {
   justify-content: center;
+  --fs-row: 32px;
+}
+.l-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
 }
 .l-quote {
-  position: relative;
-  padding-left: 64px;
-}
-.layout-statement .l-bar {
-  position: absolute;
-  left: 0;
-  top: 16px;
-  bottom: 16px;
-  width: var(--deck-bar);
+  align-self: stretch;
+  padding: 36px 56px 44px calc(52px + var(--deck-bar));
 }
 .l-statement {
   max-width: 1440px;
   font-family: var(--font-display);
   font-size: var(--fs-deck-statement);
-  font-weight: 500;
+  font-weight: 600;
   line-height: var(--lh-deck-display);
   color: var(--deck-ink);
 }
+.l-statement.is-latin {
+  padding: 0.1em 0;
+  line-height: 1.3;
+}
 .l-note {
-  max-width: 1200px;
-  margin-top: 30.9px;
-  padding-left: 64px;
+  margin: -26px 44px 0 0;
+}
+.layout-statement.is-compact .l-quote {
+  padding: 24px 44px 30px calc(40px + var(--deck-bar));
+}
+.layout-statement.is-compact .l-statement {
+  font-size: 52px;
+  font-weight: 500;
+}
+.layout-statement.is-tight .l-quote {
+  padding: 16px 36px 20px calc(32px + var(--deck-bar));
+}
+.layout-statement.is-tight .l-statement {
   font-size: var(--fs-deck-lead);
-  line-height: var(--lh-deck-body);
-  color: var(--deck-ink-soft);
 }
 
-/* bullets and agenda: one item per rule; an accent tab sits on the rule of a bullet and of the current agenda row */
+/* ---- bullets and agenda: rows on a sheet, a rule between them ------------------------------------------------ */
 .layout-bullets, .layout-agenda {
   align-items: stretch;
 }
 .l-item, .l-row {
   position: relative;
-  border-top: var(--deck-line) solid var(--deck-rule);
+  display: flex;
+  border-top: var(--deck-line) solid var(--d-rule);
 }
-.l-item::before, .l-row[data-current="true"]::before, .l-col::before, .l-stat::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: calc((var(--deck-bar) + var(--deck-line)) / -2);
-  width: 56px;
-  height: var(--deck-bar);
-  background: var(--deck-accent);
+.l-item:first-child, .l-row:first-child {
+  border-top-color: transparent;
+}
+.layout-bullets .l-sheet {
+  padding: 8px 44px 8px calc(36px + var(--deck-bar));
 }
 .l-item {
-  padding: 11.4px 0 15.4px;
+  align-items: flex-start;
+  column-gap: 22px;
+  padding: 15px 0 17px;
+}
+/* the dot, or the item's icon, level with the first line of the text */
+.l-pin {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: calc(var(--fs-deck-lead) * var(--lh-deck-body));
+}
+.has-icons .l-pin {
+  width: 60px;
+}
+.l-body {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .l-text {
   font-size: var(--fs-deck-lead);
+  font-weight: 500;
   line-height: var(--lh-deck-body);
   color: var(--deck-ink);
 }
-/* a sub line right under its item's text (or the sub line above): their glyph boxes touch */
+/* a sub line under its item's text, behind a short dash */
 .l-subline {
-  padding-left: 40px;
-  font-size: var(--fs-deck-body);
+  position: relative;
+  padding-left: 34px;
+  font-size: var(--fs-deck-sub);
   line-height: var(--lh-deck-body);
   color: var(--deck-ink-soft);
 }
-/* bullets past LISTS.bulletsCompact rows (items + sub lines, motion.ts): one step down, so 8 items fit */
+.l-subline::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: calc(var(--lh-deck-body) * 0.5em - 1.5px);
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--deck-accent);
+}
+/* past LISTS.bulletsCompact rows (items + sub lines, motion.ts), or when the list is taller than the content box */
 .layout-bullets.is-compact .l-item {
-  padding: 3.7px 0 5.7px;
+  padding: 8px 0 10px;
+}
+.layout-bullets.is-compact .l-pin {
+  height: calc(var(--fs-deck-body) * var(--lh-deck-body));
 }
 .layout-bullets.is-compact .l-text {
   font-size: var(--fs-deck-body);
 }
 .layout-bullets.is-compact .l-subline {
-  padding-left: 32px;
   font-size: var(--fs-deck-small);
 }
+/* one more step, taken only when the compact list is still taller than the content box */
+.layout-bullets.is-tight .l-sheet {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.layout-bullets.is-tight .l-item {
+  padding: 2px 0 3px;
+}
+.layout-bullets.is-tight .l-pin {
+  height: calc(var(--fs-deck-sub) * var(--lh-deck-body));
+}
+.layout-bullets.is-tight .l-text {
+  font-size: var(--fs-deck-sub);
+}
 
-/* agenda: number, label, tag chip, minutes; with a current row the others step back to --deck-ink-soft */
+/* agenda: badge, icon, label, tag chip, minutes; the highlighter lies on the current row and the others step back */
+.layout-agenda .l-sheet {
+  padding: 6px 36px 8px;
+}
 .l-row {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) auto 200px;
-  column-gap: 32px;
-  align-items: baseline;
-  padding: 8.3px 0 10.3px;
+  align-items: center;
+  column-gap: 24px;
+  padding: 11px 0 13px;
   color: var(--deck-ink);
 }
-.l-num {
-  grid-column: 1;
-  font-family: var(--font-display);
-  font-size: var(--fs-deck-lead);
-  font-weight: 600;
-  line-height: var(--lh-deck-display);
-  color: var(--deck-accent);
-  font-variant-numeric: tabular-nums;
-}
 .l-label {
-  grid-column: 2;
+  flex: 1 1 0;
+  min-width: 0;
   font-size: var(--fs-deck-lead);
+  font-weight: 500;
   line-height: var(--lh-deck-body);
 }
-.l-tag {
-  grid-column: 3;
-  align-self: center;
+.l-row .l-tag {
+  flex: none;
 }
 .l-minutes {
-  grid-column: 4;
+  flex: none;
+  width: 130px;
   text-align: right;
-  font-size: var(--fs-deck-body);
+  font-size: var(--fs-deck-sub);
   line-height: var(--lh-deck-body);
   color: var(--deck-ink-soft);
   font-variant-numeric: tabular-nums;
 }
-.has-current .l-row:not([data-current="true"]),
-.has-current .l-row:not([data-current="true"]) .l-num {
+.l-row[data-current="true"] {
+  margin: 0 -20px;
+  padding-left: 20px;
+  padding-right: 20px;
+  border-top-color: transparent;
+  border-radius: 14px;
+  background: var(--d-marker);
+}
+.l-row[data-current="true"] + .l-row {
+  border-top-color: transparent;
+}
+.l-row[data-current="true"] .l-label {
+  font-weight: 600;
+}
+.l-row[data-current="true"] .l-minutes {
+  color: var(--deck-ink);
+}
+.has-current .l-row:not([data-current="true"]) {
+  color: var(--deck-ink-soft);
+}
+.has-current .l-row:not([data-current="true"]) .d-badge {
+  border-color: var(--deck-rule);
+  background: var(--deck-plate-shade);
   color: var(--deck-ink-soft);
 }
 .has-current .l-row:not([data-current="true"]) .deck-chip {
   border-color: var(--deck-rule);
   color: var(--deck-ink-soft);
 }
-.l-row[data-current="true"] .l-label {
-  font-weight: 600;
-  color: var(--deck-accent);
-}
-/* agenda from LISTS.agendaSplit items (motion.ts): two columns, the left one filled first; agenda.ts sets --l-rows */
+/* from LISTS.agendaSplit items (motion.ts): two sheets side by side, the left one filled first */
 .layout-agenda.is-split {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(var(--l-rows), auto);
-  grid-auto-flow: column;
+  column-gap: 44px;
+  align-items: start;
   align-content: start;
-  column-gap: 96px;
+}
+.layout-agenda.is-split .l-sheet {
+  padding: 4px 28px 6px;
 }
 .layout-agenda.is-split .l-row {
-  grid-template-columns: 56px minmax(0, 1fr) auto auto;
-  column-gap: 24px;
-  padding: 9.7px 0 11.7px;
+  column-gap: 18px;
+  padding: 9px 0 11px;
 }
-.layout-agenda.is-split .l-num, .layout-agenda.is-split .l-label {
+.layout-agenda.is-split .l-label {
   font-size: var(--fs-deck-body);
 }
 .layout-agenda.is-split .l-minutes {
+  width: 104px;
+  font-size: var(--fs-deck-small);
+}
+/* one more step, taken only when the list is still taller than the content box */
+.layout-agenda.is-tight .l-row {
+  padding: 3px 0 4px;
+}
+.layout-agenda.is-tight .l-label {
+  font-size: var(--fs-deck-sub);
+}
+.layout-agenda.is-tight .l-minutes {
   font-size: var(--fs-deck-small);
 }
 
 /*
- * table: the header over a rule of --deck-ink, each row on a rule of --deck-rule, one column template
- * (--l-cols, set by table.ts from `widths`). The emphasis column (data-emphasis) is tinted with the accent at low
- * alpha and set in 600. table.ts steps .l-table's font size down when the table would pass ctx.content.
+ * table: one sheet. The header is a band of paper in shade over an ink rule, each row sits on a thin rule, all on
+ * one column template (--l-cols, set by table.ts from `widths`). The emphasis column (data-emphasis) is tinted with
+ * the accent and set in 600. table.ts steps the sheet's font size down when the table would pass ctx.content: the
+ * cell padding is in em, so the rows get lower with it.
  */
 .layout-table {
   align-items: stretch;
@@ -319,28 +524,43 @@ html, body {
   display: grid;
   grid-template-columns: var(--l-cols);
 }
+.l-thead {
+  border-radius: calc(var(--deck-radius) - var(--deck-outline)) calc(var(--deck-radius) - var(--deck-outline)) 0 0;
+  background: var(--deck-plate-shade);
+}
 .l-th, .l-td {
   min-width: 0;
-  padding: 7.7px 32px 9.7px 0;
+  padding: 0.22em 0.8em 0.28em;
 }
 .l-th {
   font-weight: 600;
-  color: var(--deck-ink-soft);
 }
 .l-rule {
-  height: var(--deck-line);
+  height: var(--deck-outline);
   background: var(--deck-ink);
 }
 .l-tr + .l-tr {
-  border-top: var(--deck-line) solid var(--deck-rule);
+  border-top: var(--deck-line) solid var(--d-rule);
 }
-.l-th[data-emphasis], .l-td[data-emphasis] {
-  padding-left: 24px;
-  background: color-mix(in srgb, var(--deck-accent) 12%, transparent);
+.l-td[data-emphasis] {
+  background: color-mix(in srgb, var(--deck-accent) 13%, transparent);
   font-weight: 600;
 }
 .l-th[data-emphasis] {
-  color: var(--deck-accent);
+  background: var(--deck-accent);
+  color: var(--deck-plate);
+}
+.l-th[data-emphasis]:first-child {
+  border-top-left-radius: calc(var(--deck-radius) - var(--deck-outline));
+}
+.l-th[data-emphasis]:last-child {
+  border-top-right-radius: calc(var(--deck-radius) - var(--deck-outline));
+}
+.l-tr:last-child > .l-td[data-emphasis]:first-child {
+  border-bottom-left-radius: calc(var(--deck-radius) - var(--deck-outline));
+}
+.l-tr:last-child > .l-td[data-emphasis]:last-child {
+  border-bottom-right-radius: calc(var(--deck-radius) - var(--deck-outline));
 }
 
 /* Arrows in a gap (columns, timeline blocks): placed and sized by the layout (GEOMETRY.arrow). */
@@ -350,71 +570,101 @@ html, body {
   pointer-events: none;
 }
 
-/* columns: left/width from columns.ts; each column on a rule with the accent tab, the arrows on that rule line */
+/*
+ * columns: a grid of --l-cols columns, --l-gap apart (columns.ts). Each column is a banner (its name) over a sheet
+ * (its text and points); the icon stands on the sheet's top edge at the right. The head row is --l-head tall in
+ * every column, so the sheets start on one line, and the sheets are equally tall.
+ */
+.layout-columns {
+  display: grid;
+  grid-template-columns: var(--l-cols);
+  column-gap: var(--l-gap);
+  align-content: start;
+  align-items: stretch;
+}
 .l-col {
-  position: absolute;
-  top: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.l-col-head {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  column-gap: 16px;
   box-sizing: border-box;
-  padding-top: 23.2px;
-  border-top: var(--deck-line) solid var(--deck-rule);
+  min-height: var(--l-head);
+  padding-bottom: 12px;
 }
-.l-icon {
-  margin-bottom: 15.2px;
+.l-col-head .l-icon {
+  margin: 0 22px -26px 0;
 }
-.l-heading {
-  font-size: var(--fs-deck-lead);
-  font-weight: 600;
+.l-col-sheet {
+  flex: 1 1 auto;
+  padding: 20px 28px 26px;
+}
+.l-coltext {
+  font-size: var(--fs-deck-body);
+  font-weight: 500;
   line-height: var(--lh-deck-body);
   color: var(--deck-ink);
 }
-.l-coltext {
-  margin-top: 2.7px;
-  font-size: var(--fs-deck-body);
-  line-height: var(--lh-deck-body);
-  color: var(--deck-ink-soft);
+.l-coltext + .l-point {
+  margin-top: 8px;
 }
 .l-point {
   position: relative;
-  margin-top: 2px;
-  padding-left: 32px;
-  font-size: var(--fs-deck-body);
+  padding-left: 30px;
+  font-size: var(--fs-deck-sub);
   line-height: var(--lh-deck-body);
-  color: var(--deck-ink);
+  color: var(--deck-ink-soft);
 }
 .l-point::before {
   content: "";
   position: absolute;
-  left: 0;
-  top: 0.8em;
-  width: 16px;
-  height: var(--deck-line);
+  left: 2px;
+  top: calc(var(--lh-deck-body) * 0.5em - 6px);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
   background: var(--deck-accent);
 }
 
 /*
- * stats: equal shares of ctx.content in one row, set across its middle, each figure on a rule with the accent tab.
- * The number is --l-stat-size (stats.ts sets it from GEOMETRY.stats.size, the size the kit counter is drawn at);
- * the counter colours itself with --ink, pointed here at the deck ink. A value with decimals or below 0 rolls on
- * the layout's own roller (.l-roll), sized in em of that font size with the kit counter's proportions: a digit
- * 0.62 wide, a cell 1.2 tall, a separator 0.28 wide.
+ * stats: one card of paper per figure, --l-stat-w wide and --l-gap apart (stats.ts), set across the middle of the
+ * content box, all equally tall. The number is --l-stat-size (the size the kit counter is drawn at); the counter
+ * colours itself with --ink. A value with decimals or below 0 rolls on the layout's own roller (.l-roll), sized in
+ * em of that font size with the kit counter's proportions: a digit 0.62 wide, a cell 1.2 tall, a separator 0.28
+ * wide. Where the slide is laid out, stats.ts then gives every digit column of both rollers the width of the digit it
+ * comes to rest on (the face's digits are not all one width), so a number at rest is set like text. The prefix and suffix are half the number's size, on its baseline: the number's cell is 1.2 em tall with the
+ * digit centred in it, so its baseline lies 0.2475 em above the cell's bottom (Kanit: ascent 1.1, descent 0.395);
+ * the affix's own baseline lies 0.3975 of its em above its bottom, which is 0.19875 em of the number: the rest is
+ * the affix's bottom padding. A string value is a plain line, so the row is set on baselines there.
  */
 .layout-stats {
-  flex-direction: row;
-  flex-wrap: wrap;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, var(--l-stat-w));
+  column-gap: var(--l-gap);
+  justify-content: start;
   align-content: center;
-  align-items: flex-start;
-  column-gap: 96px;
+  align-items: stretch;
 }
 .l-stat {
-  position: relative;
-  flex: 1 1 0;
   min-width: 0;
-  padding-top: 32px;
-  border-top: var(--deck-line) solid var(--deck-rule);
+  padding: 18px 32px 26px;
+}
+.l-stat > .l-icon {
+  position: absolute;
+  right: 26px;
+  top: -34px;
 }
 .l-stat-value {
-  --ink: var(--deck-ink);
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   font-family: var(--font-display);
   font-size: var(--l-stat-size);
@@ -422,6 +672,14 @@ html, body {
   line-height: var(--lh-deck-display);
   color: var(--deck-ink);
 }
+.l-stat-value.is-text {
+  align-items: baseline;
+}
+.l-stat-text {
+  min-width: 0;
+  line-height: 1.2;
+}
+
 .l-roll {
   display: flex;
   align-items: flex-end;
@@ -449,85 +707,159 @@ html, body {
 .l-roll-sep, .l-roll-point {
   width: 0.28em;
 }
+.l-roll-sign {
+  width: 0.5em;
+}
 /* pre-wrap: a space the yaml puts inside a prefix or suffix (" units") is kept */
 .l-stat-affix {
   white-space: pre-wrap;
-  padding-bottom: 0.125em;
+  padding-bottom: 0.0975em;
   font-size: calc(var(--l-stat-size) / 2);
   font-weight: 600;
   line-height: var(--lh-deck-display);
+  color: var(--deck-accent);
+}
+.l-stat-value.is-text .l-stat-affix {
+  padding-bottom: 0;
 }
 .l-stat-label {
-  margin-top: 8.3px;
-  font-size: var(--fs-deck-lead);
+  margin-top: 2px;
+  font-size: var(--fs-deck-body);
   font-weight: 600;
   line-height: var(--lh-deck-body);
   color: var(--deck-ink);
 }
 .l-stat-note {
-  font-size: var(--fs-deck-body);
+  font-size: var(--fs-deck-sub);
   line-height: var(--lh-deck-body);
   color: var(--deck-ink-soft);
 }
 
 /*
- * timeline: horizontal positions come from timeline.ts (inline px: bars, ticks, milestones, label anchors); the
- * vertical rhythm is here. Scaled: milestone labels over diamonds on the axis, tick labels under it, then one row
- * per phase (label and note over its bar). Blocks: equal blocks (bar, label, note) in a row, arrows along the bars.
+ * timeline. Horizontal positions come from timeline.ts (inline px: bars, ticks, flags); the rest is here.
+ * Scaled (.is-scaled): one sheet. Its left column, --l-names wide, holds the phase names; right of it lies the
+ * track: the flags' row (.l-marks, as tall as the flags' tiers), the ruler (.l-axis: a unit mark per unit when they
+ * are far enough apart, a labelled tick per step), then one row per phase with its bar on the track and its note
+ * beside the bar. A milestone (.l-ms, in the .l-chart layer over the track) is a flag: a pill on a pole that
+ * stands on the ruler (--l-drop below the flag's top) and ends there in a dot; under the ruler its line goes on
+ * through the rows in paper shade, behind them.
+ * Blocks (.is-blocks): one card per phase in a grid of --l-cols, --l-gap apart: an accent band, a number badge,
+ * the name and the note; arrows join the cards; milestones are pills in a row above them.
  */
 .layout-timeline {
   align-items: stretch;
 }
+.layout-timeline .l-sheet {
+  padding: 24px;
+}
 .l-marks {
   position: relative;
-  z-index: 1;
-  height: 88px;
+}
+.l-chart {
+  position: absolute;
+  left: calc(24px + var(--l-names));
+  right: 24px;
+  top: 24px;
+  bottom: 24px;
+  pointer-events: none;
 }
 .l-ms {
   position: absolute;
-  bottom: 0;
-  max-width: 480px;
-  padding-bottom: 19.1px;
+  top: 0;
 }
-.l-ms.is-end {
-  text-align: right;
+.l-chart > .l-ms {
+  bottom: 0;
 }
 .l-ms-label {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 18px;
+  border: var(--deck-outline) solid var(--deck-ink);
+  border-radius: 999px;
+  background: var(--deck-plate);
+  box-shadow: 0 5px 0 0 var(--d-shadow);
+  font-family: var(--font-display);
   font-size: var(--fs-deck-small);
   font-weight: 600;
-  line-height: var(--lh-deck-body);
+  line-height: 42px;
   color: var(--deck-ink);
+  white-space: nowrap;
 }
 .l-ms-mark {
   position: absolute;
-  left: -11px;
-  bottom: -11px;
-  width: 22px;
-  height: 22px;
-  background: var(--deck-accent);
-  transform: rotate(45deg);
+  left: 20px;
+  top: 24px;
+  width: 3px;
+  height: calc(var(--l-drop, 62px) - 24px);
+  background: var(--deck-ink);
 }
 .l-ms.is-end .l-ms-mark {
   left: auto;
-  right: -11px;
+  right: 20px;
+}
+.is-scaled .l-ms-mark {
+  left: -1.5px;
+}
+.is-scaled .l-ms.is-end .l-ms-mark {
+  left: auto;
+  right: -1.5px;
+}
+.is-scaled .l-ms-mark::after {
+  content: "";
+  position: absolute;
+  left: -8.5px;
+  bottom: 3px;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: var(--deck-outline) solid var(--deck-ink);
+  border-radius: 50%;
+  background: var(--deck-marker);
+}
+.is-scaled .l-ms::after {
+  content: "";
+  position: absolute;
+  left: -1.5px;
+  top: var(--l-drop, 62px);
+  bottom: 0;
+  width: 3px;
+  background: var(--deck-plate-shade);
+}
+.is-scaled .l-ms.is-end::after {
+  left: auto;
+  right: -1.5px;
 }
 .l-axis-row {
   position: relative;
-  height: 64px;
+  height: 78px;
+  margin-left: var(--l-names);
 }
 .l-axis {
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
-  height: var(--deck-line);
-  background: var(--deck-ink);
+  box-sizing: border-box;
+  height: 26px;
+  border: var(--deck-outline) solid var(--deck-ink);
+  border-radius: 6px;
+  background-color: var(--deck-plate-shade);
+}
+.l-axis.has-minor {
+  background-image: repeating-linear-gradient(to right, var(--deck-rule) 0 2px, transparent 2px var(--l-unit));
+  background-size: 100% 10px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  background-origin: border-box;
 }
 .l-tick {
   position: absolute;
   top: 0;
-  padding: 9.1px 0 0 10px;
+  padding: 28px 0 0 0;
   font-size: var(--fs-deck-small);
+  font-weight: 500;
   line-height: var(--lh-deck-body);
   color: var(--deck-ink-soft);
   white-space: nowrap;
@@ -538,65 +870,125 @@ html, body {
   position: absolute;
   left: 0;
   top: 0;
-  width: var(--deck-line);
-  height: 14px;
+  width: 3px;
+  height: 26px;
   background: var(--deck-ink);
 }
-.l-phase + .l-phase {
-  margin-top: 9.7px;
+.l-phases {
+  position: relative;
+  z-index: 1;
 }
-.l-phase-head.is-end {
-  text-align: right;
+.l-phase {
+  display: grid;
+  grid-template-columns: var(--l-names) minmax(0, 1fr);
+  align-items: center;
+  border-top: var(--deck-line) solid var(--d-rule);
+}
+.l-phase > .l-phase-head {
+  display: flex;
+  align-items: center;
+  column-gap: 14px;
+  min-width: 0;
+  padding: 8px 20px 10px 4px;
 }
 .l-phase-label {
-  font-size: var(--fs-deck-body);
+  min-width: 0;
+  font-size: 32px;
   font-weight: 600;
   line-height: var(--lh-deck-body);
   color: var(--deck-ink);
+}
+.l-track {
+  position: relative;
+  align-self: stretch;
+  min-height: 66px;
+}
+/* seven or eight phases: lower rows, so the loader's cap fits the sheet */
+.layout-timeline.is-compact .l-phase > .l-phase-head {
+  padding: 2px 20px 3px 4px;
+}
+.layout-timeline.is-compact .l-phase-label {
+  font-size: var(--fs-deck-sub);
+}
+.layout-timeline.is-compact .l-track {
+  min-height: 52px;
+}
+.l-phase-bar {
+  box-sizing: border-box;
+  background: var(--deck-accent);
+}
+.l-track > .l-phase-bar {
+  position: absolute;
+  top: calc(50% - 16px);
+  border: var(--deck-outline) solid var(--deck-ink);
+  border-radius: 9px;
+}
+.l-track > .l-phase-note {
+  position: absolute;
+  top: calc(50% - var(--lh-deck-body) * 0.5em);
+  white-space: nowrap;
 }
 .l-phase-note {
   font-size: var(--fs-deck-small);
   line-height: var(--lh-deck-body);
   color: var(--deck-ink-soft);
 }
-.l-phase-bar {
-  margin-top: 3.8px;
-  background: var(--deck-accent);
-}
 .l-blocks {
   position: relative;
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: var(--l-cols);
+  column-gap: var(--l-gap);
+  align-items: stretch;
 }
 .l-block {
-  flex: none;
+  min-width: 0;
+  padding-bottom: 22px;
 }
-.l-block .l-phase-bar {
-  margin-top: 0;
+.l-block > .l-phase-bar {
+  height: 30px;
+  border-bottom: var(--deck-outline) solid var(--deck-ink);
+  border-radius: calc(var(--deck-radius) - var(--deck-outline)) calc(var(--deck-radius) - var(--deck-outline)) 0 0;
 }
-.l-block .l-phase-head {
-  margin-top: 13.7px;
+.l-step {
+  width: fit-content;
+  margin: 18px 0 0 24px;
+}
+.l-block > .l-icon {
+  position: absolute;
+  right: 22px;
+  top: 46px;
+}
+.l-block > .l-phase-head {
+  padding: 8px 24px 0;
+}
+.l-block .l-phase-label {
+  font-size: var(--fs-deck-body);
+}
+.l-block .l-phase-note {
+  font-size: var(--fs-deck-sub);
 }
 
 /*
- * figure: the image on a plate (size and left margin from figure.ts), the caption under it, the spot labels set
- * next to their spot by figure.ts. The spotlight dims with the kit's --ink, pointed here at the deck ink.
+ * figure: the picture in a paper frame (.l-plate: figure.ts sets its size and left margin; the frame is its padding
+ * and outline), the caption under it, the spot labels set next to their spot by figure.ts as small sheets with the
+ * accent bar. The spotlight dims with the kit's --ink, pointed here at the deck ink.
  */
 .l-plate {
-  position: relative;
   flex: none;
-  background: var(--deck-plate);
-  outline: var(--deck-line) solid var(--deck-rule);
+  padding: 12px;
 }
-.l-plate > svg {
+.l-shot {
+  position: relative;
+}
+.l-shot > svg {
   display: block;
 }
-.l-plate .k-spotlight {
+.l-shot .k-spotlight {
   --ink: var(--deck-ink);
   overflow: visible;
 }
 .l-figcap {
-  margin-top: 19.8px;
+  margin-top: 18px;
   font-size: var(--fs-deck-small);
   line-height: var(--lh-deck-body);
   color: var(--deck-ink-soft);
@@ -604,10 +996,13 @@ html, body {
 .l-spot-label {
   position: absolute;
   box-sizing: border-box;
-  padding: 5.7px 20px;
-  border-left: var(--deck-bar) solid var(--deck-accent);
+  padding: 6px 22px 8px 34px;
+  border: var(--deck-outline) solid var(--deck-ink);
+  border-radius: 14px;
   background: var(--deck-plate);
-  font-size: var(--fs-deck-body);
+  box-shadow: inset 12px 0 0 0 var(--deck-marker), 6px 7px 0 0 var(--d-shadow);
+  font-size: var(--fs-deck-sub);
+  font-weight: 500;
   line-height: var(--lh-deck-body);
   color: var(--deck-ink);
 }

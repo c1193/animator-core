@@ -29,6 +29,11 @@ export interface SlideCtx {
   slide: { id: string; title?: string; tag?: string };
   /** the deck's brand (logo, footer), for layouts that show it */
   brand?: { logo?: ImageRef; footer?: string };
+  /**
+   * The slide's art column, mounted by the player beside `content` (which is already narrowed by it): its paused
+   * timeline, which the layout places at the start of its first step (withArt in layouts/shared.ts), and its box.
+   */
+  art?: { tl: Timeline; box: Box };
 }
 /** enter/leave: called by the player when the slide becomes / stops being the current one. dispose: on unmount. */
 export interface SlideResult { tl: Timeline; holds?: number[]; driver?: Driver; enter?(): void; leave?(): void; dispose?(): void }
@@ -37,6 +42,13 @@ export interface SlideModule {
   mount(root: HTMLElement, ctx: SlideCtx): Timeline | SlideResult;
 }
 export interface ImageRef { url: string; w: number; h: number }
+/** An icon or an art picture after the build: an .svg's markup (inlined, drawn in its own colours) or a raster. */
+export type Picture = string | ImageRef;
+/**
+ * A classic slide's art column after the build: a still `picture`, or `scene` (the module is in the bundle under
+ * the key "art:<slide id>"). `size` is its share of the content width.
+ */
+export interface ArtData { picture?: Picture; scene?: boolean; side: "right" | "left"; size: number }
 export interface SlideData {
   id: string;
   /** a key of LAYOUTS, or "scene" */
@@ -48,6 +60,7 @@ export interface SlideData {
   budget?: number;
   chrome: boolean;
   appendix: boolean;
+  art?: ArtData;
   params: Record<string, unknown>;
 }
 export interface DeckData {

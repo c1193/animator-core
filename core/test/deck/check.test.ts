@@ -151,11 +151,17 @@ test("a line-height below the glyph box is reported: glyphs out of their box, an
   expect(tight).toHaveLength(4);
 });
 
-test("an agenda that runs onto the footer is reported as text on the footer", () => {
+test("an agenda that runs past its content box is reported, and so is its text on the footer", () => {
   const agenda = audited.issues.filter((i) => i.slide === "long-agenda");
   expect(agenda.length).toBeGreaterThan(0);
-  expect(agenda.every((i) => i.kind === "overlap")).toBe(true);
-  expect(agenda.some((i) => /deck-footer-text|deck-page/.test(i.detail))).toBe(true);
+  expect(agenda.every((i) => i.kind === "overlap" || i.kind === "text-overflow")).toBe(true);
+  // past the layout's box (the slide's content box): reported before it ever reaches the footer
+  const past = agenda.filter((i) => i.kind === "text-overflow");
+  expect(past.length).toBeGreaterThan(0);
+  expect(past.every((i) => /l-label|l-minutes|l-num/.test(i.detail) && i.detail.includes("runs past the slide's content box [96, 288, 1824, 960]"))).toBe(true);
+  expect(agenda.some((i) => i.kind === "overlap" && /deck-footer-text|deck-page/.test(i.detail))).toBe(true);
+  // the layouts that fit report nothing of the kind
+  expect(basic.issues.filter((i) => i.detail.includes("content box"))).toEqual([]);
 });
 
 test("a stats slide with values below 0 and with decimals checks clean", () => {

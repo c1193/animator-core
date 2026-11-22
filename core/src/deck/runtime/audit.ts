@@ -4,10 +4,14 @@
 // - line-too-thin: a visible border, or an SVG stroke, thinner than 2 px on screen. Not lines: a border side whose colour
 //   is fully transparent, a seam (a filled shape's stroke in its own fill colour, which only closes the gaps between
 //   faces), and the strokes inside the kit's iso parts (frozen kit: their 1.6 px rim is an accepted exception);
-// - overlap: two visible text holders whose glyph boxes lie on top of each other.
-// Glyph boxes are the fonts' full height (1.65 em for IBM Plex Sans Thai, 1.3 em for Anuphan): the room Thai marks
-// above and below a line take. So a line-height below that is reported twice over: the frame audit's text-overflow
-// (the last line's glyphs hang out of the box) and overlap (against the text set right above or below it).
+// - overlap: two visible text holders whose glyph boxes lie on top of each other;
+// - text-overflow (the frame audit's kind, one more case): text of a classic layout that runs past its layout box
+//   (`.deck-layout`, which sits at the slide's content box): a list too long for the page, a statement that does not
+//   fit. Scene slides and art scenes are not held to this: they own their part of the stage.
+// Glyph boxes are the face's full height (1.495 em for Kanit, the deck face; 1.65 em for IBM Plex Sans Thai and 1.3 em
+// for Anuphan, the video path's faces): the room Thai marks above and below a line take. So a line-height below that
+// is reported twice over: the frame audit's text-overflow (the last line's glyphs hang out of the box) and overlap
+// (against the text set right above or below it).
 // Sizes on screen are relative to the stage (its fit to the window aside): font-size or line width × the element's
 // own and its ancestors' transforms (a camera zoom, a scaled group). data-audit~="small-ok" on an element or an
 // ancestor exempts it from the first two (a figure's own pixels); data-audit~="overlap-ok" from the third.
@@ -24,6 +28,8 @@ const MIN_LINE_PX = 2;
 const EPS = 0.01;
 /** Text may touch: lines overlap when they intersect by more than this, across and down. */
 const OVERLAP_PX = 2;
+/** A classic layout's box: its text stays inside it (a line may pass an edge by OVERLAP_PX at most). */
+const LAYOUT = ".deck-layout";
 const SMALL_OK = '[data-audit~="small-ok"]';
 const OVERLAP_OK = '[data-audit~="overlap-ok"]';
 /** The kit counter's clip windows (see core/src/runtime/audit.ts): only the text inside the window is on screen. */
@@ -233,10 +239,16 @@ export function deckAudit(stage: HTMLElement, slide: string, hold: number): Deck
         add("line-too-thin", `${describe(el)}: ${border !== undefined ? "border" : "stroke"} ${r1(line * scale)} px on screen < ${MIN_LINE_PX} px`);
       }
     }
-    if (text && !el.closest(OVERLAP_OK)) {
+    if (text) {
       const win = el.closest(CLIP_OK);
       const lines = lineBoxes(el, win, stageBox);
-      if (lines.length) texts.push({ el, lines, win });
+      const layout = el.closest(LAYOUT);
+      if (layout && lines.length) {
+        const box = boxOf(layout.getBoundingClientRect());
+        const out = lines.find((l) => l.left < box.left - OVERLAP_PX || l.top < box.top - OVERLAP_PX || l.right > box.right + OVERLAP_PX || l.bottom > box.bottom + OVERLAP_PX);
+        if (out) add("text-overflow", `${describe(el)}: text ${fmt(out)} runs past the slide's content box ${fmt(box)}`);
+      }
+      if (lines.length && !el.closest(OVERLAP_OK)) texts.push({ el, lines, win });
     }
   }
 

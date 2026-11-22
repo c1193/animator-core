@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { segmentTexts } from "../thai/segment.ts";
 import { hasThai, splitPlain } from "./runtime/text.ts";
-import { LAYOUT_FILES, type LoadedDeck, type SlideSpec } from "./spec.ts";
+import { LAYOUT_FILES, LAYOUT_MARKS, type LoadedDeck, type SlideSpec } from "./spec.ts";
 
 export { hasThai, splitPlain };
 
@@ -18,10 +18,13 @@ function stringLeaves(v: unknown, at: string, skip: string[], out: string[]): vo
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) stringLeaves(x, at ? `${at}.${k}` : k, skip, out);
 }
 
-/** A scene module's `texts` export (imported in Bun: scenes do not touch the DOM at module top level). */
-async function sceneTexts(slide: SlideSpec, scene: string): Promise<string[]> {
+/**
+ * A scene module's `texts` export (imported in Bun: scenes do not touch the DOM at module top level). `params` is
+ * what a function-valued `texts` receives: the slide's params for a scene slide, none for an art scene.
+ */
+async function sceneTexts(slide: SlideSpec, scene: string, params: Record<string, unknown>): Promise<string[]> {
   const m = (await import(pathToFileURL(scene).href)) as { texts?: unknown };
-  const texts = typeof m.texts === "function" ? (m.texts as (p: Record<string, unknown>) => unknown)(slide.params) : m.texts;
+  const texts = typeof m.texts === "function" ? (m.texts as (p: Record<string, unknown>) => unknown)(params) : m.texts;
   if (texts === undefined) return [];
   if (!Array.isArray(texts) || texts.some((t) => typeof t !== "string")) {
     throw new Error(`slide "${slide.id}": export "texts" must be a string array, or a function of params returning one (${scene})`);
@@ -30,9 +33,10 @@ async function sceneTexts(slide: SlideSpec, scene: string): Promise<string[]> {
 }
 
 /**
- * Every string leaf of meta.brand, slide title/tag/footnote and slide params, plus each scene module's `texts`.
- * Unique, in first-seen order. Notes are left out (they never go through th()), and so are file paths
- * (brand.logo and the LAYOUT_FILES fields), which are absolute after loading and never shown.
+ * Every string leaf of meta.brand, slide title/tag/footnote and slide params, plus the `texts` of each scene module
+ * and of each art scene (`art.scene`). Unique, in first-seen order. Notes are left out (they never go through th()),
+ * and so are file paths (brand.logo, the LAYOUT_FILES fields, `art`), which are absolute after loading and never
+ * shown, and marks (LAYOUT_MARKS: a phrase of a text that is already collected).
  */
 export async function collectStrings(deck: LoadedDeck): Promise<string[]> {
   const all: string[] = [];
@@ -42,8 +46,9 @@ export async function collectStrings(deck: LoadedDeck): Promise<string[]> {
     if (slide.title !== undefined) all.push(slide.title);
     if (slide.tag !== undefined) all.push(slide.tag);
     if (slide.footnote !== undefined) all.push(slide.footnote);
-    stringLeaves(slide.params, "", slide.layout ? LAYOUT_FILES[slide.layout] : [], all);
-    if (slide.scene !== undefined) all.push(...(await sceneTexts(slide, slide.scene)));
+    stringLeaves(slide.params, "", slide.layout ? [...LAYOUT_FILES[slide.layout], ...(LAYOUT_MARKS[slide.layout] ?? [])] : [], all);
+    if (slide.scene !== undefined) all.push(...(await sceneTexts(slide, slide.scene, slide.params)));
+    if (slide.art?.scene !== undefined) all.push(...(await sceneTexts(slide, slide.art.scene, {})));
   }
   return [...new Set(all)];
 }

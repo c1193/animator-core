@@ -5,10 +5,12 @@ import { gsap, type Box, type Timeline } from "../../kit/util.ts";
 import { createCamera } from "../../runtime/camera.ts";
 import { FONT_FACES } from "../../runtime/compose.ts";
 import { SAFE_AREA } from "../../runtime/safe-area.ts";
+import { artSplit, mountArt } from "./art.ts";
 import { deckAudit, type DeckIssue } from "./audit.ts";
 import { renderChrome } from "./chrome.ts";
 import { gsapDriver } from "./driver.ts";
-import { FRAME, MOTION } from "./motion.ts";
+import { restBox } from "./layouts/shared.ts";
+import { FRAME, MOTION, REST } from "./motion.ts";
 import { clampPos, initialState, reduce, type NavDeck, type NavEvent, type NavState, type Pos } from "./nav.ts";
 import { createStage, type Stage } from "./stage.ts";
 import { createDeckText } from "./text.ts";
@@ -104,10 +106,17 @@ function normaliseHolds(tl: Timeline, holds: number[] | undefined): number[] {
   return out;
 }
 
+/**
+ * The deck face (core/tokens/deck.css): every weight the layouts and the kit's parts set it in. They must be loaded
+ * before the first mount, because layouts measure themselves when they mount (fit steps, the table's step-down,
+ * the tiers of a timeline's flags).
+ */
+export const DECK_FACES = ['400 16px "Kanit"', '500 16px "Kanit"', '600 16px "Kanit"', '700 16px "Kanit"'];
+
 async function fontsLoaded(doc: Document): Promise<void> {
   const fonts = doc.fonts as FontFaceSet | undefined;
   if (!fonts) throw new Error("document.fonts unavailable: cannot guarantee the bundled fonts are loaded");
-  await Promise.all(FONT_FACES.map((f) => fonts.load(f)));
+  await Promise.all([...FONT_FACES, ...DECK_FACES].map((f) => fonts.load(f)));
   await fonts.ready;
 }
 
@@ -162,9 +171,28 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
         text, camera: createCamera(world, data.size), gsap, params: slide.params,
         slide: { id: slide.id, title: slide.title, tag: slide.tag }, brand: data.brand,
       };
+      // an art column: the art is mounted first, in its part of the content box; the layout gets the rest and the
+      // art's timeline, which it places in its first step
+      let artDispose: (() => void) | undefined;
+      if (slide.art) {
+        const split = artSplit(ctx.content, slide.art);
+        const art = mountArt(world, slide.art, split.art, { ...ctx, content: { ...split.art }, params: {} }, modules[`art:${slide.id}`]);
+        ctx.content = split.text;
+        ctx.art = { tl: art.tl, box: split.art };
+        artDispose = art.dispose;
+      }
       const out = mod.mount(world, ctx);
-      const result: SlideResult | undefined = out && typeof (out as Timeline).duration === "function" ? { tl: out as Timeline } : out as SlideResult;
+      // a layout that flows from the top and is shorter than its box comes to rest a little above the middle
+      if ((REST.layouts as readonly string[]).includes(slide.layout)) {
+        const box = world.querySelector<HTMLElement>(":scope > .deck-layout");
+        if (box) restBox(box);
+      }
+      let result: SlideResult | undefined = out && typeof (out as Timeline).duration === "function" ? { tl: out as Timeline } : out as SlideResult;
       if (!result?.tl || typeof result.tl.duration !== "function") throw new Error("mount must return a paused timeline or { tl, holds }");
+      if (artDispose) {
+        const own = result;
+        result = { ...own, dispose: () => { artDispose!(); own.dispose?.(); } };
+      }
       return { tl: result.tl, holds: normaliseHolds(result.tl, result.holds), result };
     });
   }

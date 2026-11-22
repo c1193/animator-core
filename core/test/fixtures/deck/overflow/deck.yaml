@@ -1,0 +1,76 @@
+# Too much content on every slide, on purpose. Each layout either steps down until it fits its content box, or
+# `anim deck check` reports what still does not fit (text-overflow, overflow-stage, overlap): nothing is clipped and
+# nothing is left to run into the footer without a report. The content is invented.
+meta:
+  title: Overflow fixture
+  aspect: "16:9"
+  lang: en
+  brand:
+    footer: An invented company, for tests only
+slides:
+  # 9 rows, one cell of 200 characters
+  - id: long-table
+    layout: table
+    title: A table with nine rows and one very long cell
+    columns: [Item, Owner, Status, Note]
+    widths: [1, 1, 1, 2]
+    rows:
+      - [Intake valve, North team, Checked, Fine]
+      - [Outlet valve, North team, Checked, Fine]
+      - [Pressure tank, South team, Due, Booked for next week]
+      - [Control board, South team, Checked, Fine]
+      - [Float switch, East team, Late, "The float switch was meant to be looked at in spring, then in summer, and then again after the holidays, and each time something else came first, so it is still on the list and still not done."]
+      - [Main pump, East team, Checked, Fine]
+      - [Spare pump, West team, Checked, Fine]
+      - [Drain line, West team, Due, Booked for next month]
+      - [Roof tank, West team, Checked, Fine]
+
+  # a title that takes three lines: the title slot holds two
+  - id: long-title
+    layout: bullets
+    title: A page title that says far too much, goes on past the end of its second line and ends up on a third line, where the page frame has no room left for it at all
+    items: [One short point, Another short point]
+
+  # 600 characters at the statement size
+  - id: long-statement
+    layout: statement
+    title: A statement of six hundred characters
+    text: >-
+      Every team in the building keeps its own list of dates, owners and documents, and every list is a little
+      different from the next one, so a reminder that should reach three people reaches one, a renewal that should
+      start ninety days early starts the week it is due, and the report that the board asks for each quarter is
+      rebuilt by hand from seven spreadsheets that disagree about what a record even is. This sentence goes on far
+      longer than any slide should allow, because its whole purpose is to prove that the check reports a statement
+      that cannot fit on the stage instead of letting it spill over.
+
+  # 8 items with 4 sub lines each: 40 rows
+  - id: long-bullets
+    layout: bullets
+    title: Eight items with four sub lines each
+    items:
+      - { text: The first item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+      - { text: The second item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+      - { text: The third item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+      - { text: The fourth item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+      - { text: The fifth item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+      - { text: The sixth item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+      - { text: The seventh item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+      - { text: The eighth item of eight, sub: [Its first sub line, Its second sub line, Its third sub line, Its fourth sub line] }
+
+  # 12 items, every label long enough to wrap in its half of the page
+  - id: long-agenda
+    layout: agenda
+    title: Twelve agenda items with long labels
+    items:
+      - { label: Where every record lives today and who is allowed to change it, minutes: 4 }
+      - { label: What the reminders look like and who receives each one of them, tag: Demo, minutes: 4 }
+      - { label: A walk through one renewal from the first notice to the signed form, minutes: 6 }
+      - { label: How the quarterly reports are made and who has to check them, minutes: 4 }
+      - { label: What changes for each team and what stays the same as it is now, minutes: 5 }
+      - { label: The questions that came up in the first workshop and the answers, minutes: 10 }
+      - { label: The parts of the plan that depend on other teams being ready, minutes: 2 }
+      - { label: What the pilot showed in the two buildings over the six months, tag: Numbers, minutes: 6 }
+      - { label: How the prices are built up and what is included in each plan, minutes: 4 }
+      - { label: The twelve weeks from the first sensor to all six buildings, minutes: 5 }
+      - { label: Who does what during the hand over and in the weeks after it, minutes: 3 }
+      - { label: Open questions and the next three steps for both sides, minutes: 10 }

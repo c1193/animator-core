@@ -5,6 +5,7 @@ import { logo } from "../../kit/logo.ts";
 import { htmlEl, n3, type Box } from "../../kit/util.ts";
 import type { TextHelper } from "../../runtime/types.ts";
 import { FRAME } from "./motion.ts";
+import { hasThai } from "./text.ts";
 import type { DeckData, SlideData } from "./types.ts";
 
 /** Space between the page number and the logo, px. */
@@ -26,6 +27,8 @@ export function renderChrome(slide: SlideData, brand: DeckData["brand"], text: T
   if (slide.title) {
     const title = slot(FRAME.title, "deck-title");
     text.th(title, slide.title);
+    // a title with no Thai is set tighter (styles.css): its first line stays where it is, a second line sits closer
+    if (!hasThai(slide.title)) title.classList.add("is-latin");
     el.append(title);
   }
   if (slide.footnote) {

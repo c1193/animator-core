@@ -1,10 +1,12 @@
 // Classic layouts A (title, statement, bullets, agenda, end) and the shared build helpers, in happy-dom:
-// structure, holds and determinism. Nothing here measures a laid-out size (no layout engine): Task 20 does that.
+// structure, holds and determinism. Nothing here measures a laid-out size (no layout engine): layouts-browser.test.ts
+// does that.
 import { test, expect, beforeEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { LAYOUTS } from "../../src/deck/runtime/layouts/index.ts";
-import { buildSteps, textEl } from "../../src/deck/runtime/layouts/shared.ts";
-import { FRAME, LISTS } from "../../src/deck/runtime/motion.ts";
+import { ART, artSplit, mountArt, picture } from "../../src/deck/runtime/art.ts";
+import { buildSteps, displayEl, markPhrase, restBox, textEl } from "../../src/deck/runtime/layouts/shared.ts";
+import { FRAME, LISTS, REST } from "../../src/deck/runtime/motion.ts";
 import type { ImageRef, SlideCtx, SlideResult } from "../../src/deck/runtime/types.ts";
 import { gsap } from "../../src/kit/util.ts";
 import { createCamera } from "../../src/runtime/camera.ts";
@@ -17,6 +19,8 @@ const A = ["title", "statement", "bullets", "agenda", "end"] as const;
 type Name = (typeof A)[number];
 
 const LOGO: ImageRef = { url: "assets/mark.png", w: 400, h: 100 };
+/** An icon as the build hands it to a layout: the markup of an .svg file (here one of the gallery's). */
+const PAGE_SVG = readFileSync(new URL("../fixtures/deck/gallery/assets/icons/bell.svg", import.meta.url), "utf8");
 
 /** Invented content. `title` is the slide's common title; `derived` = strings a layout makes itself (agenda numbers, minutes). */
 interface Sample { title?: string; params: Record<string, unknown>; derived?: string[] }
@@ -150,17 +154,18 @@ test("bullets: more than LISTS.bulletsCompact rows (items + sub lines) take the 
   expect(at(bulletsSample(k - 1, 1))).toEqual({ n: String(k - 1), compact: true });
 });
 
-test("agenda: LISTS.agendaSplit items or more are set in two columns, the left one filled first", () => {
+test("agenda: LISTS.agendaSplit items or more are set on two sheets, the left one filled first", () => {
   const k = LISTS.agendaSplit;
+  const rowsPerSheet = (b: HTMLElement) => [...b.querySelectorAll(".l-sheet")].map((s) => s.querySelectorAll(".l-row").length);
   const short = box(mount("agenda", { sample: agendaSample(k - 1) }));
   expect(short.dataset.n).toBe(String(k - 1));
   expect(short.classList.contains("is-split")).toBe(false);
-  expect(short.style.getPropertyValue("--l-rows")).toBe("");
+  expect(rowsPerSheet(short)).toEqual([k - 1]);
   for (const n of [k, k + 1, 12]) {
     const b = box(mount("agenda", { sample: agendaSample(n) }));
-    expect({ n: b.dataset.n, split: b.classList.contains("is-split"), rows: b.style.getPropertyValue("--l-rows") })
-      .toEqual({ n: String(n), split: true, rows: String(Math.ceil(n / 2)) });
-    // rows stay in reading order in the DOM (the CSS grid flows them by column)
+    expect({ n: b.dataset.n, split: b.classList.contains("is-split"), sheets: rowsPerSheet(b) })
+      .toEqual({ n: String(n), split: true, sheets: [Math.ceil(n / 2), Math.floor(n / 2)] });
+    // rows stay in reading order in the DOM
     expect([...b.querySelectorAll(".l-num")].map((e) => e.textContent)).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
   }
 });
@@ -286,4 +291,183 @@ test("textEl is a block of the given tag and class whose text went through th", 
   expect(el.textContent).toBe("Two words");
   expect(el.querySelectorAll("span.tw")).toHaveLength(2);
   expect(t.calls).toEqual(["Two words"]);
+});
+
+// ---- illustration on classic slides: icons, marks, the art column ---------------------------------------------
+
+test("an item's icon is a picture in its own colours: an svg as a kit sticker, a raster on a paper tile", () => {
+  const svg = picture(PAGE_SVG, 56, { cls: "l-icon" });
+  expect(svg.className).toBe("d-pic l-icon d-pic-sticker");
+  expect(svg.style.height).toBe("56px");
+  // the art, its ink outline and its flat shadow; nothing is recoloured (the art's own fills are still there)
+  expect([...svg.querySelector("svg")!.children].map((c) => c.getAttribute("class"))).toEqual(["d-pic-shadow", "k-outline", "k-art"]);
+  const fills = (PAGE_SVG.match(/fill="#[0-9a-fA-F]{3,8}"/g) ?? []).map((f) => f.slice(6, -1));
+  expect(fills.length).toBeGreaterThan(0);
+  for (const f of fills) expect(svg.querySelector(".k-art")!.innerHTML).toContain(f);
+  // the picture's own pixels are not the slide's text and rules
+  expect(svg.dataset.audit).toBe("small-ok");
+  const raster = picture({ url: "media/pic.png", w: 320, h: 180 }, 100);
+  expect(raster.className).toBe("d-pic d-pic-tile");
+  expect(raster.style.height).toBe("100px");
+  expect(raster.querySelector("image")!.getAttribute("href")).toBe("media/pic.png");
+  // maxW caps the width: the picture then gets less tall, its ratio kept
+  const capped = picture({ url: "media/pic.png", w: 320, h: 180 }, 100, { maxW: 100 });
+  expect(parseFloat(capped.style.width)).toBeCloseTo(100, 3);
+  expect(parseFloat(capped.style.height)).toBeLessThan(100);
+});
+
+test("bullets and agenda take an icon per item; once one bullet has one, every bullet keeps the column", () => {
+  const b = mount("bullets", { sample: { params: { items: [{ text: "With a picture", icon: PAGE_SVG }, "Without one"] } } });
+  expect(box(b).classList.contains("has-icons")).toBe(true);
+  const pins = [...b.root.querySelectorAll(".l-item > .l-pin")];
+  expect(pins.map((p) => p.firstElementChild!.className)).toEqual(["d-pic l-icon d-pic-sticker", "d-dot"]);
+  expect(box(mount("bullets")).classList.contains("has-icons")).toBe(false);
+  const a = mount("agenda", { sample: { params: { items: [{ label: "First", icon: PAGE_SVG }, { label: "Second" }] }, derived: ["1", "2"] } });
+  const rows = [...a.root.querySelectorAll(".l-row")];
+  expect(rows.map((r) => [...r.children].map((c) => c.className))).toEqual([["d-badge l-num", "d-pic l-icon d-pic-sticker", "l-label"], ["d-badge l-num", "l-label"]]);
+});
+
+test("a mark wraps the words of its phrase and the highlighter swipes them as the text enters", () => {
+  const text = "Every job has one owner, from the first call to the signed report";
+  const m = mount("statement", { sample: { params: { text, mark: "one owner" } } });
+  const mark = m.root.querySelector<HTMLElement>(".l-statement .d-mark")!;
+  // whole words: the comma belongs to the word "owner,"
+  expect(mark.textContent).toBe("one owner,");
+  expect(m.root.querySelector(".l-statement")!.textContent).toBe(text);
+  m.tl.totalTime(0, true);
+  expect(mark.style.backgroundSize).toBe("0% 47%");
+  m.tl.totalTime(m.holds[0]!, true);
+  expect(mark.style.backgroundSize).toBe("100% 47%");
+  expect(m.holds).toHaveLength(1);
+  // no mark, no span
+  expect(mount("statement").root.querySelector(".d-mark")).toBeNull();
+  // on a bullet: swiped on the press that brings its item
+  const b = mount("bullets", { sample: { params: { items: ["Plain", { text: "Reminders before each deadline", mark: "before each" }], build: "each" } } });
+  const bm = b.root.querySelector<HTMLElement>(".l-item .d-mark")!;
+  expect(bm.textContent).toBe("before each");
+  b.tl.totalTime(b.holds[0]!, true);
+  expect(bm.style.backgroundSize).toBe("0% 47%");
+  b.tl.totalTime(b.holds[1]!, true);
+  expect(bm.style.backgroundSize).toBe("100% 47%");
+  // markPhrase: a phrase that is not in the text marks nothing (the loader refuses it before it gets here)
+  const t = textCtx(["Two words"]);
+  const el = textEl({ text: t.text } as SlideCtx, "div", "l-text", "Two words");
+  expect(markPhrase(el, "Two words", "three")).toBeNull();
+  expect(markPhrase(el, "Two words", "wo wo")!.textContent).toBe("Two words");
+});
+
+test("a display line with no Thai is marked is-latin; one with Thai is not", () => {
+  const t = textCtx(["Know before the water stops", "ปั๊มน้ำ"]);
+  const ctx = { text: t.text } as SlideCtx;
+  expect(displayEl(ctx, "div", "l-headline", "Know before the water stops").className).toBe("l-headline is-latin");
+  expect(displayEl(ctx, "div", "l-headline", "ปั๊มน้ำ").className).toBe("l-headline");
+  expect(mount("title").root.querySelector(".l-headline")!.classList.contains("is-latin")).toBe(true);
+  expect(mount("statement").root.querySelector(".l-statement")!.classList.contains("is-latin")).toBe(true);
+});
+
+test("the statement's note is taped to the sheet: one stack, the sheet first", () => {
+  const m = mount("statement");
+  const stack = m.root.querySelector(".layout-statement > .l-stack")!;
+  expect([...stack.children].map((c) => c.className)).toEqual(["d-plate has-bar l-quote", "k-label k-sticky d-label l-note"]);
+  expect(mount("statement", { sample: { params: { text: "Every job has one owner, from the first call to the signed report" } } }).root.querySelector(".l-note")).toBeNull();
+});
+
+test("artSplit: the art column takes `size` of the content width on its side, ART.gap from the text column", () => {
+  const C = FRAME.content;
+  const right = artSplit(C, { side: "right", size: 0.36 });
+  expect(right.art.w).toBe(Math.round(C.w * 0.36));
+  expect(right.text).toEqual({ x: C.x, y: C.y, w: C.w - right.art.w - ART.gap, h: C.h });
+  expect(right.art).toEqual({ x: C.x + right.text.w + ART.gap, y: C.y, w: right.art.w, h: C.h });
+  const left = artSplit(C, { side: "left", size: 0.25 });
+  expect(left.art).toEqual({ x: C.x, y: C.y, w: C.w * 0.25, h: C.h });
+  expect(left.text).toEqual({ x: C.x + left.art.w + ART.gap, y: C.y, w: C.w - left.art.w - ART.gap, h: C.h });
+});
+
+test("buildSteps: the art column's timeline plays in the first step, which lasts until it has finished", () => {
+  const div = () => document.body.appendChild(document.createElement("div"));
+  for (const mode of ["all", "each"] as const) {
+    const groups = [[div()], [div()], [div()]];
+    const state = { v: 0 };
+    const art = { tl: gsap.timeline({ paused: true }).to(state, { v: 1, duration: 3, ease: "none" }, 0) };
+    const plain = buildSteps(groups, mode);
+    const withArt = buildSteps(groups, mode, undefined, undefined, art);
+    // the same number of holds; the first one waits for the art, the later steps are as long as they were
+    expect(withArt.holds).toHaveLength(plain.holds.length);
+    expect(plain.holds[0]!).toBeLessThan(3);
+    expect(withArt.holds[0]!).toBeGreaterThanOrEqual(3);
+    withArt.tl.totalTime(withArt.holds[0]!, true);
+    expect(state.v).toBe(1);
+    expect(groups[0]!.every(shown)).toBe(true);
+    withArt.tl.totalTime(1.5, true);
+    expect(state.v).toBeCloseTo(0.5, 6);
+    withArt.tl.totalTime(withArt.tl.duration(), true);
+    expect(state.v).toBe(1);
+    for (let k = 1; k < plain.holds.length; k++) expect(withArt.holds[k]! - withArt.holds[k - 1]!).toBeCloseTo(plain.holds[k]! - plain.holds[k - 1]!, 6);
+  }
+});
+
+test("mountArt: a picture is fitted into the art box and rises in; a scene gets the box as its content", () => {
+  const world = document.body.appendChild(document.createElement("div"));
+  const boxA = { x: 1200, y: 288, w: 624, h: 672 };
+  const ctx = { content: boxA, gsap } as unknown as SlideCtx;
+  const pic = mountArt(world, { picture: PAGE_SVG, side: "right", size: 0.36 }, boxA, ctx, undefined);
+  const root = world.querySelector<HTMLElement>(".deck-art")!;
+  expect([root.dataset.x, root.dataset.y, root.dataset.w, root.dataset.h]).toEqual(["1200", "288", "624", "672"]);
+  const el = root.querySelector<HTMLElement>(".d-art-pic")!;
+  const r = { x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: parseFloat(el.style.width), h: parseFloat(el.style.height) };
+  // inside the box, centred in it
+  expect(r.x).toBeGreaterThanOrEqual(boxA.x);
+  expect(r.x + r.w).toBeLessThanOrEqual(boxA.x + boxA.w);
+  expect(r.y).toBeGreaterThanOrEqual(boxA.y);
+  expect(r.y + r.h).toBeLessThanOrEqual(boxA.y + boxA.h);
+  expect(r.x + r.w / 2).toBeCloseTo(boxA.x + boxA.w / 2, 3);
+  expect(r.y + r.h / 2).toBeCloseTo(boxA.y + boxA.h / 2, 3);
+  pic.tl.totalTime(0, true);
+  expect(shown(el)).toBe(false);
+  pic.tl.totalTime(pic.tl.duration(), true);
+  expect(shown(el)).toBe(true);
+
+  let got: SlideCtx | undefined;
+  let disposed = 0;
+  const scene = mountArt(world, { scene: true, side: "right", size: 0.36 }, boxA, ctx, {
+    mount(r2, c) {
+      got = c;
+      r2.append(document.createElement("b"));
+      return { tl: gsap.timeline({ paused: true }).to({}, { duration: 2 }), holds: [1, 2], dispose: () => { disposed++; } };
+    },
+  });
+  expect(got!.content).toEqual(boxA);
+  expect(scene.tl.duration()).toBe(2);
+  expect(world.querySelectorAll(".deck-art")[1]!.querySelector("b")).not.toBeNull();
+  scene.dispose!();
+  expect(disposed).toBe(1);
+  expect(() => mountArt(world, { scene: true, side: "right", size: 0.36 }, boxA, ctx, undefined)).toThrow(/art scene's module is missing/);
+});
+
+test("restBox moves a short layout down by REST.share of the free height, its data-y with it; a full one stays", () => {
+  /** A layout box `h` px tall whose children end `used` px down (laid-out sizes faked: happy-dom has no layout). */
+  const make = (h: number, used: number) => {
+    const box = document.body.appendChild(document.createElement("div"));
+    box.style.top = "288px";
+    const child = box.appendChild(document.createElement("div"));
+    child.dataset.y = "303";
+    Object.defineProperty(box, "clientHeight", { value: h });
+    Object.defineProperty(child, "offsetTop", { value: 0 });
+    Object.defineProperty(child, "offsetHeight", { value: used });
+    return { box, child };
+  };
+  const short = make(672, 372);
+  expect(restBox(short.box)).toBe(Math.round(300 * REST.share));
+  expect(short.box.style.top).toBe(`${288 + 300 * REST.share}px`);
+  expect(short.child.dataset.y).toBe(String(303 + 300 * REST.share));
+  for (const used of [672, 700]) {
+    const full = make(672, used);
+    expect(restBox(full.box)).toBe(0);
+    expect([full.box.style.top, full.child.dataset.y]).toEqual(["288px", "303"]);
+  }
+  // nothing laid out (the probe mount): left alone
+  const bare = box(mount("bullets"));
+  const top = bare.style.top;
+  expect(restBox(bare)).toBe(0);
+  expect(bare.style.top).toBe(top);
 });

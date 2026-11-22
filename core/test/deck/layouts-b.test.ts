@@ -1,10 +1,11 @@
 // Classic layouts B (table, columns, stats, timeline, figure) in happy-dom: structure, holds, the geometry the
 // layouts compute in code, and determinism. Nothing here measures a laid-out size (no layout engine): wrapping,
-// fitting text and the table's font step-down are tested in the browser (Task 20).
+// fitting text and the table's font step-down are tested in the browser (layouts-browser.test.ts).
 import { test, expect, beforeEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { LAYOUTS } from "../../src/deck/runtime/layouts/index.ts";
 import { buildSteps } from "../../src/deck/runtime/layouts/shared.ts";
+import { timelineTrack } from "../../src/deck/runtime/layouts/timeline.ts";
 import { FRAME, GEOMETRY, MOTION } from "../../src/deck/runtime/motion.ts";
 import type { ImageRef, SlideCtx, SlideResult } from "../../src/deck/runtime/types.ts";
 import { gsap, type Box } from "../../src/kit/util.ts";
@@ -124,9 +125,10 @@ const drawn = (svg: Element) => svg.querySelector(".k-path")!.getAttribute("visi
 
 /** The number a kit counter shows: each visible digit column decoded from its strip offset, separators as they are. */
 function counterText(el: Element): string {
-  const cell = GEOMETRY.stats.size * 1.2;
   let out = "";
   for (const c of el.querySelectorAll<HTMLElement>(".k-digit, .k-sep")) {
+    // a cell is 1.2 × the size the number is drawn at (stats.ts steps it down to fit the card)
+    const cell = parseFloat(c.style.height);
     if (c.style.opacity === "0") continue;
     if (c.classList.contains("k-sep")) {
       out += c.textContent;
@@ -167,6 +169,8 @@ test("LAYOUTS has the five layouts of this set", () => {
 test("table build: rows has one hold per row and rows appear in order", () => {
   const m = mount("table");
   const head = m.root.querySelector<HTMLElement>(".l-thead")!;
+  // the sheet arrives with its header: the header has no entrance of its own
+  const sheet = m.root.querySelector<HTMLElement>(".l-table")!;
   const rule = m.root.querySelector<HTMLElement>(".l-rule")!;
   const rows = all(m, ".l-tr");
   expect(rows).toHaveLength(3);
@@ -176,12 +180,12 @@ test("table build: rows has one hold per row and rows appear in order", () => {
   expect([...head.children].map((c) => c.textContent)).toEqual(p.columns);
   expect(rows.map((r) => [...r.children].map((c) => c.textContent))).toEqual(p.rows);
   m.tl.totalTime(0, true);
-  expect([head, ...rows].some(shown)).toBe(false);
+  expect([sheet, ...rows].some(shown)).toBe(false);
   expect(rule.style.clipPath).toBe("inset(0 100% 0 0)");
   // hold 0 = header, its rule and row 0; then one more row per hold
   m.holds.forEach((h, k) => {
     m.tl.totalTime(h, true);
-    expect({ k, head: shown(head), rows: rows.map(shown) }).toEqual({ k, head: true, rows: rows.map((_, i) => i <= k) });
+    expect({ k, head: shown(sheet), rows: rows.map(shown) }).toEqual({ k, head: true, rows: rows.map((_, i) => i <= k) });
     expect(rule.style.clipPath).toBe("inset(0 0% 0 0)");
   });
   // build: all (or no build) brings the whole table on one press
@@ -190,7 +194,7 @@ test("table build: rows has one hold per row and rows appear in order", () => {
     const a = mount("table", { params });
     expect(a.holds).toHaveLength(1);
     a.tl.totalTime(a.holds[0]!, true);
-    expect(all(a, ".l-thead, .l-tr").every(shown)).toBe(true);
+    expect(all(a, ".l-table, .l-tr").every(shown)).toBe(true);
   }
 });
 
@@ -221,6 +225,9 @@ test("columns accepts 2 to 4 items and lays them out without overlap", () => {
     const cols = all(m, ".l-col");
     expect(cols).toHaveLength(n);
     const boxes = cols.map(boxOf);
+    // the columns are a css grid of n equal tracks, GEOMETRY.columns.gap apart: data-x/data-w say where each lies
+    const grid = m.root.querySelector<HTMLElement>(".deck-layout")!;
+    expect([grid.style.getPropertyValue("--l-cols"), grid.style.getPropertyValue("--l-gap")]).toEqual([`repeat(${n}, minmax(0, 1fr))`, `${GEOMETRY.columns.gap}px`]);
     const w = (C.w - (n - 1) * GEOMETRY.columns.gap) / n;
     boxes.forEach((b, i) => {
       // equal columns filling ctx.content, the drawn position is the one in data-x/data-w
@@ -228,8 +235,6 @@ test("columns accepts 2 to 4 items and lays them out without overlap", () => {
       expect(b.x).toBeCloseTo(C.x + i * (w + GEOMETRY.columns.gap), 3);
       expect(b.x).toBeGreaterThanOrEqual(C.x);
       expect(b.x + b.w).toBeLessThanOrEqual(C.x + C.w + 1e-6);
-      expect(parseFloat(cols[i]!.style.left) + C.x).toBeCloseTo(b.x, 3);
-      expect(parseFloat(cols[i]!.style.width)).toBeCloseTo(b.w, 3);
       for (const c of boxes.slice(i + 1)) expect(apart(b, c)).toBe(true);
     });
     // one arrow in each gap
@@ -245,8 +250,9 @@ test("columns accepts 2 to 4 items and lays them out without overlap", () => {
 
 test("columns: icons at their size, and with build: each an arrow comes with the later column", () => {
   const m = mount("columns");
-  expect(GEOMETRY.columns.icon).toBe(72);
-  expect(all(m, ".l-col svg.l-icon").map((s) => s.getAttribute("width"))).toEqual(["72", "72", "72"]);
+  // an icon is a picture in its own colours (a kit sticker), GEOMETRY.columns.icon px tall
+  const h = `${GEOMETRY.columns.icon}px`;
+  expect(all(m, ".l-col .l-icon").map((s) => [s.className, s.style.height])).toEqual([0, 1, 2].map(() => ["d-pic l-icon d-pic-sticker", h]));
   expect(m.holds).toHaveLength(3);
   const cols = all(m, ".l-col");
   const arrows = all(m, ".l-arrow");
@@ -301,6 +307,18 @@ test("stats: prefix and suffix are static text; decimals are respected; thousand
   expect([b, c].map((e) => e!.querySelector(".k-counter"))).toEqual([null, null]);
   expect([rollText(b!), rollText(c!)]).toEqual(["2.50", "7.0"]);
   expect(m.root.querySelector(".l-stat-text")).toBeNull();
+});
+
+test("stats: a whole number just past a power of ten rests with every digit shown in full", () => {
+  // the kit counter leaves the leading digit of 100–108 and 1,000–1,098 faint at rest: those roll on the deck's roller
+  const items = [100, 108, 109, 1000, 1098, 1099, 10].map((value) => ({ value, label: `Count ${value}` }));
+  const m = mount("stats", { params: { items } });
+  m.tl.totalTime(m.holds[0]!, true);
+  const cards = all(m, ".l-stat");
+  expect(cards.map((c) => (c.querySelector(".k-counter") ? "kit" : "deck"))).toEqual(["deck", "deck", "kit", "deck", "deck", "kit", "kit"]);
+  expect(cards.map((c) => (c.querySelector(".k-counter") ? counterText(c) : rollText(c)))).toEqual(["100", "108", "109", "1,000", "1,098", "1,099", "10"]);
+  // every column and separator at full opacity
+  for (const c of cards) expect([...c.querySelectorAll<HTMLElement>(".k-digit, .k-sep, .l-roll > div")].map((e) => e.style.opacity || "1").every((o) => o === "1")).toBe(true);
 });
 
 test("stats rolls decimals and values below 0 from 0, decimals respected", () => {
@@ -383,19 +401,22 @@ test("timeline with total places phases proportionally", () => {
   const bars = all(m, ".l-phase-bar");
   const boxes = bars.map(boxOf);
   const near = (a: number, b: number) => Math.abs(a - b) <= 1;
-  const want = [[0, 2], [2, 12], [12, 18]].map(([f, t]) => ({ x: C.x + (C.w * f!) / 18, w: (C.w * (t! - f!)) / 18 }));
+  // the scale lies on the sheet's track, right of the phase names
+  const T = timelineTrack(C);
+  const X = C.x + T.x;
+  const want = [[0, 2], [2, 12], [12, 18]].map(([f, t]) => ({ x: X + (T.w * f!) / 18, w: (T.w * (t! - f!)) / 18 }));
   boxes.forEach((b, i) => {
     expect({ i, x: near(b.x, want[i]!.x), w: near(b.w, want[i]!.w) }).toEqual({ i, x: true, w: true });
     expect(parseFloat(bars[i]!.style.width)).toBeCloseTo(b.w, 3);
   });
-  // milestones are diamonds at `at` on the same scale, label above
+  // milestones are flags at `at` on the same scale: a pill on a pole
   const ms = all(m, ".l-ms");
-  expect(ms.map((e) => near(boxOf(e).x, C.x + (C.w * [8, 18][ms.indexOf(e)]!) / 18))).toEqual([true, true]);
+  expect(ms.map((e) => near(boxOf(e).x, X + (T.w * [8, 18][ms.indexOf(e)]!) / 18))).toEqual([true, true]);
   expect(ms.map((e) => [...e.children].map((c) => c.className))).toEqual([["l-ms-label", "l-ms-mark"], ["l-ms-label", "l-ms-mark"]]);
   // ticks: 1-based unit labels, the smallest step (1, 2, 3, 4, 5, 6, 8 × 10^k) that keeps them to GEOMETRY.timeline.ticks
   const ticks = all(m, ".l-tick");
   expect(ticks.map((t) => t.textContent)).toEqual(["W1", "W4", "W7", "W10", "W13", "W16"]);
-  expect(ticks.map((t) => near(boxOf(t).x, C.x + (C.w * 3 * ticks.indexOf(t)) / 18))).toEqual(ticks.map(() => true));
+  expect(ticks.map((t) => near(boxOf(t).x, X + (T.w * 3 * ticks.indexOf(t)) / 18))).toEqual(ticks.map(() => true));
   // the unit and the number are two strings (a Thai unit cannot be joined to a number unsegmented)
   expect(m.calls.filter((c) => c === "W")).toHaveLength(6);
 });
@@ -403,8 +424,10 @@ test("timeline with total places phases proportionally", () => {
 test("timeline without total uses equal blocks", () => {
   const phases = [{ label: "Listen", note: "Two site visits" }, { label: "Shape" }, { label: "Ship" }];
   for (const params of [{ phases }, { phases, total: 12, milestones: [{ label: "Pilot", at: 3 }, { label: "Review", at: 9 }] }]) {
-    const m = mount("timeline", { params });
+    // the blocks are numbered: the badge numbers are text the layout makes
+    const m = mount("timeline", { params, derived: ["1", "2", "3"] });
     expect(m.root.querySelector(".is-blocks")).not.toBeNull();
+    expect(all(m, ".l-block .l-step").map((e) => e.textContent)).toEqual(["1", "2", "3"]);
     expect(m.root.querySelectorAll(".l-tick")).toHaveLength(0);
     const boxes = all(m, ".l-phase-bar").map(boxOf);
     const w = (C.w - 2 * GEOMETRY.timeline.gap) / 3;
@@ -419,7 +442,7 @@ test("timeline without total uses equal blocks", () => {
     arrows.forEach((a, i) => expect(parseFloat(a.style.left) + C.x).toBeCloseTo(boxes[i]!.x + boxes[i]!.w, 3));
   }
   // a total without from/to is ignored: milestones are spread evenly by their order
-  const m = mount("timeline", { params: { phases, total: 12, milestones: [{ label: "Pilot", at: 3 }, { label: "Review", at: 9 }] } });
+  const m = mount("timeline", { params: { phases, total: 12, milestones: [{ label: "Pilot", at: 3 }, { label: "Review", at: 9 }] }, derived: ["1", "2", "3"] });
   const xs = all(m, ".l-ms").map((e) => boxOf(e).x);
   expect(xs).toHaveLength(2);
   xs.forEach((x, k) => expect(x).toBeCloseTo(C.x + (C.w * (k + 1)) / 3, 2));
@@ -428,7 +451,8 @@ test("timeline without total uses equal blocks", () => {
 test("timeline build: each has one hold per phase; bars wipe in and milestones join the phase that contains them", () => {
   const m = mount("timeline");
   expect(m.holds).toHaveLength(3);
-  const heads = all(m, ".l-phase-head");
+  // a phase's row (its name, bar and note) enters as one
+  const heads = all(m, ".l-phase");
   const bars = all(m, ".l-phase-bar");
   const ms = all(m, ".l-ms");
   m.tl.totalTime(0, true);
@@ -453,14 +477,18 @@ test("timeline build: each has one hold per phase; bars wipe in and milestones j
 // ---- figure ------------------------------------------------------------------------------------------------------
 
 test("figure has one hold plus one per spot, and maps spot rectangles to the displayed box", () => {
-  // ctx.content chosen so the 320×180 image is fitted at exactly 2× (contain: the height binds, the plate is centred)
-  const content = { x: 96, y: 288, w: 1728, h: 360 + GEOMETRY.figure.caption };
+  // ctx.content chosen so the 320×180 image is fitted at exactly 2× (contain: the height binds, the picture is
+  // centred); its paper frame lies GEOMETRY.figure.frame px outside it on every side
+  const F = GEOMETRY.figure.frame;
+  const content = { x: 96, y: 288, w: 1728, h: 360 + 2 * F + GEOMETRY.figure.caption };
   const m = mount("figure", { content });
   expect(m.holds).toHaveLength(3);
-  const plate = m.root.querySelector<HTMLElement>(".l-plate")!;
+  const frame = m.root.querySelector<HTMLElement>(".l-plate")!;
+  const plate = frame.querySelector<HTMLElement>(".l-shot")!;
   const pb = boxOf(plate);
-  expect(pb).toEqual({ x: 96 + (1728 - 640) / 2, y: 288, w: 640, h: 360 });
+  expect(pb).toEqual({ x: 96 + (1728 - 640) / 2, y: 288 + F, w: 640, h: 360 });
   expect([plate.style.width, plate.style.height]).toEqual(["640px", "360px"]);
+  expect([frame.style.width, frame.style.height, frame.style.marginLeft]).toEqual([`${640 + 2 * F}px`, `${360 + 2 * F}px`, `${(1728 - 640) / 2 - F}px`]);
   expect(plate.querySelector("image")!.getAttribute("href")).toBe(IMG.url);
   const layer = plate.querySelector<SVGSVGElement>(".k-spotlight")!;
   const ring = layer.querySelector(".k-spot-ring")!;
@@ -471,7 +499,7 @@ test("figure has one hold plus one per spot, and maps spot rectangles to the dis
   const cap = m.root.querySelector<HTMLElement>(".l-figcap")!;
   // hold 0: the whole figure, no spotlight
   m.tl.totalTime(m.holds[0]!, true);
-  expect([shown(plate), shown(cap)]).toEqual([true, true]);
+  expect([shown(frame), shown(cap)]).toEqual([true, true]);
   expect(layer.style.opacity).toBe("0");
   expect(labels.map(shown)).toEqual([false, false]);
   // hold 1: spot {10,10,50,20} at 2× → hole at plate + (20, 20), 100 × 40 (the ring is `pad` outside it)
@@ -495,22 +523,32 @@ test("figure has one hold plus one per spot, and maps spot rectangles to the dis
   expect(bare.root.querySelector(".l-figcap")).toBeNull();
 });
 
-test("figure sets a spot label right of its spot when it fits, else left of it, else under it", () => {
-  // fitted at C.w / 1600 (the width binds): the plate is the whole width of ctx.content, so plate px = box px
+test("figure sets a spot label right of its spot when it fits, else left of it, else under it; in the lower half it grows upward", () => {
+  // fitted to the width (it binds): the picture lies `frame` px inside ctx.content on the left and at the top
   const src = { url: "wide.png", w: 1600, h: 400 };
   const spots = [
     { x: 10, y: 100, w: 100, h: 50, label: "Right of it" },
     { x: 1400, y: 100, w: 100, h: 50, label: "Left of it" },
     { x: 400, y: 100, w: 800, h: 50, label: "Under it" },
+    { x: 10, y: 300, w: 100, h: 50, label: "Right of it, low" },
+    { x: 400, y: 300, w: 800, h: 50, label: "Above it" },
   ];
   const m = mount("figure", { params: { src, spots } });
-  const s = C.w / src.w;
-  const { pad, gap, label } = GEOMETRY.figure;
+  const { pad, gap, label, frame } = GEOMETRY.figure;
+  const s = (C.w - 2 * frame) / src.w;
   const ring = (i: number) => {
     const sp = spots[i]!;
-    return { left: sp.x * s - pad, right: (sp.x + sp.w) * s + pad, top: sp.y * s - pad, bottom: (sp.y + sp.h) * s + pad };
+    return { left: frame + sp.x * s - pad, right: frame + (sp.x + sp.w) * s + pad, top: frame + sp.y * s - pad, bottom: frame + (sp.y + sp.h) * s + pad };
   };
-  const [r, l, u] = all(m, ".l-spot-label");
+  const [r, l, u, low, above] = all(m, ".l-spot-label");
+  // a spot in the lower half of the picture: the label is set against the spot's bottom, or above the spot, and so
+  // grows upward, away from the caption
+  expect(low!.style.top).toBe("");
+  expect(parseFloat(low!.style.left)).toBeCloseTo(ring(3).right + gap, 3);
+  expect(C.h - parseFloat(low!.style.bottom)).toBeCloseTo(ring(3).bottom, 3);
+  expect(above!.style.top).toBe("");
+  expect(parseFloat(above!.style.left)).toBeCloseTo(ring(4).left, 3);
+  expect(C.h - parseFloat(above!.style.bottom)).toBeCloseTo(ring(4).top - gap, 3);
   expect(parseFloat(r!.style.left)).toBeCloseTo(ring(0).right + gap, 3);
   expect(parseFloat(r!.style.top)).toBeCloseTo(ring(0).top, 3);
   // no room on the right: its right edge `gap` before the ring
@@ -526,14 +564,16 @@ test("figure sets a spot label right of its spot when it fits, else left of it, 
 test("figure fits wide and tall images inside ctx.content", () => {
   for (const src of [{ url: "wide.png", w: 4000, h: 1000 }, { url: "tall.png", w: 600, h: 1800 }]) {
     const m = mount("figure", { params: { src, caption: "A caption" } });
-    const b = boxOf(m.root.querySelector<HTMLElement>(".l-plate")!);
+    // the picture, with its paper frame around it, stays inside ctx.content above the caption's room
+    const F = GEOMETRY.figure.frame;
+    const b = boxOf(m.root.querySelector<HTMLElement>(".l-shot")!);
     expect(b.w / b.h).toBeCloseTo(src.w / src.h, 3);
-    expect(b.x).toBeGreaterThanOrEqual(C.x - 1e-6);
-    expect(b.x + b.w).toBeLessThanOrEqual(C.x + C.w + 1e-6);
-    expect(b.y).toBeCloseTo(C.y, 6);
-    expect(b.y + b.h).toBeLessThanOrEqual(C.y + C.h - GEOMETRY.figure.caption + 1e-6);
+    expect(b.x - F).toBeGreaterThanOrEqual(C.x - 1e-6);
+    expect(b.x + b.w + F).toBeLessThanOrEqual(C.x + C.w + 1e-6);
+    expect(b.y - F).toBeCloseTo(C.y, 6);
+    expect(b.y + b.h + F).toBeLessThanOrEqual(C.y + C.h - GEOMETRY.figure.caption + 1e-6);
     // one side binds
-    expect(Math.abs(b.w - C.w) < 1e-6 || Math.abs(b.h - (C.h - GEOMETRY.figure.caption)) < 1e-6).toBe(true);
+    expect(Math.abs(b.w + 2 * F - C.w) < 1e-6 || Math.abs(b.h + 2 * F - (C.h - GEOMETRY.figure.caption)) < 1e-6).toBe(true);
   }
 });
 
@@ -604,7 +644,7 @@ function deterministic(name: Name, o: { params?: Record<string, unknown>; derive
 test.each(B)("%s is deterministic", (name) => deterministic(name));
 
 // The loader's caps (spec.ts): table 6 columns, columns and stats 4 items, timeline 8 phases. Holds and
-// determinism only: whether they fit ctx.content is measured in the browser (Task 20).
+// determinism only: whether they fit ctx.content is measured in the browser (layouts-browser.test.ts).
 const n8 = Array.from({ length: 8 }, (_, i) => i);
 const AT_CAP: [string, Name, Record<string, unknown>, string[], number][] = [
   ["table", "table", {
@@ -629,15 +669,17 @@ const AT_CAP: [string, Name, Record<string, unknown>, string[], number][] = [
     total: 8, build: "each",
     phases: n8.map((i) => ({ label: `Phase ${i + 1}` })),
     milestones: [{ label: "Start", at: 0 }, { label: "End", at: 8 }],
-  }, [], 8],
+  }, n8.map((i) => String(i + 1)), 8],
 ];
 test.each(AT_CAP)("%s at the loader's cap keeps one hold per press and is deterministic", (_label, name, params, derived, holds) => {
   const m = mount(name, { params, derived });
   expect(m.holds).toHaveLength(holds);
   m.tl.totalTime(m.tl.duration(), true);
-  expect(all(m, ".l-tr, .l-col, .l-stat-label, .l-phase-head, .l-ms").every(shown)).toBe(true);
+  expect(all(m, ".l-tr, .l-col, .l-stat-label, .l-phase, .l-block, .l-ms").every(shown)).toBe(true);
   deterministic(name, { params, derived });
-});
+  // the scaled timeline at its cap is the heaviest mount of the set (8 rows, their bars and notes, the ruler, 3 flags),
+  // mounted once per seek order: on a loaded machine it runs past the default 5 s
+}, 30_000);
 
 test("buildSteps enter: each calls it at its step's start (after the lead), all when the group's first element rises", () => {
   const div = () => document.body.appendChild(document.createElement("div"));

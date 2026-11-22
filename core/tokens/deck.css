@@ -1,16 +1,21 @@
 /*
  * Live deck tokens, linked after tokens.css (so --fs-chip here wins for decks). Same rule as tokens.css:
  * plain literals (hex, px, unitless) under the aspect selector, because the audit reads them back as raw strings.
- * A deck's theme.css overrides them with the same selector. Provisional values: tuned on the gallery stills.
+ * A deck's theme.css overrides them with the same selector.
+ * The look is the Explainer Kit's world (core/kit/STYLE.md): the stage is the table, content sits on paper with an
+ * ink outline and a hard shadow, one accent. The values are the kit's own (tokens.css), the table a step lighter
+ * for a deck that stays on screen for an hour.
  * Legibility after screen-share compression: no text below 28 px, no rule below 2 px, secondary text not light grey.
  */
 :root[data-aspect="16:9"] {
-  --deck-bg: #f5f2ec;        /* the stage ground, shared by every slide and the letterbox */
-  --deck-ink: #1b2130;       /* text */
-  --deck-ink-soft: #485165;  /* secondary text: still dark enough to survive compression */
-  --deck-accent: #2e6db4;    /* the one accent */
-  --deck-rule: #8b93a3;      /* rules, table lines, plate borders (drawn >= 2 px) */
-  --deck-plate: #ffffff;     /* cards and plates on the ground */
+  --deck-bg: #dfe6e2;          /* the table: the stage ground, shared by every slide and the letterbox */
+  --deck-ink: #1f2633;         /* text, outlines, banners */
+  --deck-ink-soft: #485165;    /* secondary text: still dark enough to survive compression */
+  --deck-accent: #2e6db4;      /* the one accent: meaning bars, badges, the emphasis column, bars on a timeline */
+  --deck-rule: #7b8696;        /* quiet outlines: an agenda row that is not the current one */
+  --deck-plate: #fbf7ee;       /* paper: plates, sheets, pills */
+  --deck-plate-shade: #ece5d6; /* paper in shade: a table's header band, a ruler */
+  --deck-marker: #e3a92b;      /* the highlighter: a `mark`, the current agenda row */
 
   --fs-deck-title: 60px;
   --fs-deck-body: 36px;
@@ -19,14 +24,22 @@
 
   /* classic layouts */
   --fs-deck-hero: 112px;       /* the headline of title and end */
-  --fs-deck-statement: 72px;   /* the statement */
-  --fs-deck-lead: 44px;        /* kicker, subtitle, statement note, bullet items, agenda rows, end lines */
-  --deck-bar: 8px;             /* thickness of the accent bar and of the accent tabs on rules */
-  --deck-line: 2px;            /* rules between items */
+  --fs-deck-statement: 68px;   /* the statement */
+  --fs-deck-lead: 40px;        /* subtitle, bullet items, agenda rows, stat labels */
+  --fs-deck-sub: 30px;         /* sub lines, notes beside a bar, minutes */
+  --fs-deck-banner: 34px;      /* banners: the name of a column or of a block */
+  --deck-outline: 3px;         /* the ink outline of a plate, a pill, a bar (the kit's --line) */
+  --deck-radius: 18px;         /* plate corners (the kit's --radius-card) */
+  --deck-bar: 16px;            /* the accent bar down the left edge of a statement or a list */
+  --deck-line: 2px;            /* rules between rows (drawn in ink at low alpha) */
+
+  /* The deck face: Kanit for Thai and Latin alike (bundled in core/fonts). These two override tokens.css for decks
+     only; the kit's parts read the same variables, so scenes follow. */
+  --font-display: "Kanit", "Noto Sans Thai", sans-serif;
+  --font-body: "Kanit", "Noto Sans Thai", sans-serif;
 
   /* line-heights, never below the font's glyph box (ascent + descent: the room Thai marks above and below a line
-     take; the check reports a tighter one). IBM Plex Sans Thai's is 1.65. Anuphan's is 1.3, but the deepest
-     below-vowel of one line and the tallest stacked marks of the next need 1.345 em of ink (measured in Chrome). */
-  --lh-deck-body: 1.65;        /* --font-body */
-  --lh-deck-display: 1.35;     /* --font-display */
+     take; the check reports a tighter one). Kanit's is 1.495. */
+  --lh-deck-body: 1.5;         /* --font-body */
+  --lh-deck-display: 1.5;      /* --font-display */
 }

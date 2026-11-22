@@ -1,8 +1,8 @@
 // Deck assets at build: the file-valued fields of a loaded deck become what the browser bundle needs.
 // Node code. A picture becomes an ImageRef (the file is copied to media/<sha8>-<name>, its pixel size read with
-// ffprobe, an .svg's from its root <svg> element); an .svg under an `icon` field becomes its markup (the kit draws
-// it recoloured). Video slides wait for the video build (Task 14). The loaded deck is never changed: collectStrings
-// reads it after this runs.
+// ffprobe, an .svg's from its root <svg> element). Under an `icon` field or `art.src`, an .svg becomes its markup
+// instead (the runtime inlines it and draws it in its own colours) and a raster an ImageRef. Video slides wait for
+// the video build (Task 14). The loaded deck is never changed: collectStrings reads it after this runs.
 import { statSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { run } from "../audio/probe.ts";
@@ -65,7 +65,10 @@ async function mediaName(file: string): Promise<string> {
   return `media/${sha.slice(0, 8)}-${basename(file).replace(/[^A-Za-z0-9._-]+/g, "_")}`;
 }
 
-/** Replaces file-valued params: images → ImageRef (copied to media/<sha8>-<name>, size from ffprobe; an .svg's from its root <svg>); .svg under an `icon` field → its markup. */
+/**
+ * Replaces file-valued params: images → ImageRef (copied to media/<sha8>-<name>, size from ffprobe; an .svg's from
+ * its root <svg>); an `icon` or `art.src` → its markup when it is an .svg, else an ImageRef.
+ */
 export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
   const images = new Map<string, ImageRef>();
   const icons = new Map<string, string>();
@@ -91,11 +94,12 @@ export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
     return ref;
   }
 
-  async function icon(file: string, where: string): Promise<string> {
+  /** An icon or an art picture: an .svg as its markup, any other picture as an ImageRef. */
+  async function inline(file: string, where: string): Promise<string | ImageRef> {
     const seen = icons.get(file);
     if (seen !== undefined) return seen;
     if (!isFile(file)) throw new Error(`${where}: file not found: ${file}`);
-    if (extname(file).toLowerCase() !== ".svg") throw new Error(`${where}: an icon must be an .svg file, got ${file}`);
+    if (extname(file).toLowerCase() !== ".svg") return image(file, where);
     const markup = await Bun.file(file).text();
     if (!/<svg[\s>]/i.test(markup)) throw new Error(`${where}: not an SVG (no <svg> element): ${file}`);
     icons.set(file, markup);
@@ -104,7 +108,7 @@ export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
 
   const slides: SlideData[] = [];
   for (const spec of deck.spec.slides) {
-    const { scene: _scene, layout, params, ...common } = spec;
+    const { scene: _scene, layout, params, art, ...common } = spec;
     if (layout === "video") throw new Error(`slide "${spec.id}": video slides need the video build (not available yet)`);
     const slide: SlideData = { ...common, layout: layout ?? "scene", params: structuredClone(params) };
     const fields: { holder: Record<string, unknown>; key: string; at: string }[] = [];
@@ -114,7 +118,12 @@ export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
     for (const { holder, key, at } of fields) {
       const file = holder[key] as string;
       const where = `slide "${spec.id}": ${at}`;
-      holder[key] = key === "icon" ? await icon(file, where) : await image(file, where);
+      holder[key] = key === "icon" ? await inline(file, where) : await image(file, where);
+    }
+    if (art) {
+      slide.art = art.src !== undefined
+        ? { picture: await inline(art.src, `slide "${spec.id}": art.src`), side: art.side, size: art.size }
+        : { scene: true, side: art.side, size: art.size };
     }
     slides.push(slide);
   }

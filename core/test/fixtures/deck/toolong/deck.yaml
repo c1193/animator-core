@@ -3,7 +3,7 @@ meta:
   aspect: "16:9"
   lang: en
 slides:
-  # 600 characters at the statement size: far more than the stage holds
+  # 1,300 characters: the statement steps its size down twice (to --fs-deck-lead) and still does not fit
   - id: too-long
     layout: statement
     text: >-
@@ -12,4 +12,10 @@ slides:
       start ninety days early starts the week it is due, and the report that the board asks for each quarter is
       rebuilt by hand from seven spreadsheets that disagree about what a record even is. This sentence goes on far
       longer than any slide should allow, because its whole purpose is to prove that the check reports a statement
-      that cannot fit on the stage instead of letting it spill over.
+      that cannot fit on the stage instead of letting it spill over. And because a statement steps its size down
+      before it gives up, the sentence has to go on for as long again: so here are the same teams once more, with
+      their lists of dates, owners and documents, each a little different from the next one, the reminder that
+      reaches one person where it should reach three, the renewal that starts the week it is due where it should
+      start ninety days early, and the quarterly report that is put together by hand from seven spreadsheets that do
+      not agree with each other. Past this point no size the layout is allowed to use can hold the text, and the
+      check has to say so.

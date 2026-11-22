@@ -30,18 +30,19 @@ slides:
     scene: scenes/tight.ts
     title: Lines set too tight
 
-  # a real layout: agenda rows whose labels wrap run past the content area onto the footer
+  # a real layout: agenda rows whose labels wrap three times over. The list takes its tight step and is still taller
+  # than the content box: it runs past it, onto the footer
   - id: long-agenda
     layout: agenda
     title: An agenda that runs into the footer
     items:
-      - { label: Where the records live today, minutes: 4 }
-      - { label: What the reminders look like, minutes: 4 }
-      - { label: A walk through one renewal from the first notice to the signed form and the archive, minutes: 6 }
-      - { label: How the reports are made, minutes: 4 }
-      - { label: What changes for each team and what stays the same as it is now in every office, minutes: 5 }
-      - { label: Questions, minutes: 10 }
-      - { label: Next steps, minutes: 2 }
+      - { label: "Where the records live today, who is allowed to change each of them, how often that happens in a normal month and what goes wrong when two people change the same record on the same afternoon", minutes: 4 }
+      - { label: "What the reminders look like, who receives each one, how many of them are read on the day they arrive and how many are found again weeks later at the bottom of a full inbox", minutes: 4 }
+      - { label: "A walk through one renewal from the first notice to the signed form and the archive, with every hand it passes through on the way and every place where it has been known to wait", minutes: 6 }
+      - { label: "How the reports are made, who checks them before they go out, what the board asks for each quarter and why the numbers in two reports on the same subject so rarely agree", minutes: 4 }
+      - { label: "What changes for each team and what stays the same as it is now in every office, told team by team so that nobody has to guess which of the changes is meant for them", minutes: 5 }
+      - { label: "Questions from the room, starting with the ones that were sent in before the meeting and going on to whatever comes up once the walk through and the reports have been seen", minutes: 10 }
+      - { label: "Next steps for both sides, with a name and a date against each of them, and the day on which the two teams meet again to see which of the steps were in fact taken", minutes: 2 }
 
   # a real layout that must check clean: values below 0 and with decimals roll on the deck roller (sign, digits and
   # point in fixed cells, clip-ok as the kit counter's); a whole number >= 0 rolls on the kit counter

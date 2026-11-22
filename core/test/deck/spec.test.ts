@@ -229,6 +229,72 @@ test("footnote is a common field and lands on SlideData", async () => {
   });
 });
 
+test("a footnote on a slide without the page frame is a loader error", async () => {
+  await inTemp({
+    "title.yaml": `${META}slides:\n  - { id: a, layout: title, title: Hi, footnote: A note }\n`,
+    "off.yaml": `${META}slides:\n  - { id: a, layout: statement, text: Hi, chrome: false, footnote: A note }\n`,
+    "on.yaml": `${META}slides:\n  - { id: a, layout: title, title: Hi, chrome: true, footnote: A note }\n`,
+  }, async (tmp) => {
+    await expect(loadDeck(join(tmp, "title.yaml"))).rejects.toThrow(/slide "a": footnote needs the page frame, and this slide has none \(chrome: false, the default for layout title\)/);
+    await expect(loadDeck(join(tmp, "off.yaml"))).rejects.toThrow(/slide "a": footnote needs the page frame, and this slide has none \(chrome: false\): remove the footnote or set chrome: true/);
+    expect((await loadDeck(join(tmp, "on.yaml"))).spec.slides[0].footnote).toBe("A note");
+  });
+});
+
+test("a mark that is not in the text is a loader error", async () => {
+  await inTemp({
+    "ok.yaml": `${META}slides:
+  - { id: a, layout: statement, text: Every job has one owner, mark: one owner }
+  - { id: b, layout: bullets, items: [Plain, { text: Reminders before each deadline, mark: before each deadline }] }
+`,
+    "statement.yaml": `${META}slides:\n  - { id: a, layout: statement, text: Every job has one owner, mark: two owners }\n`,
+    "bullet.yaml": `${META}slides:\n  - { id: b, layout: bullets, items: [Plain, { text: Reminders before each deadline, mark: Before each deadline }] }\n`,
+    "table.yaml": `${META}slides:\n  - { id: c, layout: table, columns: [A, B], rows: [[x, y]], mark: x }\n`,
+  }, async (tmp) => {
+    const deck = await loadDeck(join(tmp, "ok.yaml"));
+    expect(deck.spec.slides[0].params.mark).toBe("one owner");
+    expect((deck.spec.slides[1].params.items as unknown[])[1]).toEqual({ text: "Reminders before each deadline", mark: "before each deadline" });
+    // a mark is a phrase of a text that is already collected: it is not text of its own
+    expect(await collectStrings(deck)).toEqual(["Every job has one owner", "Plain", "Reminders before each deadline"]);
+    await expect(loadDeck(join(tmp, "statement.yaml"))).rejects.toThrow(/slide "a": mark: the phrase "two owners" is not in the text it marks \("Every job has one owner"\)/);
+    // character for character: the case counts
+    await expect(loadDeck(join(tmp, "bullet.yaml"))).rejects.toThrow(/slide "b": items\[1\]\.mark: the phrase "Before each deadline" is not in the text it marks/);
+    await expect(loadDeck(join(tmp, "table.yaml"))).rejects.toThrow(/slide "c": unknown field "mark"/);
+  });
+});
+
+test("art: src or scene, side and size with defaults, on the layouts with one text column only", async () => {
+  const slide = (extra: string) => `${META}slides:\n  - { id: a, layout: statement, text: Hi, ${extra} }\n`;
+  await inTemp({
+    "pic.svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'/>",
+    "art.ts": "export function mount() {}\n",
+    "notes.txt": "not a picture",
+    "src.yaml": slide("art: { src: pic.svg }"),
+    "scene.yaml": slide("art: { scene: art.ts, side: left, size: 0.5 }"),
+    "both.yaml": slide("art: { src: pic.svg, scene: art.ts }"),
+    "none.yaml": slide("art: { side: left }"),
+    "big.yaml": slide("art: { src: pic.svg, size: 0.6 }"),
+    "side.yaml": slide("art: { src: pic.svg, side: top }"),
+    "missing.yaml": slide("art: { src: nope.svg }"),
+    "txt.yaml": slide("art: { src: notes.txt }"),
+    "table.yaml": `${META}slides:\n  - { id: a, layout: table, columns: [A, B], rows: [[x, y]], art: { src: pic.svg } }\n`,
+    "sceneslide.yaml": `${META}slides:\n  - { id: a, scene: art.ts, art: { src: pic.svg } }\n`,
+  }, async (tmp) => {
+    expect((await loadDeck(join(tmp, "src.yaml"))).spec.slides[0].art).toEqual({ src: join(tmp, "pic.svg"), side: "right", size: 0.36 });
+    expect((await loadDeck(join(tmp, "scene.yaml"))).spec.slides[0].art).toEqual({ scene: join(tmp, "art.ts"), side: "left", size: 0.5 });
+    // art is a common field of those layouts: it never lands in params
+    expect((await loadDeck(join(tmp, "src.yaml"))).spec.slides[0].params).toEqual({ text: "Hi" });
+    await expect(loadDeck(join(tmp, "both.yaml"))).rejects.toThrow(/slide "a": art: give either src \(a picture\) or scene/);
+    await expect(loadDeck(join(tmp, "none.yaml"))).rejects.toThrow(/slide "a": art: give either src \(a picture\) or scene/);
+    await expect(loadDeck(join(tmp, "big.yaml"))).rejects.toThrow(/slide "a": art\.size must be a share of the content width from 0\.25 to 0\.5, got 0\.6/);
+    await expect(loadDeck(join(tmp, "side.yaml"))).rejects.toThrow(/slide "a": art\.side must be right \| left, got "top"/);
+    await expect(loadDeck(join(tmp, "missing.yaml"))).rejects.toThrow(/slide "a": art\.src: file not found: .*nope\.svg/);
+    await expect(loadDeck(join(tmp, "txt.yaml"))).rejects.toThrow(/slide "a": art\.src: must be a picture/);
+    await expect(loadDeck(join(tmp, "table.yaml"))).rejects.toThrow(/slide "a": unknown field "art" \(art is for the layouts with one text column: title, statement, bullets, stats, agenda, end\)/);
+    await expect(loadDeck(join(tmp, "sceneslide.yaml"))).rejects.toThrow(/slide "a": unknown field "art"/);
+  });
+});
+
 test("a number where text is expected is rejected with a hint to quote it; an empty optional field is dropped", async () => {
   await inTemp({
     "num.yaml": `${META}slides:\n  - { id: a, layout: table, columns: [Item, Count], rows: [[Orders, 118]] }\n`,

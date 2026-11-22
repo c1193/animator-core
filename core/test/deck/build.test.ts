@@ -187,9 +187,61 @@ test("an svg icon is inlined as markup", async () => {
   expect(r.slides[0]!.params.items).toEqual([{ heading: "First", icon: SVG }, { heading: "Second", text: "No icon" }]);
   expect(r.copies).toEqual([]);
 
+  // a raster icon is a picture like any other: copied to media/, an ImageRef with its pixel size
   const png = `${META}slides:\n  - id: cols\n    layout: columns\n    items:\n      - { heading: A, icon: icons/a.png }\n      - { heading: B }\n`;
-  const bad = await loadDeck(tempDeck("icon-png", png, { "icons/a.png": readFileSync(PIC) }));
-  await expect(resolveAssets(bad)).rejects.toThrow(/slide "cols": items\[0\]\.icon: an icon must be an \.svg file/);
+  const raster = await resolveAssets(await loadDeck(tempDeck("icon-png", png, { "icons/a.png": readFileSync(PIC) })));
+  const icon = (raster.slides[0]!.params.items as { icon?: unknown }[])[0]!.icon as { url: string; w: number; h: number };
+  expect(icon).toEqual({ url: expect.stringMatching(/^\.\/media\/[0-9a-f]{8}-a\.png$/), w: 320, h: 180 });
+  expect(raster.copies.map((c) => c.to)).toEqual([icon.url.slice(2)]);
+});
+
+test("icons on bullets, stats, agenda and timeline resolve like the columns' icon; a file that is not a picture is refused", async () => {
+  const yaml = `${META}slides:
+  - { id: b, layout: bullets, items: [Plain, { text: With icon, icon: i.svg }] }
+  - { id: s, layout: stats, items: [{ value: 3, label: Three, icon: i.svg }] }
+  - { id: a, layout: agenda, items: [{ label: One, icon: i.svg }, { label: Two }] }
+  - { id: t, layout: timeline, phases: [{ label: One, icon: i.svg }, { label: Two }] }
+`;
+  const r = await resolveAssets(await loadDeck(tempDeck("icons-all", yaml, { "i.svg": SVG })));
+  const by = Object.fromEntries(r.slides.map((s) => [s.id, s.params as Record<string, { icon?: unknown }[]>]));
+  expect([by.b!.items![1]!.icon, by.s!.items![0]!.icon, by.a!.items![0]!.icon, by.t!.phases![0]!.icon]).toEqual([SVG, SVG, SVG, SVG]);
+  expect(r.copies).toEqual([]);
+  const txt = `${META}slides:\n  - { id: b, layout: bullets, items: [{ text: With icon, icon: notes.txt }] }\n`;
+  await expect(loadDeck(tempDeck("icon-txt", txt, { "notes.txt": "not a picture" }))).rejects.toThrow(/slide "b": items\[0\]\.icon: must be a picture \(\.svg \.png \.webp \.jpg \.jpeg\)/);
+});
+
+test("art: a picture becomes markup or an ImageRef, a scene is bundled under art:<slide id> and its texts are collected", async () => {
+  const scene = `export const texts = ["Art words"];
+export function mount(root, ctx) {
+  const el = document.createElement("div");
+  ctx.text.th(el, texts[0]);
+  root.append(el);
+  return ctx.gsap.timeline({ paused: true }).fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 }, 0);
+}
+`;
+  const yaml = `${META}slides:
+  - { id: pic, layout: statement, text: One, art: { src: a.svg } }
+  - { id: photo, layout: bullets, items: [Two], art: { src: p.png, side: left, size: 0.4 } }
+  - { id: live, layout: stats, items: [{ value: 3, label: Three }], art: { scene: art.ts } }
+`;
+  const path = tempDeck("art", yaml, { "a.svg": SVG, "p.png": readFileSync(PIC), "art.ts": scene });
+  const deck = await loadDeck(path);
+  const r = await resolveAssets(deck);
+  expect(r.slides.map((s) => s.art)).toEqual([
+    { picture: SVG, side: "right", size: 0.36 },
+    { picture: { url: expect.stringMatching(/^\.\/media\/[0-9a-f]{8}-p\.png$/), w: 320, h: 180 }, side: "left", size: 0.4 },
+    { scene: true, side: "right", size: 0.36 },
+  ]);
+  // the loaded deck is not changed, and no machine path reaches the deck data
+  expect(deck.spec.slides[2]!.art!.scene).toBe(join(dirname(path), "art.ts"));
+  expect(JSON.stringify(r.slides)).not.toContain(dirname(path));
+  const out = await buildDeck(path, join(work, "art-out"));
+  const js = readFileSync(join(out.dir, "bundle.js"), "utf8");
+  expect(js).toMatch(/"art:live"/);
+  expect(js).toMatch(/"Art words": ?\["Art", ?" ", ?"words"\]/);
+  // an art scene that does not export mount fails the build, named
+  const bad = tempDeck("art-bad", `${META}slides:\n  - { id: live, layout: stats, items: [{ value: 3, label: Three }], art: { scene: art.ts } }\n`, { "art.ts": "export const texts = [];\n" });
+  await expect(buildDeck(bad, join(work, "art-bad-out"))).rejects.toThrow(/slide "live": art scene .*art\.ts must export mount\(root, ctx\)/);
 });
 
 test("missing media names the slide and field", async () => {

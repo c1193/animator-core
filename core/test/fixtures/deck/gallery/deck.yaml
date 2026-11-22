@@ -1,0 +1,173 @@
+# The layout gallery: one slide per classic layout (video aside), every build mode, icons, an art picture, an art
+# scene, marks, a footnote, Thai beside English, and a two-slide appendix. `anim deck check` on it must come back
+# clean; its stills are how the look of the layouts is judged.
+# The content is invented: a made-up company ("Brimble") that sells a made-up pump monitor to a made-up housing
+# estate. No real company, product or customer is meant.
+meta:
+  title: Layout gallery
+  aspect: "16:9"
+  lang: en
+  brand:
+    logo: assets/brand-mark.svg
+    footer: Brimble pump watch | Proposal for Harbour Court
+slides:
+  - id: title
+    layout: title
+    title: Know before the water stops
+    kicker: Brimble pump watch
+    subtitle: A proposal for Harbour Court
+    art: { scene: scenes/vignette.ts, size: 0.5 }
+    notes: |
+      The art column is a scene module (scenes/vignette.ts): its whole timeline plays inside the first step.
+
+  - id: agenda
+    layout: agenda
+    tag: 30 minutes
+    title: What we will cover
+    current: 2
+    items:
+      - { label: What goes wrong today, icon: assets/icons/magnifying-glass-tilted-left.svg, minutes: 4 }
+      - { label: How Brimble listens to a pump, icon: assets/icons/control-knobs.svg, tag: Live demo, minutes: 10 }
+      - { label: What changed in the pilot, icon: assets/icons/chart-increasing.svg, minutes: 5 }
+      - { label: Plans and prices, icon: assets/icons/money-bag.svg, minutes: 4 }
+      - { label: Twelve weeks to all six buildings, icon: assets/icons/calendar.svg, minutes: 4 }
+      - { label: Your questions, icon: assets/icons/speech-balloon.svg, minutes: 3 }
+
+  - id: problem
+    layout: statement
+    tag: The problem
+    title: A pump warns you for weeks before it stops
+    text: Every pump that failed last year had been running hot for three weeks. Nobody was listening.
+    mark: Nobody was listening
+    sub: 14 breakdowns in a year, 9 of them at night
+    art: { src: assets/running-hot.svg, size: 0.3 }
+
+  - id: how
+    layout: bullets
+    tag: How it works
+    title: Three things happen before anyone has to climb down to the pump room
+    build: each
+    items:
+      - text: A sensor on each pump reads heat and vibration
+        icon: assets/icons/satellite-antenna.svg
+        sub: ["Every ten minutes, on its own battery"]
+      - text: Brimble learns what normal sounds like for that pump
+        icon: assets/icons/control-knobs.svg
+        mark: what normal sounds like
+      - text: The caretaker on duty gets one message
+        icon: assets/icons/bell.svg
+        sub: ["Which pump, what is wrong and how long it can wait"]
+
+  - id: thai
+    layout: bullets
+    tag: ภาษาไทย
+    title: ปั๊มน้ำที่บอกเราก่อนจะเสีย
+    items:
+      - text: ผู้ที่ดูแลอาคารรู้ก่อนที่น้ำจะหยุดไหล
+        mark: รู้ก่อน
+        sub: [ปั๊มทุกตัวส่งสัญญาณทุกสิบนาที]
+      - text: เซ็นเซอร์วัดความร้อนและแรงสั่นของปั๊ม
+        sub: [ใช้แบตเตอรี่ของตัวเอง ไม่ต้องเดินสายไฟ]
+      - text: แจ้งเตือนผู้ที่อยู่เวรทางโทรศัพท์ทันที
+        sub: [บอกว่าปั๊มตัวไหน เป็นอะไร และรอได้นานแค่ไหน]
+
+  - id: change
+    layout: columns
+    tag: What changes
+    title: From a logbook to a pump that reports itself
+    arrows: true
+    build: each
+    items:
+      - heading: Today
+        icon: assets/icons/clipboard.svg
+        text: A caretaker walks to every pump room
+        points: ["Once a week, by hand", A fault shows when the taps run dry]
+      - heading: With Brimble
+        icon: assets/icons/mobile-phone.svg
+        text: Each pump reports every ten minutes
+        points: [One message per fault, Sent to the person on duty]
+      - heading: What you measure
+        icon: assets/icons/stopwatch.svg
+        text: Hours without water, per building
+        points: [Breakdowns per quarter, Days from alert to repair]
+
+  - id: pilot
+    layout: stats
+    tag: Pilot
+    title: Six months in two buildings
+    items:
+      - { value: 21, suffix: " days", label: Warning before a breakdown, note: Median of five alerts, icon: assets/icons/alarm-clock.svg }
+      - { value: 0, label: Nights without water, note: Down from four the year before, icon: assets/icons/droplet.svg }
+      - { value: 38, suffix: "%", label: Lower repair cost, note: Parts replaced before they broke, icon: assets/icons/wrench.svg }
+      - { value: 24/7, label: On watch, note: No one has to be in the room, icon: assets/icons/satellite-antenna.svg }
+
+  - id: plans
+    layout: table
+    tag: Plans
+    title: One price per pump, and the sensor is included
+    build: rows
+    emphasis: 2
+    widths: [1.3, 1, 1, 1]
+    footnote: Prices are per pump and month, in an invented currency. Every figure on this page is made up for the gallery.
+    columns: [What you get, Watch, Watch and repair, Full care]
+    rows:
+      - [Sensor and alerts, Included, Included, Included]
+      - [Yearly pump check, "", Included, Included]
+      - [Repair within 48 hours, "", Included, Included]
+      - [Spare pump on site, "", "", Included]
+      - [Price per pump, "40", "65", "110"]
+
+  - id: rollout
+    layout: timeline
+    tag: Plan
+    title: Twelve weeks from the first sensor to all six buildings
+    total: 12
+    unit: W
+    build: each
+    phases:
+      - { label: Survey, from: 0, to: 2, note: Every pump room, icon: assets/icons/magnifying-glass-tilted-left.svg }
+      - { label: Install, from: 2, to: 8, note: One building a week, icon: assets/icons/toolbox.svg }
+      - { label: Learn, from: 4, to: 10, note: Two weeks per pump, icon: assets/icons/graduation-cap.svg }
+      - { label: Hand over, from: 10, to: 12, note: Your caretakers take over, icon: assets/icons/chequered-flag.svg }
+    milestones:
+      - { label: First alert live, at: 4 }
+      - { label: All six buildings, at: 10 }
+
+  - id: screen
+    layout: figure
+    tag: The product
+    title: One screen for the caretaker on duty
+    src: assets/screen.svg
+    caption: The pump list, with the pump that needs attention first at the top
+    spots:
+      - { x: 328, y: 226, w: 844, h: 102, label: The pump that runs hot }
+      - { x: 1216, y: 688, w: 328, h: 108, label: One tap sends the repair order }
+
+  - id: end
+    layout: end
+    title: Thank you
+    lines: [We welcome your questions, hello@brimble.example]
+    art: { src: assets/icons/handshake.svg, size: 0.3 }
+
+appendix:
+  - id: alert-path
+    layout: timeline
+    tag: Appendix
+    title: How an alert travels
+    phases:
+      - { label: Sense, note: Heat and vibration, icon: assets/icons/satellite-antenna.svg }
+      - { label: Compare, note: Against that pump's normal, icon: assets/icons/control-knobs.svg }
+      - { label: Alert, note: One message to the phone, icon: assets/icons/bell.svg }
+      - { label: Repair, note: Before it breaks, icon: assets/icons/wrench.svg }
+
+  - id: thai-columns
+    layout: columns
+    tag: ภาคผนวก
+    title: ก่อนและหลังใช้ระบบ
+    items:
+      - heading: วันนี้
+        text: ผู้ดูแลเดินตรวจปั๊มทุกสัปดาห์
+        points: [จดบันทึกด้วยมือ, รู้ว่าปั๊มเสียเมื่อน้ำไม่ไหล]
+      - heading: เมื่อใช้ระบบ
+        text: ปั๊มรายงานตัวเองทุกสิบนาที
+        points: [แจ้งเตือนครั้งเดียวต่อหนึ่งปัญหา, ส่งถึงผู้ที่อยู่เวร]

@@ -1,6 +1,6 @@
 // deck.yaml loader: validates a live deck and returns it with every file path made absolute.
 // Node code. Every error is a DeckSpecError whose message starts with "deck.yaml: " and names the slide and field.
-import { dirname, resolve } from "node:path";
+import { dirname, extname, resolve } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import { parse } from "yaml";
 
@@ -17,9 +17,16 @@ export interface SlideSpec {
   budget?: number;
   chrome: boolean;                // default true; default false for layout title and end
   appendix: boolean;
+  /** an art column beside the text (ART_LAYOUTS only); src or scene is absolute after loading */
+  art?: ArtSpec;
   /** layout fields (everything that is not a common field), or the scene's `params` */
   params: Record<string, unknown>;
 }
+/**
+ * A column of illustration beside a classic slide's text: a still picture (`src`) or a small scene module
+ * (`scene`, exporting mount(root, ctx)), exactly one of them. `size` is its share of the content width.
+ */
+export interface ArtSpec { src?: string; scene?: string; side: "right" | "left"; size: number }
 export interface DeckSpec {
   meta: { title: string; aspect: "16:9"; lang: string; theme?: string; brand?: { logo?: string; footer?: string } };
   slides: SlideSpec[];            // main then appendix
@@ -27,9 +34,20 @@ export interface DeckSpec {
 export interface LoadedDeck { spec: DeckSpec; path: string; dir: string }
 /** File-valued layout fields, as paths into params ("src", "items[].icon"). The loader makes them absolute. */
 export const LAYOUT_FILES: Record<LayoutName, string[]> = {
-  title: [], statement: [], bullets: [], table: [], columns: ["items[].icon"], stats: [], figure: ["src"],
-  timeline: [], agenda: [], end: [], video: ["src"],
+  title: [], statement: [], bullets: ["items[].icon"], table: [], columns: ["items[].icon"], stats: ["items[].icon"], figure: ["src"],
+  timeline: ["phases[].icon"], agenda: ["items[].icon"], end: [], video: ["src"],
 };
+/**
+ * Layout fields that hold text which is never drawn by itself: a `mark` is a phrase of its item's text. The text
+ * collection (text.ts) leaves them out.
+ */
+export const LAYOUT_MARKS: Partial<Record<LayoutName, string[]>> = { statement: ["mark"], bullets: ["items[].mark"] };
+/** The classic layouts with one text column, which take an `art` column beside it. */
+export const ART_LAYOUTS: LayoutName[] = ["title", "statement", "bullets", "stats", "agenda", "end"];
+/** What an `icon` or an `art.src` may be: an .svg is inlined and drawn in its own colours, the rest are pictures. */
+export const PICTURE_EXTS = [".svg", ".png", ".webp", ".jpg", ".jpeg"];
+/** `art` defaults and the range of `size` (a share of the content width). */
+export const ART_DEFAULTS = { side: "right", size: 0.36, min: 0.25, max: 0.5 } as const;
 /**
  * The longest footnote, in characters (code points): a loose cap, not a fit. At --fs-deck-small across the content
  * width, 140 Thai characters fit one line, but English text wraps from about 135; a wrapped footnote runs onto the
@@ -120,8 +138,14 @@ const obj = (req: Record<string, Check>, opt: Record<string, Check> = {}): Check
 const bullet: Check = (v, at, bad) => {
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return text(v, at, bad);
   if (!isObj(v)) bad(`${at} must be text or { text, sub }, got ${show(v)}`);
-  obj({ text }, { sub: list(text) })(v, at, bad);
+  obj({ text }, { sub: list(text), icon: text, mark: text })(v, at, bad);
 };
+/** A `mark` must be a phrase of the text it marks, character for character. */
+function markIn(mark: unknown, of: unknown, at: string, bad: Bad): void {
+  if (typeof mark === "string" && typeof of === "string" && !of.includes(mark)) {
+    bad(`${at}: the phrase ${show(mark)} is not in the text it marks (${show(of)}); a mark is an exact phrase of that text`);
+  }
+}
 /** A table cell: text, or "" for an empty cell. */
 const cell: Check = (v, at, bad) => {
   if (v !== "") text(v, at, bad);
@@ -147,8 +171,22 @@ type Phase = { from?: number; to?: number };
 
 const LAYOUTS: Record<LayoutName, LayoutDef> = {
   title: { req: {}, opt: { subtitle: text, kicker: text } },
-  statement: { req: { text }, opt: { sub: text } },
-  bullets: { req: { items: list(bullet, 1, 8) }, opt: { build: BUILD } },
+  statement: {
+    req: { text },
+    opt: { sub: text, mark: text },
+    rules(p, bad) {
+      markIn(p.mark, p.text, "mark", bad);
+    },
+  },
+  bullets: {
+    req: { items: list(bullet, 1, 8) },
+    opt: { build: BUILD },
+    rules(p, bad) {
+      (p.items as unknown[]).forEach((it, i) => {
+        if (isObj(it)) markIn(it.mark, it.text, `items[${i}].mark`, bad);
+      });
+    },
+  },
   table: {
     req: { columns: list(text, 2, 6), rows: list(list(cell, 0)) },
     opt: { build: oneOf("all", "rows"), emphasis: whole, widths: list(positive) },
@@ -166,7 +204,7 @@ const LAYOUTS: Record<LayoutName, LayoutDef> = {
     opt: { build: BUILD, arrows: bool },
   },
   stats: {
-    req: { items: list(obj({ value: textOrNumber, label: text }, { prefix: text, suffix: text, decimals: whole, note: text }), 1, 4) },
+    req: { items: list(obj({ value: textOrNumber, label: text }, { prefix: text, suffix: text, decimals: whole, note: text, icon: text }), 1, 4) },
     opt: { build: BUILD },
   },
   figure: {
@@ -174,7 +212,7 @@ const LAYOUTS: Record<LayoutName, LayoutDef> = {
     opt: { caption: text, spots: list(obj({ x: nonNeg, y: nonNeg, w: positive, h: positive }, { label: text })) },
   },
   timeline: {
-    req: { phases: list(obj({ label: text }, { from: nonNeg, to: nonNeg, note: text }), 2, 8) },
+    req: { phases: list(obj({ label: text }, { from: nonNeg, to: nonNeg, note: text, icon: text }), 2, 8) },
     opt: { total: positive, unit: text, milestones: list(obj({ label: text, at: nonNeg })), build: BUILD },
     rules(p, bad) {
       const phases = p.phases as Phase[];
@@ -195,7 +233,7 @@ const LAYOUTS: Record<LayoutName, LayoutDef> = {
     },
   },
   agenda: {
-    req: { items: list(obj({ label: text }, { tag: text, minutes: positive }), 2, 12) },
+    req: { items: list(obj({ label: text }, { tag: text, minutes: positive, icon: text }), 2, 12) },
     opt: { current: number((n) => Number.isInteger(n) && n >= 1, "an item number from 1") },
     rules(p, bad) {
       const n = (p.items as unknown[]).length;
@@ -257,8 +295,11 @@ function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, 
   const def = hasLayout ? LAYOUTS[layout] : undefined;
   const own = def ? [...Object.keys(def.req), ...Object.keys(def.opt)] : ["params"];
   const kind = def ? `layout ${layout}` : "a scene slide";
-  unknownKeys(o, [...COMMON_KEYS, def ? "layout" : "scene", ...own], "", bad,
-    `${kind} takes ${own.length ? own.join(", ") : "no fields of its own"}; every slide takes ${Object.keys(COMMON).join(", ")}`);
+  const takesArt = hasLayout && ART_LAYOUTS.includes(layout);
+  unknownKeys(o, [...COMMON_KEYS, def ? "layout" : "scene", ...own, ...(takesArt ? ["art"] : [])], "", bad,
+    o.art !== undefined && !takesArt
+      ? `art is for the layouts with one text column: ${ART_LAYOUTS.join(", ")}`
+      : `${kind} takes ${[...own, ...(takesArt ? ["art"] : [])].join(", ") || "no fields of its own"}; every slide takes ${Object.keys(COMMON).join(", ")}`);
   fields(o, {}, COMMON, "", bad);
 
   const slide: SlideSpec = {
@@ -271,7 +312,11 @@ function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, 
   if (o.title !== undefined) slide.title = o.title as string;
   if (o.tag !== undefined) slide.tag = o.tag as string;
   if (o.notes !== undefined) slide.notes = o.notes as string;
-  if (o.footnote !== undefined) slide.footnote = o.footnote as string;
+  if (o.footnote !== undefined) {
+    // the page frame draws the footnote: a slide without one has nowhere to put it
+    if (!slide.chrome) bad(`footnote needs the page frame, and this slide has none (chrome: false${o.chrome === undefined ? `, the default for layout ${layout}` : ""}): remove the footnote or set chrome: true`);
+    slide.footnote = o.footnote as string;
+  }
   if (o.budget !== undefined) slide.budget = o.budget as number;
 
   if (!def) {
@@ -294,10 +339,35 @@ function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, 
     eachAt(slide.params, path, "", (holder, key, at) => {
       const file = resolve(dir, holder[key] as string);
       if (!isFile(file)) bad(`${at}: file not found: ${file}`);
+      if (key === "icon") picture(file, at, bad);
       holder[key] = file;
     });
   }
+  if (takesArt && !absent(o.art)) slide.art = loadArt(o.art, dir, bad);
   return slide;
+}
+
+/** `file` is a picture an icon or an art column can show. */
+function picture(file: string, at: string, bad: Bad): void {
+  if (!PICTURE_EXTS.includes(extname(file).toLowerCase())) bad(`${at}: must be a picture (${PICTURE_EXTS.join(" ")}), got ${file}`);
+}
+
+/** The `art` field: exactly one of src and scene (made absolute, the file must exist), side and size with their defaults. */
+function loadArt(raw: unknown, dir: string, bad: Bad): ArtSpec {
+  const D = ART_DEFAULTS;
+  obj({}, {
+    src: text, scene: text, side: oneOf("right", "left"),
+    size: number((n) => n >= D.min && n <= D.max, `a share of the content width from ${D.min} to ${D.max}`),
+  })(raw, "art", bad);
+  const a = raw as Rec;
+  if ((a.src === undefined) === (a.scene === undefined)) bad("art: give either src (a picture) or scene (a module exporting mount), one of them");
+  const art: ArtSpec = { side: (a.side as ArtSpec["side"] | undefined) ?? D.side, size: (a.size as number | undefined) ?? D.size };
+  const key = a.src !== undefined ? "src" : "scene";
+  const file = resolve(dir, a[key] as string);
+  if (!isFile(file)) bad(`art.${key}: file not found: ${file}`);
+  if (key === "src") picture(file, "art.src", bad);
+  art[key] = file;
+  return art;
 }
 
 /** A path from meta, resolved against the deck folder; the file must exist. */
