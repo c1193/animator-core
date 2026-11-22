@@ -52,3 +52,25 @@ slides:
       - { value: -12, label: Change, note: Since last year }
       - { value: -3.5, label: Drift, suffix: "%" }
       - { value: 42, label: Count, prefix: "~" }
+
+  # a real layout that must check clean: a table that fills the content box, with a footnote under it. The footnote
+  # takes its own row above the footer, and the content box ends above that row, so the table steps down to fit it
+  - id: noted
+    layout: table
+    title: A full table with a footnote
+    footnote: "Figures are invented for this fixture, rounded to the nearest whole unit"
+    columns: [Fruit, Colour, Season, Weight]
+    rows:
+      - [Apple, Red or green, Autumn, 180 g]
+      - [Pear, Green or yellow, Autumn, 170 g]
+      - [Plum, Purple, Late summer, 60 g]
+      - [Cherry, Dark red, Early summer, 8 g]
+      - [Quince, Golden yellow, Late autumn, 300 g]
+      - [Fig, Purple or green, Late summer, 50 g]
+      - [Peach, Orange and pink, Summer, 150 g]
+      - [Apricot, Orange, Early summer, 40 g]
+
+  # the kit's iso parts (seams and rim exempt) and a visible 1 px rule in the same SVG (reported)
+  - id: iso
+    scene: scenes/iso.ts
+    title: Iso parts and a thin rule

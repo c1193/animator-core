@@ -2,7 +2,9 @@ import { test, expect } from "bun:test";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveAssets } from "../../src/deck/media.ts";
 import { DeckSpecError, LAYOUT_NAMES, loadDeck } from "../../src/deck/spec.ts";
+import { collectStrings } from "../../src/deck/text.ts";
 
 const F = new URL("../fixtures/deck/", import.meta.url).pathname;
 const BASIC = join(F, "basic");
@@ -200,6 +202,30 @@ slides:
     expect(cols.params.items).toEqual([{ heading: "Left", icon: join(tmp, "icons/a.svg") }, { heading: "Right", icon: PIC }]);
     expect(pulse.scene).toBe(PULSE);
     await expect(loadDeck(join(tmp, "missing.yaml"))).rejects.toThrow(/slide "cols": items\[1\]\.icon: file not found/);
+  });
+});
+
+test("footnote is a common field and lands on SlideData", async () => {
+  const note = "Source: an invented survey of 40 teams, 2026";
+  const at = (n: number) => `${META}slides:\n  - { id: a, layout: statement, text: Hi, footnote: "${"x".repeat(n)}" }\n`;
+  await inTemp({
+    "deck.yaml": `${META}slides:\n  - { id: a, layout: statement, text: Hi, footnote: "${note}" }\n  - { id: b, scene: ${PULSE}, footnote: A scene note }\n  - { id: c, layout: statement, text: Bye }\n`,
+    "max.yaml": at(140),
+    "long.yaml": at(141),
+    "num.yaml": `${META}slides:\n  - { id: a, layout: statement, text: Hi, footnote: 7 }\n`,
+  }, async (tmp) => {
+    const deck = await loadDeck(join(tmp, "deck.yaml"));
+    const [a, b, c] = deck.spec.slides;
+    expect([a.footnote, b.footnote, c.footnote]).toEqual([note, "A scene note", undefined]);
+    expect(a.params).toEqual({ text: "Hi" });
+    expect(b.params).toEqual({});
+    const { slides } = await resolveAssets(deck);
+    expect(slides.map((s) => s.footnote)).toEqual([note, "A scene note", undefined]);
+    // on screen text: segmented at build like the title and tag
+    expect(await collectStrings(deck)).toEqual(expect.arrayContaining([note, "A scene note"]));
+    expect((await loadDeck(join(tmp, "max.yaml"))).spec.slides[0].footnote).toHaveLength(140);
+    await expect(loadDeck(join(tmp, "long.yaml"))).rejects.toThrow(/slide "a": footnote must be at most 140 characters, got 141/);
+    await expect(loadDeck(join(tmp, "num.yaml"))).rejects.toThrow(/slide "a": footnote must be text, got 7: quote it/);
   });
 });
 

@@ -15,6 +15,7 @@ import { createDeckText } from "./text.ts";
 import type { DeckData, Driver, SlideCtx, SlideModule, SlideResult } from "./types.ts";
 
 export interface DeckHandle {
+  /** Resolves when the first frame is on screen (opened with no hash: the first slide at time 0, its build starting). */
   ready: Promise<void>;
   slides: { id: string; holds: number; appendix: boolean }[];
   state(): { slide: number; hold: number; playing: boolean; id: string };
@@ -30,7 +31,10 @@ export interface DeckHandle {
 export interface DeckOptions {
   /** ms clock for key presses (default performance.now) */
   now?: () => number;
-  /** read the position from location.hash at start and write it after every settle (default true) */
+  /**
+   * read the position from location.hash at start and write it after every settle (default true). With no hash to
+   * read, the first slide plays its build from time 0 instead of settling at its first hold.
+   */
   hash?: boolean;
   /** listen to keys on window (default true) */
   keys?: boolean;
@@ -131,7 +135,7 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   let epoch = 0;
   /** The driver whose playTo is in flight. */
   let inFlight: Driver | null = null;
-  /** The slide-change fades in flight; end() resolves their promises. */
+  /** The slide-change fade in flight; end() shows the incoming slide and resolves its promise. */
   let swap: { tl: Timeline; end(): void } | null = null;
 
   const report = (e: unknown) => console.error("deck:", e);
@@ -154,7 +158,7 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       if (!mod) throw new Error(`no module "${key}"`);
       const ctx: SlideCtx = {
         size: { ...data.size }, aspect: data.aspect, safe: { ...safe },
-        content: slide.chrome ? { ...FRAME.content } : { ...safeBox },
+        content: !slide.chrome ? { ...safeBox } : slide.footnote ? { ...FRAME.contentNoted } : { ...FRAME.content },
         text, camera: createCamera(world, data.size), gsap, params: slide.params,
         slide: { id: slide.id, title: slide.title, tag: slide.tag }, brand: data.brand,
       };
@@ -216,7 +220,7 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
 
   const holdTime = (m: Mounted, hold: number) => m.holds[Math.min(Math.max(0, hold), m.holds.length - 1)]!;
 
-  /** Cancels the playTo in flight and completes the fades at once. */
+  /** Cancels the playTo in flight and completes the swap fade at once. */
   function stopFlight(): void {
     const d = inFlight;
     inFlight = null;
@@ -231,36 +235,30 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
 
   /**
    * swap, in sequence so that two slides' text is never on screen at once: `out` fades 1 → 0 over MOTION.swapOut
-   * while `inn` stays hidden; at MOTION.swapDelay (= swapOut) `out` is hidden, `inn` is shown and fades 0 → 1 over
-   * swapOut (its page frame comes in with it) and `delay` resolves (the caller starts its timeline); `done` at the end.
+   * while `inn` stays hidden; then `out` is hidden and `inn` (the current slide) shown at once, page frame and all:
+   * no fade-in, its own build is its entrance. The promise resolves then (the caller starts its timeline).
    */
-  function startSwap(out: Mounted, inn: Mounted): { delay: Promise<void>; done: Promise<void> } {
+  function startSwap(out: Mounted, inn: Mounted): Promise<void> {
     let go!: () => void;
-    let end!: () => void;
-    const delay = new Promise<void>((r) => { go = r; });
-    const done = new Promise<void>((r) => { end = r; });
+    const shown = new Promise<void>((r) => { go = r; });
     out.root.style.visibility = "visible";
     out.root.style.opacity = "1";
     inn.root.style.visibility = "hidden";
     inn.root.style.opacity = "0";
+    const end = () => {
+      showOnly(cur);
+      go();
+    };
     const tl = gsap.timeline({
       onComplete: () => {
         if (swap?.tl !== tl) return;
         swap = null;
-        showOnly(cur);
-        go();
         end();
       },
     });
-    tl.to(out.root, { opacity: 0, duration: MOTION.swapOut, ease: "none" }, 0)
-      .call(() => {
-        out.root.style.visibility = "hidden";
-        inn.root.style.visibility = "visible";
-        go();
-      }, undefined, MOTION.swapDelay)
-      .to(inn.root, { opacity: 1, duration: MOTION.swapOut, ease: "none" }, MOTION.swapDelay);
-    swap = { tl, end: () => { showOnly(cur); go(); end(); } };
-    return { delay, done };
+    tl.to(out.root, { opacity: 0, duration: MOTION.swapOut, ease: "none" }, 0);
+    swap = { tl, end };
+    return shown;
   }
 
   /** After a step settles: keep the previous and next slides mounted (and only them), then record the position. */
@@ -282,19 +280,17 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     });
   }
 
-  /** Animates to `to`: within the slide, or into the next slide from its time 0 (with the swap fades). */
+  /** Animates to `to`: within the slide, or into the next slide from its time 0 (after the swap fade). */
   async function play(to: Pos): Promise<void> {
     const my = ++epoch;
     stopFlight();
-    let fades: { delay: Promise<void>; done: Promise<void> } | null = null;
     if (to.slide !== cur) {
       const out = mounted.get(cur);
       const m = setCurrent(to.slide);
       await m.driver.settle(0);
       if (my !== epoch) return;
       if (data.slides[to.slide]!.transition === "swap" && out) {
-        fades = startSwap(out, m);
-        await fades.delay;
+        await startSwap(out, m);
         if (my !== epoch) return;
       } else {
         showOnly(to.slide);
@@ -305,10 +301,6 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     await m.driver.playTo(holdTime(m, to.hold));
     if (my !== epoch) return;
     inFlight = null;
-    if (fades) {
-      await fades.done;
-      if (my !== epoch) return;
-    }
     nav = reduce(nav, { type: "settled" }, navDeck).state;
     settledAt(to);
   }
@@ -430,10 +422,27 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     stage = createStage(host, data.size);
     overview = opts.overview?.(handle);
     const pos = opts.hash !== false ? parseHash(win.location.hash, slides) : { slide: 0, hold: 0 };
-    nav = initialState(pos);
-    await jumpTo(pos);
+    // opened with no hash: the first slide plays its build to its first hold; a hash (a link, a reload) settles at once
+    const opening = opts.hash !== false && win.location.hash.replace(/^#/, "") === "";
+    if (!opening) {
+      nav = initialState(pos);
+      await jumpTo(pos);
+      started = true;
+      listen();
+      return;
+    }
+    nav = { ...initialState(pos), playing: { from: pos } };
+    const m = setCurrent(pos.slide);
+    await m.driver.settle(0);
+    showOnly(pos.slide);
     started = true;
     listen();
+    // the build starts on the next GSAP tick: a timeline started now would count the mount's busy time as played
+    // (lagSmoothing(0)) and skip that much of it. A key pressed first supersedes it (a new epoch).
+    const my = epoch;
+    gsap.ticker.add(() => {
+      if (my === epoch) play(pos).catch(report);
+    }, true);
   }
 
   const handle: DeckHandle = {

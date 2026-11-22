@@ -1,5 +1,5 @@
-// The page frame the runtime draws on every slide with chrome: tag chip, title, footer text, page number and
-// brand logo, each in its FRAME slot so they never move between slides. Static: it fades with its slide.
+// The page frame the runtime draws on every slide with chrome: tag chip, title, footnote, footer text, page number
+// and brand logo, each in its FRAME slot so they never move between slides. Static: it fades with its slide.
 // Browser code. Every string goes through the text helper; text elements are blocks, never flex containers.
 import { logo } from "../../kit/logo.ts";
 import { htmlEl, n3, type Box } from "../../kit/util.ts";
@@ -13,7 +13,7 @@ const LOGO_GAP = 24;
 const slot = (b: Box, cls: string): HTMLDivElement =>
   htmlEl("div", `left:${n3(b.x)}px;top:${n3(b.y)}px;width:${n3(b.w)}px;height:${n3(b.h)}px`, cls);
 
-/** Static page frame for one slide: title, tag chip, footer text and brand logo. Returns the element (class "deck-chrome"). */
+/** Static page frame for one slide: title, tag chip, footnote, footer text and brand logo. Returns the element (class "deck-chrome"). */
 export function renderChrome(slide: SlideData, brand: DeckData["brand"], text: TextHelper, index: { n: number; of: number } | null): HTMLElement {
   const el = htmlEl("div", "", "deck-chrome");
   if (slide.tag) {
@@ -27,6 +27,11 @@ export function renderChrome(slide: SlideData, brand: DeckData["brand"], text: T
     const title = slot(FRAME.title, "deck-title");
     text.th(title, slide.title);
     el.append(title);
+  }
+  if (slide.footnote) {
+    const note = slot(FRAME.footnote, "deck-footnote");
+    text.th(note, slide.footnote);
+    el.append(note);
   }
 
   const f = FRAME.footer;

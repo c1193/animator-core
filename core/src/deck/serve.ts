@@ -1,8 +1,8 @@
 // `anim deck serve`: build the deck, serve the build with serveDir and, while editing, rebuild on every change in
 // the deck folder and reload the open page. Node code.
-// Known limit (Bun 1.3.11, Linux): the recursive watch reports a folder created after it started, but not the files
-// later written inside it. Creating the folder rebuilds once; edits in it need a restart of serve.
-import { watch, type FSWatcher } from "node:fs";
+// Bun 1.3.11 (Linux): the recursive watch reports a folder created after it started, but not the files later written
+// inside it. So an event that names a folder starts a fresh recursive watch, which takes the new folder in.
+import { statSync, watch, type FSWatcher } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { DeckBuild } from "./build.ts";
@@ -76,19 +76,45 @@ export async function serveDeck(
     running ??= loop();
   };
 
+  const isDir = (path: string) => {
+    try {
+      return statSync(path).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const failed = (e: unknown) => server.broadcast("error", `watching ${deckDir} failed: ${e instanceof Error ? e.message : String(e)}`);
   let watcher: FSWatcher;
-  try {
-    watcher = watch(deckDir, { recursive: true }, (_event, name) => {
-      const top = name === null ? undefined : String(name).split(/[\\/]/)[0];
+  /** A recursive watch of the deck folder. An event that names a folder hands over to a fresh watch (rearm). */
+  const arm = (): FSWatcher => {
+    const w = watch(deckDir, { recursive: true }, (_event, name) => {
+      const rel = name === null ? undefined : String(name);
+      const top = rel?.split(/[\\/]/)[0];
       if (top !== undefined && IGNORED.has(top)) return;
+      if (rel !== undefined && isDir(join(deckDir, rel))) rearm();
       clearTimeout(timer);
       timer = setTimeout(kick, DEBOUNCE_MS);
     });
+    w.on("error", failed);
+    return w;
+  };
+  /** The new watch first, then the old one closed: nothing goes unwatched in between (a change seen twice is one build). */
+  const rearm = () => {
+    if (stopped) return;
+    try {
+      const next = arm();
+      watcher.close();
+      watcher = next;
+    } catch (e) {
+      failed(e);
+    }
+  };
+  try {
+    watcher = arm();
   } catch (e) {
     await server.stop();
     throw e;
   }
-  watcher.on("error", (e: Error) => server.broadcast("error", `watching ${deckDir} failed: ${e.message}`));
 
   return {
     server,

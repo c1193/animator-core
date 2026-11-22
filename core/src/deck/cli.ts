@@ -30,7 +30,8 @@ Commands:
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)
                 check: output folder (default: <deck dir>/out/check); its earlier stills are removed
-  --slide <id>  check: that slide only (its stills, and a contact sheet and PDF of it alone)
+  --slide <id>  check: that slide only: its stills are replaced, the other stills, contact.png and deck.pdf
+                of an earlier full run are left as they are
   --port N      serve: port on 127.0.0.1 (default: any free port)
   --no-watch    serve: no rebuild and no reload client, only the static server
   -h, --help    show this help

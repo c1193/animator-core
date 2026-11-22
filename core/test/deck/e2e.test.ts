@@ -10,6 +10,8 @@ import { buildDeck, type DeckBuild } from "../../src/deck/build.ts";
 import { launchBrowser, openDeck, type DeckMode, type OpenDeck } from "./e2e.ts";
 
 const BASIC = resolve(import.meta.dir, "../fixtures/deck/basic/deck.yaml");
+/** A first slide of one 2 s step that writes its timeline time into its root (data-t). */
+const OPENING = resolve(import.meta.dir, "../fixtures/deck/opening/deck.yaml");
 /** Per test: a page load, real-time steps and, for the idle cursor, 2 s of waiting. */
 const T = 20_000;
 
@@ -29,10 +31,12 @@ type W = Window & {
 
 let work: string;
 let build: DeckBuild;
+let opening: DeckBuild;
 let browser: Browser;
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "deck-e2e-"));
   build = await buildDeck(BASIC, join(work, "basic"));
+  opening = await buildDeck(OPENING, join(work, "opening"));
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
@@ -42,6 +46,9 @@ afterAll(async () => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const state = (page: Page) => page.evaluate(() => (window as unknown as W).__deck.state());
+const notPlaying = (page: Page) => page.waitForFunction(() => !(window as unknown as W).__deck.state().playing, { timeout: 5000, polling: 20 });
+/** The opening fixture's slide clock: the time its first slide's timeline is at, from its root's data-t. */
+const clock = (page: Page) => page.evaluate(() => Number((document.querySelector('.seq[data-seq="clock"] .world') as HTMLElement).dataset.t));
 
 /** Starts the recorder (awaited: it must be in place before the key is sent). */
 function record(page: Page, watch: string[] = []): Promise<void> {
@@ -82,8 +89,8 @@ const ROWS = '.seq[data-seq="compare"] .l-tr';
 
 describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
   /** A fresh page on the deck (plus `suffix`); fails the test on any error the page reported, then closes it. */
-  async function withDeck(suffix: string, fn: (d: OpenDeck) => Promise<void>): Promise<void> {
-    const d = await openDeck(build, mode, { browser, suffix });
+  async function withDeck(suffix: string, fn: (d: OpenDeck) => Promise<void>, deck = build): Promise<void> {
+    const d = await openDeck(deck, mode, { browser, suffix });
     try {
       await fn(d);
       expect(d.errors).toEqual([]);
@@ -100,9 +107,29 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     expect(fonts.check).toBe(true);
     expect(fonts.loaded).toContain("Anuphan");
     expect(fonts.loaded).toContain("IBM Plex Sans Thai");
+    await notPlaying(page);                                      // with no hash the title slide plays its build first
     expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "title" });
     expect(await styles(page, '.seq[data-seq="title"]')).toEqual(["1 visible"]);
   }), T);
+
+  test("opening with no hash plays the first slide's build", async () => {
+    for (const suffix of ["", "#"]) {
+      await withDeck(suffix, async ({ page }) => {
+        // ready: the frame at time 0 is on screen and the first step is in flight
+        expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: true, id: "clock" });
+        expect(await clock(page)).toBeLessThan(1.5);
+        if (suffix === "#") return;
+        await notPlaying(page);
+        expect(await clock(page)).toBe(2);                       // the first hold
+        expect(await page.evaluate(() => location.hash)).toBe("#clock/1");
+      }, opening);
+    }
+  }, T);
+
+  test("opening with a hash settles at once", () => withDeck("#clock/1", async ({ page }) => {
+    expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "clock" });
+    expect(await clock(page)).toBe(2);
+  }, opening), T);
 
   test("ArrowRight plays in real time to the next hold and stops there", () => withDeck("#points/1", async ({ page }) => {
     expect(await styles(page, ITEMS)).toEqual(["1 visible", "0 hidden", "0 hidden"]);
@@ -170,6 +197,8 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     const samples = await page.evaluate(() => (window as unknown as { __samples: number[][] }).__samples);
     expect(samples.length).toBeGreaterThanOrEqual(10);
     expect(samples.filter(([o, n]) => o! > 0.05 && n! > 0.05)).toEqual([]);
+    // the new slide's root does not fade in: hidden, then shown at once (its own build is the entrance)
+    expect(samples.filter(([, n]) => n! !== 0 && n! !== 1)).toEqual([]);
     const firstNew = samples.findIndex(([, n]) => n! > 0.05);
     expect(firstNew).toBeGreaterThan(0);
     expect(samples.slice(0, firstNew).some(([o]) => o! > 0.05 && o! < 0.95)).toBe(true);

@@ -292,6 +292,35 @@ test("a change in the deck folder triggers one rebuild and a reload event", asyn
   }
 }, 20000);
 
+test("a file in a folder created after serve started triggers a rebuild", async () => {
+  const deck = copyDeck("fresh");
+  const builds: (DeckBuild | Error)[] = [];
+  const s = await serveDeck(deck, { onBuild: (r) => builds.push(r) });
+  /** Waits until no build has arrived for 600 ms (four times the debounce) and returns the count. */
+  const quiet = async () => {
+    let n = builds.length;
+    for (;;) {
+      await Bun.sleep(600);
+      if (builds.length === n) return n;
+      n = builds.length;
+    }
+  };
+  try {
+    const dir = join(dirname(deck), "fresh", "deeper");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "note.txt"), "one");
+    await until("the rebuild for the new folder", () => builds.length >= 2, 3000);
+    const n = await quiet();
+    // Bun 1.3.11 does not watch inside a folder made after the watch started: serve watches again when one appears
+    writeFileSync(join(dir, "note.txt"), "two");
+    await until("the rebuild for the edit inside it", () => builds.length > n, 3000);
+    expect(await quiet()).toBe(n + 1);
+    expect(builds.every(isBuild)).toBe(true);
+  } finally {
+    await s.stop();
+  }
+}, 20000);
+
 test("a rebuild reads an edited scene's texts afresh", async () => {
   const deck = copyDeck("texts");
   const builds: (DeckBuild | Error)[] = [];

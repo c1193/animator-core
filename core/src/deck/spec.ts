@@ -11,6 +11,8 @@ export interface SlideSpec {
   layout?: LayoutName;
   scene?: string;                 // absolute path after loading
   title?: string; tag?: string; notes?: string;
+  /** one short line the page frame draws above the footer (at most 140 characters) */
+  footnote?: string;
   transition: "swap" | "cut";     // default "swap"
   budget?: number;
   chrome: boolean;                // default true; default false for layout title and end
@@ -28,6 +30,12 @@ export const LAYOUT_FILES: Record<LayoutName, string[]> = {
   title: [], statement: [], bullets: [], table: [], columns: ["items[].icon"], stats: [], figure: ["src"],
   timeline: [], agenda: [], end: [], video: ["src"],
 };
+/**
+ * The longest footnote, in characters (code points): a loose cap, not a fit. At --fs-deck-small across the content
+ * width, 140 Thai characters fit one line, but English text wraps from about 135; a wrapped footnote runs onto the
+ * footer and `anim deck check` reports it (text-overflow, overlap).
+ */
+const FOOTNOTE_MAX = 140;
 export class DeckSpecError extends Error {
   override name = "DeckSpecError";
 }
@@ -59,6 +67,12 @@ const text: Check = (v, at, bad) => {
   if (absent(v)) bad(`${at} is required`);
   if (typeof v === "number" || typeof v === "boolean") bad(`${at} must be text, got ${v}: quote it ("${v}")`);
   bad(`${at} must be a non-empty string, got ${show(v)}`);
+};
+/** Text of at most `max` characters. */
+const shortText = (max: number): Check => (v, at, bad) => {
+  text(v, at, bad);
+  const n = [...(v as string)].length;
+  if (n > max) bad(`${at} must be at most ${max} characters, got ${n}`);
 };
 const number = (ok: (n: number) => boolean, what: string): Check => (v, at, bad) => {
   if (!isNum(v) || !ok(v)) bad(`${at} must be ${what}, got ${show(v)}`);
@@ -200,7 +214,9 @@ const LAYOUTS: Record<LayoutName, LayoutDef> = {
 /** Layouts whose `title` (a common field) is required. */
 const TITLED: LayoutName[] = ["title", "end"];
 
-const COMMON: Record<string, Check> = { title: text, tag: text, notes: text, transition: oneOf("swap", "cut"), budget: positive, chrome: bool };
+const COMMON: Record<string, Check> = {
+  title: text, tag: text, notes: text, footnote: shortText(FOOTNOTE_MAX), transition: oneOf("swap", "cut"), budget: positive, chrome: bool,
+};
 const COMMON_KEYS = ["id", ...Object.keys(COMMON)];
 
 /**
@@ -255,6 +271,7 @@ function loadSlide(raw: unknown, label: string, appendix: boolean, dir: string, 
   if (o.title !== undefined) slide.title = o.title as string;
   if (o.tag !== undefined) slide.tag = o.tag as string;
   if (o.notes !== undefined) slide.notes = o.notes as string;
+  if (o.footnote !== undefined) slide.footnote = o.footnote as string;
   if (o.budget !== undefined) slide.budget = o.budget as number;
 
   if (!def) {

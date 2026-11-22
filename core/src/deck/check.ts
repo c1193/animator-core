@@ -2,7 +2,9 @@
 // for every slide and hold, awaits __deck.goto(), lets the slide's images decode, runs the deck audit (__deck.audit)
 // and writes a still. Then contact.png (the last-hold still of each slide, 5 per row, numbered) and deck.pdf (one
 // 1920×1080 page per slide, its last-hold still), both laid out by the same Chrome. Node code; prints nothing (the CLI
-// prints the issues). The out folder holds the last run only: its earlier stills are removed first.
+// prints the issues). The out folder holds the last run only: its earlier stills are removed first. With o.slide only
+// that slide is checked: its earlier stills are replaced, and the other stills, contact.png and deck.pdf are left as
+// an earlier full run wrote them.
 import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -11,10 +13,13 @@ import { launchBrowser, openDeck } from "./browser.ts";
 import { buildDeck } from "./build.ts";
 import type { DeckIssue } from "./runtime/audit.ts";
 
+/** contact and pdf: their paths in the out folder (with o.slide, an earlier full run's, not written by this one). */
 export interface DeckCheck { issues: DeckIssue[]; stills: string[]; contact: string; pdf: string }
 
 /** A still's name: <NN>-<slide id>-h<k>.png (NN the slide's number, k its hold, both from 1). */
 const STILL = /^\d{2,}-[a-z0-9][a-z0-9-]*-h\d+\.png$/;
+/** The stills of slide `id`, whatever its number and holds were when they were written. */
+const stillOf = (id: string) => new RegExp(`^\\d{2,}-${id}-h\\d+\\.png$`);
 /** Contact sheet: thumbnails at a fifth of the stage, 5 per row. */
 const SHEET = { perRow: 5, w: 384, h: 216, gap: 24, pad: 32, caption: 44 };
 /** Nothing that blinks or moves on its own clock in a still (the stage has neither; a scene might). */
@@ -82,7 +87,8 @@ export async function checkDeck(deckPath: string, outDir?: string, o: { slide?: 
 
       const stillsDir = join(out, "stills");
       await mkdir(stillsDir, { recursive: true });
-      for (const f of await readdir(stillsDir)) if (STILL.test(f)) await rm(join(stillsDir, f));
+      const earlier = o.slide === undefined ? STILL : stillOf(o.slide);
+      for (const f of await readdir(stillsDir)) if (earlier.test(f)) await rm(join(stillsDir, f));
 
       const issues: DeckIssue[] = [];
       const stills: string[] = [];
@@ -101,6 +107,9 @@ export async function checkDeck(deckPath: string, outDir?: string, o: { slide?: 
         last.push({ label: `${nn} ${s.id}`, file: stills[stills.length - 1]! });
       }
       if (d.errors.length) throw new Error(`the deck reported errors while it was checked:\n${d.errors.join("\n")}`);
+      const contact = join(out, "contact.png");
+      const pdf = join(out, "deck.pdf");
+      if (o.slide !== undefined) return { issues, stills, contact, pdf };
 
       // the sheets are pages of the built folder (its fonts.css), with copies of the last-hold stills
       const sheets = join(build.dir, "check");
@@ -132,8 +141,6 @@ img { display: block; width: 1920px; height: 1080px; break-after: page; }
 img:last-child { break-after: auto; }`,
       ));
 
-      const contact = join(out, "contact.png");
-      const pdf = join(out, "deck.pdf");
       await withSheet(browser, `${d.base}check/contact.html`, sheet, (p) => p.screenshot({ path: contact as `${string}.png`, type: "png" }));
       await withSheet(browser, `${d.base}check/pdf.html`, { w: 1920, h: 1080 }, (p) =>
         p.pdf({ path: pdf, width: "1920px", height: "1080px", printBackground: true, preferCSSPageSize: true }));

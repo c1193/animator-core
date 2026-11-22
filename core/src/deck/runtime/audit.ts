@@ -1,7 +1,9 @@
 // Deck self-audit (browser side) of the frame on screen: the frame audit of the video path (core/src/runtime/audit.ts,
 // reused unchanged and unfiltered) plus the deck's own checks on the current slide, its page frame included:
 // - text-too-small: visible text whose size on screen is below 28 px (the legibility floor at 1920×1080);
-// - line-too-thin: a visible border, or an SVG stroke, thinner than 2 px on screen;
+// - line-too-thin: a visible border, or an SVG stroke, thinner than 2 px on screen. Not lines: a border side whose colour
+//   is fully transparent, a seam (a filled shape's stroke in its own fill colour, which only closes the gaps between
+//   faces), and the strokes inside the kit's iso parts (frozen kit: their 1.6 px rim is an accepted exception);
 // - overlap: two visible text holders whose glyph boxes lie on top of each other.
 // Glyph boxes are the fonts' full height (1.65 em for IBM Plex Sans Thai, 1.3 em for Anuphan): the room Thai marks
 // above and below a line take. So a line-height below that is reported twice over: the frame audit's text-overflow
@@ -31,6 +33,10 @@ const HTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
 /** SVG elements that draw a stroke, and the containers whose content is never drawn as it is. */
 const SHAPES = new Set(["path", "line", "polyline", "polygon", "rect", "circle", "ellipse", "text"]);
+/** Filled shapes whose stroke may be a seam (a line or polyline is a stroke first, whatever its fill). */
+const FILLED = new Set(["path", "polygon", "rect", "circle", "ellipse"]);
+/** The kit's iso parts (core/src/kit/iso.ts), each drawn whole by the kit; not .k-iso-scene, which holds any part. */
+const KIT_ISO = ".k-iso-block, .k-iso-tile, .k-building, .k-server, .k-desk, .k-factory, .k-tree";
 const NOT_DRAWN = new Set(["defs", "clipPath", "mask", "marker", "pattern", "symbol"]);
 
 interface Box { left: number; top: number; right: number; bottom: number }
@@ -159,24 +165,33 @@ function overlapOf(a: Box[], b: Box[]): Box | undefined {
   return undefined;
 }
 
-/** The thinnest drawn border side of an HTML element, in its own px; undefined without one. */
+/** A computed colour with alpha 0: transparent, rgba(…, 0), or the slash form (rgb(… / 0), color(… / 0)). */
+const clear = (c: string) => c === "transparent" || /^rgba\(.*,\s*0\)$/.test(c) || /\/\s*0\)$/.test(c);
+
+/** The thinnest drawn border side of an HTML element, in its own px; undefined without one. A clear side is not drawn. */
 function thinnestBorder(cs: CSSStyleDeclaration): number | undefined {
   let min: number | undefined;
   for (const side of ["top", "right", "bottom", "left"]) {
     const style = cs.getPropertyValue(`border-${side}-style`);
     const w = parseFloat(cs.getPropertyValue(`border-${side}-width`));
-    if (style !== "none" && style !== "hidden" && w > 0 && (min === undefined || w < min)) min = w;
+    if (style === "none" || style === "hidden" || !(w > 0) || clear(cs.getPropertyValue(`border-${side}-color`))) continue;
+    if (min === undefined || w < min) min = w;
   }
   return min;
 }
 
-/** The stroke width of an SVG shape that draws one, in its own user units; undefined otherwise. */
+/**
+ * The stroke width of an SVG shape that draws one as a line, in its own user units; undefined otherwise: no stroke, a
+ * seam (a filled shape stroked in its fill colour), or a stroke inside one of the kit's iso parts.
+ */
 function strokeWidth(el: Element, cs: CSSStyleDeclaration): number | undefined {
   if (el.namespaceURI !== SVG_NS || !SHAPES.has(el.localName)) return undefined;
   for (let e: Element | null = el.parentElement; e && e.namespaceURI === SVG_NS; e = e.parentElement) {
     if (NOT_DRAWN.has(e.localName)) return undefined;
   }
   if (cs.stroke === "none" || Number(cs.strokeOpacity) === 0) return undefined;
+  if (FILLED.has(el.localName) && cs.fill !== "none" && cs.fill === cs.stroke) return undefined;
+  if (el.closest(KIT_ISO)) return undefined;
   const w = parseFloat(cs.strokeWidth);
   return w > 0 ? w : undefined;
 }

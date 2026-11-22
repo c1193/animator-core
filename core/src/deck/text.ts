@@ -30,7 +30,7 @@ async function sceneTexts(slide: SlideSpec, scene: string): Promise<string[]> {
 }
 
 /**
- * Every string leaf of meta.brand, slide title/tag and slide params, plus each scene module's `texts`.
+ * Every string leaf of meta.brand, slide title/tag/footnote and slide params, plus each scene module's `texts`.
  * Unique, in first-seen order. Notes are left out (they never go through th()), and so are file paths
  * (brand.logo and the LAYOUT_FILES fields), which are absolute after loading and never shown.
  */
@@ -41,6 +41,7 @@ export async function collectStrings(deck: LoadedDeck): Promise<string[]> {
   for (const slide of deck.spec.slides) {
     if (slide.title !== undefined) all.push(slide.title);
     if (slide.tag !== undefined) all.push(slide.tag);
+    if (slide.footnote !== undefined) all.push(slide.footnote);
     stringLeaves(slide.params, "", slide.layout ? LAYOUT_FILES[slide.layout] : [], all);
     if (slide.scene !== undefined) all.push(...(await sceneTexts(slide, slide.scene)));
   }

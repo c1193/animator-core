@@ -1,7 +1,8 @@
 import { test, expect, beforeEach } from "bun:test";
 import { formatHash, keyToNav, parseHash, startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
+import { FRAME } from "../../src/deck/runtime/motion.ts";
 import type { DeckData, SlideModule } from "../../src/deck/runtime/types.ts";
-import type { Timeline } from "../../src/kit/util.ts";
+import type { Box, Timeline } from "../../src/kit/util.ts";
 import { deckData, fakeModule, manualDriverModule, stubFonts } from "./helpers.ts";
 
 let host: HTMLElement;
@@ -143,7 +144,7 @@ test("swap fades the old slide out before the new one shows, and a press complet
   await flush();
   expect(visible()).toEqual(["a"]);                          // the old slide fades out alone: never two slides on screen
   expect(seq("b").style.opacity).toBe("0");
-  expect(m.log).toEqual(["settle 0"]);                       // the incoming timeline waits for MOTION.swapDelay
+  expect(m.log).toEqual(["settle 0"]);                       // the incoming timeline waits for MOTION.swapOut
   await deck.next();                                         // finish
   expect(visible()).toEqual(["b"]);
   expect(seq("a").style.opacity).toBe("0");
@@ -159,14 +160,52 @@ test("swap shows the new slide, alone, once the old one has faded out, and start
   const data = deckData([{ id: "a" }, { id: "b", transition: "swap" }]);
   const deck = await start(data, { ...fakes({ a: [1] }), "scene:b": m.module });
   const p = deck.next();
-  expect(await m.playing()).toBe(0.5);                       // the gsap ticker ran MOTION.swapDelay in real time
+  expect(await m.playing()).toBe(0.5);                       // the gsap ticker ran MOTION.swapOut in real time
   expect(visible()).toEqual(["b"]);
   expect(seq("a").style.opacity).toBe("0");
+  expect(seq("b").style.opacity).toBe("1");                  // at once, no fade-in: its own build is the entrance
   m.release();
   await p;
   expect(visible()).toEqual(["b"]);
-  expect(seq("b").style.opacity).toBe("1");                  // its fade-in completed before the step settled
+  expect(seq("b").style.opacity).toBe("1");
   expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b" });
+});
+
+test("with no hash the first slide plays its build from time 0; a press during it lands on the hold", async () => {
+  history.replaceState(null, "", location.pathname);
+  const m = manualDriverModule([1, 2]);
+  const deck = await start(ids("a", "b"), { "scene:a": m.module, ...fakes({ b: [1] }) }, { hash: true });
+  // started: the frame at time 0 is on screen and the step to the first hold is in flight
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: true, id: "a" });
+  expect(visible()).toEqual(["a"]);
+  expect(m.log[0]).toBe("settle 0");
+  expect(await m.playing()).toBe(1);
+  m.release();
+  await flush();
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a" });
+  expect(t("a")).toBe("1");
+  expect(location.hash).toBe("#a/1");
+  expect(mounted()).toEqual(["a", "b"]);
+
+  // again, and a press while the first build plays finishes it
+  history.replaceState(null, "", "#");
+  document.body.innerHTML = "";
+  host = document.body.appendChild(document.createElement("div"));
+  const again = await start(ids("a", "b"), { "scene:a": m.module, ...fakes({ b: [1] }) }, { hash: true });
+  expect(await m.playing()).toBe(1);
+  await again.next();
+  expect(m.log.slice(-2)).toEqual(["cancel", "settle 1"]);
+  expect(again.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a" });
+  expect(t("a")).toBe("1");
+});
+
+test("with a hash the deck settles there at once", async () => {
+  history.replaceState(null, "", "#a/1");
+  const m = manualDriverModule([1, 2]);
+  const deck = await start(ids("a", "b"), { "scene:a": m.module, ...fakes({ b: [1] }) }, { hash: true });
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a" });
+  expect(m.log).toEqual(["settle 1"]);
+  expect(t("a")).toBe("1");
 });
 
 test("prev lands on the previous slide's last hold", async () => {
@@ -318,6 +357,36 @@ test("layout slides use the module of their layout, and ctx.content follows chro
   expect(chrome.querySelector(".deck-title")!.textContent).toBe("Hello there");
   expect(chrome.querySelector(".deck-page")!.textContent).toBe("1 / 2");
   expect(seq("b").querySelector(".deck-chrome")).toBeNull();
+});
+
+test("a slide with a footnote has a shorter content box", async () => {
+  const seen: { id: string; content: Box }[] = [];
+  const probe: SlideModule = {
+    mount(root, ctx) {
+      seen.push({ id: root.closest(".seq")?.getAttribute("data-seq") ?? "(probe)", content: ctx.content });
+      return ctx.gsap.timeline({ paused: true });
+    },
+  };
+  const data = deckData([
+    { id: "a", layout: "statement", chrome: true, title: "With a note", footnote: "Source: an invented survey" },
+    { id: "b", layout: "statement", chrome: true, title: "Without one" },
+  ]);
+  await start(data, { statement: probe });
+  const [probeA, probeB, a, b] = seen;
+  expect(seen.map((s) => s.id)).toEqual(["(probe)", "(probe)", "a", "b"]);
+  // the content box ends above the footnote's own row, which ends above the footer
+  expect(a!.content).toEqual({ ...FRAME.content, h: a!.content.h });
+  expect(a!.content.h).toBeLessThan(FRAME.content.h);
+  expect(a!.content.y + a!.content.h).toBeLessThanOrEqual(FRAME.footnote.y);
+  expect(FRAME.footnote.y + FRAME.footnote.h).toBeLessThanOrEqual(FRAME.footer.y);
+  expect(probeA!.content).toEqual(a!.content);                 // the probe mount (hold count) sees the same box
+  expect(b!.content).toEqual(FRAME.content);
+  expect(probeB!.content).toEqual(FRAME.content);
+  const note = seq("a").querySelector(".deck-chrome > .deck-footnote") as HTMLElement;
+  expect(note.textContent).toBe("Source: an invented survey");
+  const f = FRAME.footnote;
+  expect([note.style.left, note.style.top, note.style.width, note.style.height]).toEqual([`${f.x}px`, `${f.y}px`, `${f.w}px`, `${f.h}px`]);
+  expect(seq("b").querySelector(".deck-footnote")).toBeNull();
 });
 
 test("ctx.slide carries the slide's id, title and tag", async () => {

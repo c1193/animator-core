@@ -3,11 +3,11 @@
 import type { Box } from "../../kit/util.ts";
 
 /**
- * Seconds and px. enter/rise/stagger = the classic entrance (fade + rise); swapOut/swapDelay = the slide change: the
- * old slide fades out over swapOut, then at swapDelay the new one is shown (fading in over swapOut) and starts its
- * build. swapDelay >= swapOut: two slides' text is never on screen at once.
+ * Seconds and px. enter/rise/stagger = the classic entrance (fade + rise); swapOut = the slide change: the old slide
+ * fades out over swapOut, then the new one is shown at once (no fade: its own build is its entrance) and starts its
+ * build. Two slides' text is never on screen at once.
  */
-export const MOTION = { enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25, swapDelay: 0.25 } as const;
+export const MOTION = { enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25 } as const;
 
 /**
  * Page frame geometry at 1920×1080, inside the 16:9 safe area (96 px left/right, 54 px top/bottom).
@@ -15,12 +15,17 @@ export const MOTION = { enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25, swa
  * tag: the chip row above the title; title: up to two lines (at --lh-deck-display); footer: footer text, page number
  * and logo;
  * content: what a slide with chrome may fill (ctx.content);
+ * footnote: a slide's footnote, one line at --fs-deck-small above the footer (whose text centres on the footer slot,
+ * so its glyphs start about 3 px above it); contentNoted: ctx.content on a slide with a footnote, ending as far above
+ * the footnote as content ends above the footer;
  * logo: the brand mark on the slides without chrome that show it (title, end): h tall, smaller if it would pass w.
  */
-export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; logo: Box } = {
+export const FRAME: { title: Box; tag: Box; footer: Box; content: Box; footnote: Box; contentNoted: Box; logo: Box } = {
   tag: { x: 96, y: 56, w: 1200, h: 48 },
   title: { x: 96, y: 108, w: 1728, h: 162 },
   content: { x: 96, y: 288, w: 1728, h: 672 },
+  footnote: { x: 96, y: 916, w: 1728, h: 48 },
+  contentNoted: { x: 96, y: 288, w: 1728, h: 604 },
   footer: { x: 96, y: 984, w: 1728, h: 40 },
   logo: { x: 96, y: 72, w: 480, h: 72 },
 };

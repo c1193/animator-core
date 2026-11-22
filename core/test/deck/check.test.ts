@@ -2,7 +2,7 @@
 // contact sheet and deck.pdf. Real browser: every checkDeck builds its deck and launches its own Chrome, so the
 // basic and audit fixtures are checked once and the tests read the results.
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { checkDeck, type DeckCheck } from "../../src/deck/check.ts";
@@ -98,8 +98,28 @@ test("text below 28 px is reported; data-audit small-ok exempts it", () => {
 test("rules and strokes below 2 px are reported; data-audit small-ok exempts them", () => {
   const thin = of(audited.issues, "thin");
   expect(thin.every((i) => i.startsWith("line-too-thin "))).toBe(true);
-  expect(thin.map((i) => /\.(\S+-(?:border|stroke))/.exec(i)?.[1]).sort()).toEqual(["scaled-stroke", "thin-border", "thin-stroke"]);
+  expect(thin.map((i) => /\.(\S+-(?:border|stroke))/.exec(i)?.[1]).sort()).toEqual(["black-stroke", "scaled-stroke", "thin-border", "thin-stroke"]);
   expect(thin.find((i) => i.includes(".scaled-stroke"))).toContain("1 px");                      // 4 px drawn at a quarter
+  // not reported: clear-border (its 1 px sides are fully transparent), seam-poly (a 0.6 px stroke in its own fill)
+});
+
+test("kit iso parts do not trip line-too-thin", () => {
+  // the iso fixture: an isoBlock (0.6 px seams on its faces, a 1.6 px rim) and an isoBuilding (seams on its windows
+  // and door too); only the rule beside them in the same SVG is reported
+  expect(audited.stills.map((s) => basename(s))).toContain("09-iso-h1.png");
+  expect(of(audited.issues, "iso").filter((i) => !i.includes("line.visible-rule"))).toEqual([]);
+});
+
+test("a visible 1 px rule is still reported", () => {
+  const iso = of(audited.issues, "iso");
+  expect(iso).toHaveLength(1);
+  expect(iso[0]).toMatch(/^line-too-thin iso line\.visible-rule "": stroke 1 px on screen < 2 px$/);
+});
+
+test("the footnote does not overlap content or footer", () => {
+  // a table that fills the content box, a footnote and the footer text: no text on text, nothing cut off
+  expect(audited.stills.map((s) => basename(s))).toContain("08-noted-h1.png");
+  expect(of(audited.issues, "noted")).toEqual([]);
 });
 
 test("text on text is reported, the page title included; nesting and data-audit overlap-ok are not", () => {
@@ -154,7 +174,7 @@ test("deck.pdf has one page per slide and contact.png exists", () => {
   expect((raw.match(/\/MediaBox\s*\[[^\]]*\]/g) ?? []).map((b) => b.replace(/\s+/g, " "))).toEqual(Array(6).fill("/MediaBox [0 0 1440 810]"));
   expect((raw.match(/\/Width 1920\b/g) ?? []).length).toBe(6);
   expect((raw.match(/\/Height 1080\b/g) ?? []).length).toBe(6);
-  expect(pdfPages(audited.pdf)).toBe(7);
+  expect(pdfPages(audited.pdf)).toBe(9);
   expect(basic.contact).toBe(join(work, "basic/contact.png"));
   // 6 slides at 5 per row, cut to the sheet: 32 px margins, 384×216 thumbnails 24 px apart, a 44 px caption under each
   expect(pngSize(basic.contact)).toEqual({ w: 2 * 32 + 5 * 384 + 4 * 24, h: 2 * 32 + 2 * (216 + 44) + 24 });
@@ -180,11 +200,23 @@ test("anim deck check exits 1 on issues and 0 when clean", async () => {
   expect((await anim("deck", "build", "core/test/fixtures/deck/basic/deck.yaml", "--slide", "title")).code).toBe(2);
 }, 3 * T);
 
-test("--slide limits the stills to that slide", async () => {
-  // into a folder that holds a whole deck's stills: the earlier run's stills go
-  const r = await anim("deck", "check", "core/test/fixtures/deck/basic/deck.yaml", "--out", join(work, "again"), "--slide", "points");
+test("--slide keeps the other slides' stills", async () => {
+  // a full run's output, then one slide checked into it: only that slide's stills are written again (a stale one of
+  // it is removed); the other stills, contact.png and deck.pdf stay as the full run left them
+  const dir = join(work, "one-slide");
+  cpSync(join(work, "basic"), dir, { recursive: true });
+  writeFileSync(join(dir, "stills/02-points-h9.png"), "a still of a hold the slide no longer has");
+  const kept = [...BASIC_STILLS.filter((n) => !n.startsWith("02-points-")).map((n) => `stills/${n}`), "contact.png", "deck.pdf"];
+  const before = new Map(kept.map((f) => [f, { bytes: readFileSync(join(dir, f)), mtime: statSync(join(dir, f)).mtimeMs }]));
+  const pointsMtime = statSync(join(dir, "stills/02-points-h1.png")).mtimeMs;
+
+  const r = await anim("deck", "check", "core/test/fixtures/deck/basic/deck.yaml", "--out", dir, "--slide", "points");
   if (r.code !== 0) console.log(r.stderr.slice(-3000));
   expect(r.code).toBe(0);
-  expect(readdirSync(join(work, "again/stills")).sort()).toEqual(["02-points-h1.png", "02-points-h2.png", "02-points-h3.png"]);
-  expect(pdfPages(join(work, "again/deck.pdf"))).toBe(1);
+  expect(readdirSync(join(dir, "stills")).sort()).toEqual([...BASIC_STILLS].sort());
+  for (const [f, b] of before) {
+    expect([f, readFileSync(join(dir, f)).equals(b.bytes), statSync(join(dir, f)).mtimeMs]).toEqual([f, true, b.mtime]);
+  }
+  expect(statSync(join(dir, "stills/02-points-h1.png")).mtimeMs).toBeGreaterThan(pointsMtime);
+  expect(pdfPages(join(dir, "deck.pdf"))).toBe(6);
 }, T);

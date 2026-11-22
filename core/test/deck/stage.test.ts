@@ -122,5 +122,6 @@ test("the page frame sits inside the safe area and the content box is below the 
   }
   expect(FRAME.content.y).toBeGreaterThanOrEqual(FRAME.title.y + FRAME.title.h);
   expect(FRAME.footer.y).toBeGreaterThanOrEqual(FRAME.content.y + FRAME.content.h);
-  expect(MOTION).toEqual({ enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25, swapDelay: 0.25 });
+  expect(FRAME.footer.y).toBeGreaterThanOrEqual(FRAME.footnote.y + FRAME.footnote.h);
+  expect(MOTION).toEqual({ enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25 });
 });

@@ -50,7 +50,7 @@ html, body {
   inset: 0;
   pointer-events: none;
 }
-.deck-tag, .deck-title, .deck-footer {
+.deck-tag, .deck-title, .deck-footnote, .deck-footer {
   position: absolute;
   box-sizing: border-box;
 }
@@ -73,6 +73,13 @@ html, body {
   font-weight: 600;
   line-height: var(--lh-deck-display);
   color: var(--deck-ink);
+}
+/* one line in its own row above the footer (FRAME.footnote); a second line would run onto the footer: the check reports it */
+.deck-footnote {
+  font-size: var(--fs-deck-small);
+  line-height: var(--lh-deck-body);
+  color: var(--deck-ink-soft);
+  text-align: left;
 }
 .deck-footer {
   font-size: var(--fs-deck-small);

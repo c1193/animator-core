@@ -42,6 +42,8 @@ export interface SlideData {
   /** a key of LAYOUTS, or "scene" */
   layout: string;
   title?: string; tag?: string; notes?: string;
+  /** one short line the page frame draws above the footer; ctx.content then ends above it */
+  footnote?: string;
   transition: "swap" | "cut";
   budget?: number;
   chrome: boolean;

@@ -1,0 +1,13 @@
+meta:
+  title: Opening fixture
+  aspect: "16:9"
+  lang: en
+slides:
+  # the first slide: one 2 s step that shows its own clock (root data-t), so the opening play can be sampled
+  - id: clock
+    scene: scenes/clock.ts
+    chrome: false
+
+  - id: after
+    layout: statement
+    text: The second slide
