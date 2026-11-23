@@ -13,13 +13,14 @@ import type { Browser, Page } from "puppeteer-core";
 import { launchBrowser, openDeck } from "./browser.ts";
 import { buildDeck } from "./build.ts";
 import type { DeckIssue } from "./runtime/audit.ts";
-import { notesWarnings } from "./runtime/notes.ts";
+import { slideNotesWarnings } from "./runtime/notes.ts";
 import { loadDeck } from "./spec.ts";
 
 /**
  * contact and pdf: their paths in the out folder (with o.slide, an earlier full run's, not written by this one).
  * warnings: the build's (a large clip, a hold on a moving picture), then notes that do not follow the holds (a
- * "Hold N" paragraph past the slide's last hold, a hold without one); the CLI prints them, they are not issues.
+ * "Hold N" paragraph past the slide's last hold, a hold without one), in every language of meta.notes too; the CLI
+ * prints them, they are not issues.
  */
 export interface DeckCheck { issues: DeckIssue[]; stills: string[]; contact: string; pdf: string; warnings: string[] }
 
@@ -128,9 +129,9 @@ export async function checkDeck(deckPath: string, outDir?: string, o: { slide?: 
       if (d.errors.length) throw new Error(`the deck reported errors while it was checked:\n${d.errors.join("\n")}`);
       const contact = join(out, "contact.png");
       const pdf = join(out, "deck.pdf");
-      const notes = new Map((await loadDeck(deckFile)).spec.slides.map((s) => [s.id, s.notes]));
+      const spec = new Map((await loadDeck(deckFile)).spec.slides.map((s) => [s.id, s]));
       const warnings = [...build.warnings, ...slides.flatMap((s) =>
-        o.slide !== undefined && s.id !== o.slide ? [] : notesWarnings(s.id, notes.get(s.id), s.holds))];
+        o.slide !== undefined && s.id !== o.slide ? [] : slideNotesWarnings(s.id, spec.get(s.id)?.notes, spec.get(s.id)?.notesAlt, s.holds))];
       if (o.slide !== undefined) return { issues, stills, contact, pdf, warnings };
 
       // the sheets are pages of the built folder (its fonts.css), with copies of the last-hold stills

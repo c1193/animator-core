@@ -461,7 +461,8 @@ Each case gives `<case>.mp4` (lossless; the build re-encodes it) and `<case>.mar
 Opt-outs for scene parts that mean it: `data-audit="small-ok"` (a picture's own pixels: size and stroke rules),
 `"overlap-ok"`, `"clip-ok"` (an intentional clip window). Warnings (stderr, not issues): clip sizes, a hold on a moving
 picture, and notes that do not match the holds (`<id>: notes have Hold 7, but the slide has 6 holds`, `<id>: notes
-have no Hold 2 paragraph`).
+have no Hold 2 paragraph`), notes in a second language too (`<id> (th): …`, plus one when they are not split by hold
+and the slide's own notes are).
 
 The loop: check, read `contact.png`, open the stills of the slides you changed, fix, `--slide <id>` to re-check one
 slide (its stills only; the sheet and the PDF stay from the last full run). A deck is done when check exits 0 and the
@@ -493,11 +494,12 @@ before F, never let the presenter cover the deck window, and share the deck wind
 | K | pause or resume a playing video step |
 | F | fullscreen (deck window only) |
 | P | open the presenter, or bring it to the front (deck window only) |
+| L | the presenter's notes in the next language, in a deck with `meta.notes` (nothing in other decks) |
 
 F5 and Ctrl/Cmd+R are blocked; a reload shows the same hold (the URL hash). After a reload, P reconnects the
 presenter (over http the same popup; from `file://` a fresh one replaces it). The presenter is set in the system UI
-face, not the deck's; under 900 px wide it is one column that scrolls, so a 640 to 770 px window beside the deck still
-shows the hold's notes in full. `?click=1` on the URL makes a click on the right half go next and on the left half back.
+face, not the deck's (notes in a second language: the deck's Kanit); under 900 px wide it is one column that scrolls,
+so a 640 to 770 px window beside the deck still shows the hold's notes in full. `?click=1` on the URL makes a click on the right half go next and on the left half back.
 
 **Notes.** Paragraphs are separated by a blank line. One that starts `Hold N:` or `Hold N (label):` is what to say at
 hold N (1-based, as in the URL); any other paragraph is about the whole slide and shows at every hold in a "Whole
@@ -505,6 +507,16 @@ slide" box (`Do not say: …` in red, the bold lead of `If asked "…": …`). N
 whole at every hold. The presenter shows the hold's notes large, the next hold's below, the next slide's title, the
 wall clock, the time since the first next press, the time on this slide against its `budget`, the talk ahead or behind the
 summed budgets, a typed number's target, and a red banner when neither window has the keyboard.
+
+**Notes in a second language.** `meta.notes: { th: notes.th.yaml }` names a file per language (any but `meta.lang`),
+relative to the deck folder, that maps slide ids to notes in the format above (`<id>: |` then the notes). An id that is
+not a slide is an error; a slide without an entry shows its own notes, marked with their language (`Now · Hold 1
+(English)`). L, in either window, goes through the languages, the deck's own first; a chip in the presenter's top bar
+says which is shown, and a reconnected presenter keeps it. Such notes are also a narration script, in every language:
+`[a tag]` (lower-case English in square brackets: how a voice should say the sentence) is never shown; in a second
+language a line wholly in round brackets (a stage direction) and a line `(▸ caption)` (a cue: on a video slide, the
+lines after it go with the spotlight of that caption) show dimmed and smaller. A whole-slide paragraph that starts with
+`ห้ามพูด` is red, as `Do not say` is.
 
 **Rehearse on the presenting machine:** every slide once at full speed; P and F there; a share of the deck window in
 the real call; and after a demo slide, open the next slide by link, reload, press ← and confirm the demo's last hold

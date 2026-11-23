@@ -2,7 +2,8 @@
 // A slide's `notes` is a text of paragraphs (separated by a blank line). A paragraph that starts with "Hold N:" or
 // "Hold N (label):" is what to say at hold N (1-based, the number in the URL `#<id>/<N>`); every other paragraph is
 // about the whole slide ("Do not say: …", "If asked …") and is shown at every hold. Notes with no "Hold N" paragraph
-// at all are one text for the whole slide.
+// at all are one text for the whole slide. In a deck with notes in a second language (meta.notes) the notes are also
+// a narration script, whose marks noteMarks reads.
 
 export interface HoldNote {
   /** the words in brackets after "Hold N", if any */
@@ -51,5 +52,55 @@ export function notesWarnings(id: string, notes: string | undefined, holds: numb
   const missing: number[] = [];
   for (let n = 1; n <= holds; n++) if (!marked.has(n)) missing.push(n);
   if (missing.length) out.push(`${id}: notes have no ${missing.map((n) => `Hold ${n}`).join(", ")} paragraph`);
+  return out;
+}
+
+/**
+ * notesWarnings for a slide's notes in every language: its own as `<id>`, then each second language's (`alt`, by
+ * language) as `<id> (<lang>)`, and a second language's notes that are not split by hold where its own are (they
+ * would be one text at every hold).
+ */
+export function slideNotesWarnings(id: string, notes: string | undefined, alt: Record<string, string> | undefined, holds: number): string[] {
+  const out = notesWarnings(id, notes, holds);
+  const split = splitNotes(notes).holds.size > 0;
+  for (const [lang, text] of Object.entries(alt ?? {})) {
+    const at = `${id} (${lang})`;
+    out.push(...notesWarnings(at, text, holds));
+    if (split && splitNotes(text).holds.size === 0) out.push(`${at}: notes have no "Hold N" paragraph, but the slide's own notes are split by hold`);
+  }
+  return out;
+}
+
+/** One piece of a notes text read as a narration script (noteMarks). */
+export interface NoteMark { kind: "say" | "tag" | "stage" | "cue"; text: string }
+
+/** A delivery direction for a voice, in lower-case English: never shown, never spoken. */
+const TAG = /(\[[a-z][a-z ,'-]*\])/;
+/** A line wholly in round brackets: a stage direction for the speaker, never spoken. */
+const STAGE = /^\(.*\)$/;
+/** A line "(▸ caption)": on a video slide, the lines after it are spoken while the clip waits on that caption. */
+const CUE = /^\(▸ .*\)$/;
+
+/**
+ * The marks of a notes text read as a narration script, in order: each `[tag]`, each stage line and each cue line
+ * (as written, a line's own spaces included); everything else, line breaks included, is `say`. Nothing is lost: the
+ * texts joined are the input. A paragraph with no mark is one `say`.
+ */
+export function noteMarks(text: string): NoteMark[] {
+  const out: NoteMark[] = [];
+  const push = (kind: NoteMark["kind"], t: string) => {
+    if (!t) return;
+    const last = out[out.length - 1];
+    if (kind === "say" && last?.kind === "say") last.text += t;
+    else out.push({ kind, text: t });
+  };
+  const lines = text.split("\n");
+  lines.forEach((line, i) => {
+    const t = line.trim();
+    if (CUE.test(t)) push("cue", line);
+    else if (STAGE.test(t)) push("stage", line);
+    else line.split(TAG).forEach((part, k) => push(k % 2 ? "tag" : "say", part));
+    if (i < lines.length - 1) push("say", "\n");
+  });
   return out;
 }

@@ -193,6 +193,7 @@ export async function buildDeck(deckPath: string, outDir?: string): Promise<Deck
   const { meta } = deck.spec;
   const data: DeckData = {
     title: meta.title, size: { w: 1920, h: 1080 }, aspect: meta.aspect, lang: meta.lang,
+    ...(meta.notes ? { notesLangs: Object.keys(meta.notes) } : {}),
     ...(assets.brand ? { brand: assets.brand } : {}),
     slides: assets.slides, segments,
   };

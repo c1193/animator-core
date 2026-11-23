@@ -1,0 +1,14 @@
+# Notes in a second language ("xx") for slides of the audit fixture, in the shapes of a narration script: [tags]
+# (delivery directions, never shown), a stage line in round brackets, a cue line "(▸ caption)" and a whole-slide
+# paragraph that starts with "ห้ามพูด:". Invented text, for tests only. `anim deck check` warns about both slides:
+# tiny's are not split by hold while its own notes are, and thin's have a Hold 2 but no Hold 1 (it has one hold).
+tiny: |-
+  [calm] ตัวหนังสือเล็กเกินไป [plain] คนดูอ่านไม่ออก
+  (ชี้ที่มุมขวาล่าง)
+
+  ห้ามพูด: ขนาดตัวอักษรที่ใช้จริง
+
+thin: |-
+  Hold 2 (lines): [plain] เส้นบางเกินไป
+  (▸ A rule of one pixel)
+  [calm] เส้นที่บางกว่าสองพิกเซลจะหายไปบนจอ

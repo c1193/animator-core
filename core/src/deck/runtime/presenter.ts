@@ -3,9 +3,10 @@
 // file:// and over http alike. It shows the notes of the hold on screen large, the next hold's below, the paragraphs
 // about the whole slide beside them, the next slide's title, the wall clock, the time since the first next press, the
 // time on this slide against its budget and the whole talk against the summed budgets, a typed slide number, and a red
-// banner whenever neither window has the keyboard. Every key typed in it goes to the deck's own key handler.
+// banner whenever neither window has the keyboard. Every key typed in it goes to the deck's own key handler. A deck
+// with notes in a second language (meta.notes) gets a chip for the language shown, which L switches.
 // Browser code: it may use timers and the wall clock.
-import { splitNotes } from "./notes.ts";
+import { noteMarks, splitNotes, type SlideNotes } from "./notes.ts";
 import type { DeckHandle } from "./player.ts";
 import type { DeckData } from "./types.ts";
 
@@ -20,6 +21,8 @@ export interface PresenterView {
   focus(): void;
   /** Drops every listener and timer and leaves `message` in the popup (the deck window is going away). */
   detach(message: string): void;
+  /** The notes in the deck's next language (L): its own, then each of meta.notes. Nothing in a deck with one. */
+  cycleLang(): void;
 }
 
 /** The popup's window name: after a reload of the deck window, P finds the same popup through it. */
@@ -32,6 +35,10 @@ const TICK_MS = 250;
 const FOCUS_GRACE_MS = 150;
 const ROOT_ID = "deck-presenter";
 const STYLE_ID = "deck-presenter-style";
+/** A whole-slide paragraph shown in red ("ห้ามพูด" is Thai for "do not say"; no \b after a Thai word). */
+const DONT = /^(?:(?:do not|don['’]t) say\b|ห้ามพูด)/i;
+/** The deck's Kanit faces (core/fonts), for notes in a second language. */
+const KANIT = [[400, "Kanit-Regular.ttf"], [500, "Kanit-Medium.ttf"], [600, "Kanit-SemiBold.ttf"], [700, "Kanit-Bold.ttf"]] as const;
 
 /** mm:ss (minutes keep counting past 59). */
 export function clockText(ms: number): string {
@@ -67,8 +74,21 @@ export function planDelta(data: DeckData, i: number, elapsed: number | null): nu
 export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKey: (e: KeyboardEvent) => void,
   clock: () => number = () => Date.now(), deck: Window = window): PresenterView {
   const doc = win.document;
-  const notes = data.slides.map((s) => splitNotes(s.notes));
+  const html = doc.documentElement;
   const main = data.slides.filter((s) => !s.appendix).length;
+  const langs = [data.lang, ...(data.notesLangs ?? [])];
+  /** The deck has notes in a second language: L switches them, and the notes of every language are a script (noteMarks). */
+  const script = langs.length > 1;
+  /** Each language's notes, split, by slide: null where a slide has no entry in a second language. */
+  const split = new Map(langs.map((l, k) => [l, data.slides.map((s) =>
+    k === 0 ? splitNotes(s.notes) : s.notesAlt?.[l] === undefined ? null : splitNotes(s.notesAlt[l]))]));
+  // the choice is kept on the popup's document: a render after a reconnect shows the same language, if the deck has it
+  let lang = script && langs.includes(html.dataset.notesLang ?? "") ? html.dataset.notesLang! : data.lang;
+  /** Slide `i`'s notes in the chosen language, or its own (the first language's) when it has none in that one. */
+  const notesOf = (i: number): { n: SlideNotes; lang: string } => {
+    const n = split.get(lang)![i];
+    return n ? { n, lang } : { n: split.get(data.lang)![i]!, lang: data.lang };
+  };
 
   // a render of an earlier deck window (before a reload) is replaced, and its listeners, if any are left, go quiet
   doc.getElementById(ROOT_ID)?.remove();
@@ -79,7 +99,7 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
   doc.title = `Presenter (do not share): ${data.title}`;
   const style = doc.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = CSS;
+  style.textContent = script ? CSS + kanit(deck) : CSS;
   doc.head.append(style);
 
   const el = (tag: string, cls: string, text?: string) => {
@@ -102,6 +122,11 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
   const flags = top.appendChild(el("div", "p-flags"));
   const blankFlag = flags.appendChild(el("div", "p-flag is-blank", "Screen blank (B)"));
   const ovFlag = flags.appendChild(el("div", "p-flag is-overview", "Overview open (O)"));
+  const langFlag = script ? flags.appendChild(el("div", "p-flag is-lang")) : null;
+  const showLang = () => {
+    if (langFlag) langFlag.textContent = `${langName(lang)} notes (L)`;
+  };
+  showLang();
   const times = top.appendChild(el("div", "p-times"));
   const timeBox = (label: string, cls: string) => {
     const b = times.appendChild(el("div", `p-time ${cls}`));
@@ -152,36 +177,79 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
   const name = (i: number) => data.slides[i]!.title ?? data.slides[i]!.id;
   const label = (i: number) => (data.slides[i]!.appendix ? `Appendix ${i + 1}` : `${i + 1} / ${main}`);
   /**
-   * Fills a notes box with paragraphs. With `leads`, a short opening phrase before a colon ("If asked …:") is bold,
-   * and a paragraph that opens with "Do not say" or "Don't say" stands out.
+   * A paragraph's words. In a deck with notes in a second language they are a script: a tag is left out with the
+   * spaces after it, and in a second language (`alt`) a stage or cue line is a dimmed line of its own. A paragraph
+   * with none of that is its text as it is.
    */
-  const paragraphs = (box: HTMLElement, list: string[], leads = false) => {
+  const words = (text: string, alt: boolean): (Node | string)[] => {
+    if (!script || !noteMarks(text).some((m) => m.kind === "tag" || (alt && m.kind !== "say"))) return [text];
+    const out: (Node | string)[] = [];
+    let run: string[] = [];
+    const flush = () => {
+      if (run.length) out.push(run.join("\n"));
+      run = [];
+    };
+    for (const line of text.split("\n")) {
+      const m = noteMarks(line);
+      const aside = alt && m.length === 1 && (m[0]!.kind === "stage" || m[0]!.kind === "cue") ? m[0]! : null;
+      if (aside) {
+        flush();
+        out.push(el("span", `p-mark is-${aside.kind}`, line.trim()));
+        continue;
+      }
+      if (!m.some((x) => x.kind === "tag")) {
+        run.push(line);
+        continue;
+      }
+      const said = m.map((x, k) => (x.kind === "tag" ? "" : k > 0 && m[k - 1]!.kind === "tag" ? x.text.replace(/^[ \t]+/, "") : x.text)).join("").trim();
+      if (said) run.push(said);
+    }
+    flush();
+    return out;
+  };
+  /**
+   * Fills a notes box with paragraphs. With `leads`, a short opening phrase before a colon ("If asked …:") is bold,
+   * and a paragraph that opens with "Do not say", "Don't say" or "ห้ามพูด" stands out. `alt`: in a second language.
+   */
+  const paragraphs = (box: HTMLElement, list: string[], leads = false, alt = false) => {
     box.replaceChildren(...list.map((p) => {
-      const e = el("p", leads && /^(do not|don['’]t) say\b/i.test(p) ? "p-para is-dont" : "p-para");
+      const e = el("p", leads && DONT.test(p) ? "p-para is-dont" : "p-para");
       const lead = leads ? /^([^:\n]{1,48}):\s/.exec(p) : null;
-      if (lead) e.append(el("strong", "p-lead", `${lead[1]}:`), doc.createTextNode(p.slice(lead[1]!.length + 1)));
-      else e.textContent = p;
+      if (lead) e.append(el("strong", "p-lead", `${lead[1]}:`), ...words(p.slice(lead[1]!.length + 1), alt));
+      else e.append(...words(p, alt));
       return e;
     }));
   };
+  /** Marks `box` as holding notes in second language `l` (its face and line height), or in the first (null). */
+  const tongue = (box: HTMLElement, l: string | null) => {
+    box.classList.toggle("is-alt", l !== null);
+    if (l !== null) box.lang = l;
+    else box.removeAttribute("lang");
+  };
+  /** After `label`: the first language's name, when slide `i` shows its own notes for want of the chosen language's. */
+  const marked = (label: HTMLElement, i: number) => {
+    if (notesOf(i).lang !== lang) label.append(el("span", "p-fallback", ` (${langName(data.lang)})`));
+  };
   /** Hold `hold` (0-based) of slide `i`: "Hold N · label" and its paragraph ("" when it has none). */
   const holdWords = (i: number, hold: number): { head: string; text: string } => {
-    const mark = notes[i]!.holds.get(hold + 1);
+    const mark = notesOf(i).n.holds.get(hold + 1);
     return { head: `Hold ${hold + 1}${mark?.label ? ` · ${mark.label}` : ""}`, text: mark?.text ?? "" };
   };
   /** The words to show for hold `hold` of slide `i`: its paragraph, or all of the notes when they are not split by hold. */
   const fill = (box: HTMLElement, i: number, hold: number) => {
-    const n = notes[i]!;
+    const { n, lang: l } = notesOf(i);
+    const alt = l !== data.lang;
     const text = n.holds.size === 0 ? n.general : [holdWords(i, hold).text].filter(Boolean);
-    paragraphs(box, text.length ? text : [n.holds.size === 0 ? "(no notes)" : "(no note for this hold)"], n.holds.size === 0);
+    paragraphs(box, text.length ? text : [n.holds.size === 0 ? "(no notes)" : "(no note for this hold)"], n.holds.size === 0, alt);
     box.classList.toggle("is-empty", text.length === 0);
+    if (script) tongue(box, alt ? l : null);
   };
 
   let shown = { slide: -1, hold: -1 };
   function position(slide: number, hold: number): void {
     const newSlide = slide !== shown.slide;
     shown = { slide, hold };
-    const n = notes[slide]!;
+    const n = notesOf(slide).n;
     const holds = h.slides[slide]?.holds ?? 1;
     num.textContent = label(slide);
     title.textContent = name(slide);
@@ -190,6 +258,7 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
 
     // now: this hold's paragraph; notes that are not split by hold are all "now", at every hold
     nowLabel.textContent = `Now · ${holdWords(slide, hold).head}`;
+    marked(nowLabel, slide);
     fill(nowText, slide, hold);
     nowBox.scrollTop = 0;
 
@@ -197,19 +266,23 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
     const ns = nextSlideIndex(data, slide);
     if (hold + 1 < holds) {
       nextLabel.textContent = `Next · ${holdWords(slide, hold + 1).head}`;
+      marked(nextLabel, slide);
       if (n.holds.size === 0) {
         paragraphs(nextText, ["(the same notes)"]);
         nextText.classList.add("is-empty");
+        if (script) tongue(nextText, null);
       } else {
         fill(nextText, slide, hold + 1);
       }
     } else if (ns >= 0) {
       nextLabel.textContent = `Next · slide ${label(ns)} · ${holdWords(ns, 0).head}`;
+      marked(nextLabel, ns);
       fill(nextText, ns, 0);
     } else {
       nextLabel.textContent = "Next";
       paragraphs(nextText, ["End of deck"]);
       nextText.classList.add("is-empty");
+      if (script) tongue(nextText, null);
     }
     nextBox.scrollTop = 0;
     // in a narrow window the column scrolls as a whole: back to the top, where the notes of the hold are
@@ -218,8 +291,11 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
     // the whole slide: the paragraphs that are not a hold's (when the notes are split by hold), at every hold
     general.replaceChildren();
     if (n.holds.size > 0 && n.general.length) {
-      general.append(el("div", "p-label", "Whole slide"));
-      paragraphs(general.appendChild(el("div", "p-general-text")), n.general, true);
+      marked(general.appendChild(el("div", "p-label", "Whole slide")), slide);
+      const box = general.appendChild(el("div", "p-general-text"));
+      const l = notesOf(slide).lang;
+      paragraphs(box, n.general, true, l !== data.lang);
+      if (l !== data.lang) tongue(box, l);
     }
     general.hidden = general.childElementCount === 0;
     // in a wide window the side panel scrolls on its own: a new slide starts at its top (that slide's "Whole slide"
@@ -362,7 +438,35 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
       goneBanner.textContent = message;
       goneBanner.hidden = false;
     },
+    cycleLang() {
+      if (!script || stopped) return;
+      lang = langs[(langs.indexOf(lang) + 1) % langs.length]!;
+      html.dataset.notesLang = lang;
+      showLang();
+      position(shown.slide, shown.hold);
+    },
   };
+}
+
+/** A language's name in English ("Thai" for th), or its code when the browser has none for it. */
+function langName(code: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/**
+ * The deck's own face, Kanit (Thai and Latin), for notes in a second language: the popup loads none of the deck's
+ * stylesheets, so its faces are declared here from the files beside the deck's fonts.css. "" when the deck window
+ * links no fonts.css (that notes text then keeps the system face).
+ */
+function kanit(deck: Window): string {
+  const css = deck.document.querySelector<HTMLLinkElement>('link[rel~="stylesheet"][href$="fonts.css"]');
+  if (!css) return "";
+  return KANIT.map(([weight, file]) =>
+    `@font-face { font-family: "Kanit"; font-weight: ${weight}; font-display: swap; src: url("${new URL(file, css.href).href}") format("truetype"); }\n`).join("");
 }
 
 /** The popup's document can be scripted from here (on file://, a popup of an earlier load of the deck cannot). */
@@ -453,6 +557,13 @@ html.deck-presenter-doc, html.deck-presenter-doc body { margin: 0; height: 100%;
 #deck-presenter .p-general-text { font-size: 24px; }
 #deck-presenter .p-para.is-dont { padding-left: 12px; border-left: 4px solid var(--bad); }
 #deck-presenter .p-para.is-dont .p-lead { color: var(--bad); }
+/* notes in a second language: the deck's Kanit, in lines tall enough for the Thai marks above and below a letter
+   (its glyph box is 1.495 em); stage and cue lines dimmed and smaller, each a line of its own */
+#deck-presenter .is-alt { font-family: "Kanit", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Leelawadee UI", "Noto Sans Thai", sans-serif; }
+#deck-presenter .p-notes .p-text.is-alt, #deck-presenter .p-general-text.is-alt { line-height: 1.6; }
+#deck-presenter .p-mark { display: block; margin: 0.2em 0; font-size: 0.7em; font-weight: 400; color: var(--soft); }
+#deck-presenter .p-flag.is-lang { padding: 2px 12px; border: 2px solid var(--soft); color: var(--ink); }
+#deck-presenter .p-fallback { color: var(--ink); }
 #deck-presenter .p-nextslide { flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; white-space: nowrap; }
 #deck-presenter .p-nextslide-k { flex: none; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
 #deck-presenter .p-nextslide-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 24px; font-weight: 600; }

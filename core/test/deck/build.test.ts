@@ -112,6 +112,19 @@ test("the bundle carries the deck data and the scene", () => {
   expect(js).toMatch(/\bsrc"?: ?\{ ?"?url"?: ?"\.\/media\/[0-9a-f]{8}-pic\.png", ?"?w"?: ?320, ?"?h"?: ?180 ?\}/);
 });
 
+test("notes in a second language reach the bundle: the deck's languages and each slide's notes in them", async () => {
+  const notes = readFileSync(join(CORE, "test/fixtures/deck/notes.xx.yaml"), "utf8");
+  const yaml = `${META}  notes: { xx: notes.xx.yaml }\nslides:\n  - { id: tiny, layout: statement, text: One }\n  - { id: thin, layout: statement, text: Two }\n  - { id: other, layout: statement, text: Three }\n`;
+  const b = await buildDeck(tempDeck("notes-alt", yaml, { "notes.xx.yaml": notes }));
+  const js = readFileSync(join(b.dir, "bundle.js"), "utf8");
+  expect(js).toMatch(/\bnotesLangs"?: ?\[\s*"xx"\s*\]/);
+  // (a text of several lines is printed as a template literal)
+  expect(js).toMatch(/\bnotesAlt"?: ?\{\s*"?xx"?: ?["`]\[calm\] ตัวหนังสือเล็กเกินไป/);
+  expect(js.match(/\bnotesAlt"?:/g)).toHaveLength(2);
+  // a deck without them carries neither (the runtime's code names them, its data does not)
+  expect(readFileSync(join(basic.dir, "bundle.js"), "utf8")).not.toMatch(/\bnotes(?:Langs|Alt)"?: ?[[{]/);
+});
+
 test("images become ImageRef with their pixel size", async () => {
   const deck = await loadDeck(BASIC);
   const r = await resolveAssets(deck);

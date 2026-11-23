@@ -384,3 +384,67 @@ test("a number where text is expected is rejected with a hint to quote it; an em
     expect(spec.slides[0].params).toEqual({ text: "Hello" });
   });
 });
+
+test("meta.notes: a file per second language of notes by slide id; a slide without an entry has none", async () => {
+  const xx = join(F, "notes.xx.yaml");
+  const deck = (notes: string) => `meta: { title: T, aspect: "16:9", lang: en, notes: ${notes} }
+slides:
+  - { id: tiny, layout: statement, text: One, notes: "Hold 1: One." }
+  - { id: thin, layout: statement, text: Two }
+  - { id: other, layout: statement, text: Three }
+`;
+  await inTemp({
+    "deck.yaml": deck(`{ xx: ${xx} }`),
+    "rel.yaml": deck("{ xx: notes/xx.yaml, yy: notes/yy.yaml }"),
+    "notes/xx.yaml": `copy:${xx}`,
+    "notes/yy.yaml": "# only comments: no notes in it\n",
+    "unknown.yaml": deck("{ xx: stray.yaml }"),
+    "stray.yaml": "tiny: Words.\nnope: Words for no slide.\n",
+    "missing.yaml": deck("{ xx: none.yaml }"),
+    "own.yaml": deck("{ en: notes/xx.yaml }"),
+    "code.yaml": deck("{ Thai: notes/xx.yaml }"),
+    "list.yaml": deck("[notes/xx.yaml]"),
+    "empty.yaml": deck("{}"),
+    "flat.yaml": deck("{ xx: flat-notes.yaml }"),
+    "flat-notes.yaml": "- tiny\n- thin\n",
+    "num.yaml": deck("{ xx: num-notes.yaml }"),
+    "num-notes.yaml": "tiny: 42\n",
+    "nulls.yaml": deck("{ xx: nulls-notes.yaml }"),
+    "nulls-notes.yaml": "tiny: Words.\nthin:\n",
+    "broken.yaml": deck("{ xx: broken-notes.yaml }"),
+    "broken-notes.yaml": "tiny: [unclosed\n",
+  }, async (tmp) => {
+    const loaded = await loadDeck(join(tmp, "deck.yaml"));
+    expect(loaded.spec.meta.notes).toEqual({ xx });
+    const by = Object.fromEntries(loaded.spec.slides.map((s) => [s.id, s]));
+    expect(by.tiny.notesAlt).toEqual({ xx: expect.stringMatching(/^\[calm\] .*\n\(.*\)\n\nห้ามพูด: /) });
+    expect(by.thin.notesAlt).toEqual({ xx: expect.stringMatching(/^Hold 2 \(lines\): \[plain\] .*\n\(▸ A rule of one pixel\)\n/) });
+    expect(by.other.notesAlt).toBeUndefined();
+    expect(by.tiny.notes).toBe("Hold 1: One.");
+    // on to the slide data, as every common field
+    const { slides } = await resolveAssets(loaded);
+    expect(slides.map((s) => Object.keys(s.notesAlt ?? {}))).toEqual([["xx"], ["xx"], []]);
+    // relative to the deck folder; a file with no entries is allowed
+    const rel = await loadDeck(join(tmp, "rel.yaml"));
+    expect(rel.spec.meta.notes).toEqual({ xx: join(tmp, "notes/xx.yaml"), yy: join(tmp, "notes/yy.yaml") });
+    expect(rel.spec.slides.map((s) => Object.keys(s.notesAlt ?? {}))).toEqual([["xx"], ["xx"], []]);
+    // an empty entry counts as none
+    expect((await loadDeck(join(tmp, "nulls.yaml"))).spec.slides.map((s) => s.notesAlt)).toEqual([{ xx: "Words." }, undefined, undefined]);
+    const bad: [string, RegExp][] = [
+      ["unknown.yaml", /meta\.notes\.xx: "nope" in .*stray\.yaml is not a slide id/],
+      ["missing.yaml", /meta\.notes\.xx: file not found: .*none\.yaml/],
+      ["own.yaml", /meta\.notes\.en: en is meta\.lang, whose notes are the slides' own `notes`/],
+      ["code.yaml", /meta\.notes: "Thai" is not a language code/],
+      ["list.yaml", /meta\.notes must be a mapping of language to notes file/],
+      ["empty.yaml", /meta\.notes must be a mapping of language to notes file/],
+      ["flat.yaml", /meta\.notes\.xx: .*flat-notes\.yaml must be a mapping of slide id to notes text, got a list/],
+      ["broken.yaml", /meta\.notes\.xx: .*broken-notes\.yaml is not valid YAML/],
+      ["num.yaml", /meta\.notes\.xx: "tiny" in .*num-notes\.yaml must be text, got 42: quote it/],
+    ];
+    for (const [file, re] of bad) {
+      const err = await loadDeck(join(tmp, file)).then(() => "loaded", (e: unknown) => e);
+      expect(err).toBeInstanceOf(DeckSpecError);
+      expect([file, (err as Error).message]).toEqual([file, expect.stringMatching(new RegExp(`^deck\\.yaml: ${re.source}`))]);
+    }
+  });
+});

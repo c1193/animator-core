@@ -4,6 +4,8 @@ meta:
   lang: en
   brand:
     footer: An invented company, for tests only
+  # notes in a second language for tiny and thin, which do not follow the holds: check warnings
+  notes: { xx: ../notes.xx.yaml }
 slides:
   # text below 28 px on screen, at its font size or scaled; one exempt with data-audit small-ok
   - id: tiny

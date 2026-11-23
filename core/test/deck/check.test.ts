@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { checkDeck, type DeckCheck } from "../../src/deck/check.ts";
 import type { DeckIssue } from "../../src/deck/runtime/audit.ts";
+import { slideNotesWarnings } from "../../src/deck/runtime/notes.ts";
 
 const CORE = resolve(import.meta.dir, "../..");
 const ROOT = resolve(CORE, "..");
@@ -56,10 +57,32 @@ async function anim(...args: string[]): Promise<{ code: number; stdout: string; 
 /** The issues of one slide, as "<kind> <detail>". */
 const of = (issues: DeckIssue[], slide: string) => issues.filter((i) => i.slide === slide).map((i) => `${i.kind} ${i.detail}`);
 
-test("notes that do not follow the holds are a warning, not an issue", () => {
+test("notes that do not follow the holds are a warning, not an issue, in every language", () => {
   expect(basic.warnings).toEqual([]);                          // its only notes are not split by hold
-  expect(audited.warnings).toEqual(["tiny: notes have Hold 2, but the slide has 1 hold"]);
+  // the audit fixture's notes in a second language (../notes.xx.yaml): tiny's are not split, thin's lack a Hold 1
+  expect(audited.warnings).toEqual([
+    "tiny: notes have Hold 2, but the slide has 1 hold",
+    'tiny (xx): notes have no "Hold N" paragraph, but the slide\'s own notes are split by hold',
+    "thin (xx): notes have Hold 2, but the slide has 1 hold",
+    "thin (xx): notes have no Hold 1 paragraph",
+  ]);
   expect(audited.issues.filter((i) => /notes/.test(i.detail))).toEqual([]);
+});
+
+test("slideNotesWarnings: the slide's own notes, then each second language's as <id> (<lang>), split by hold when the own are", () => {
+  const own = "Hold 1: One.\n\nHold 2: Two.";
+  expect(slideNotesWarnings("a", own, { xx: "Hold 1: [plain] หนึ่ง\n(▸ A cue)\n\nห้ามพูด: สอง" }, 2)).toEqual(["a (xx): notes have no Hold 2 paragraph"]);
+  expect(slideNotesWarnings("a", own, { xx: "[plain] หนึ่งและสอง" }, 2)).toEqual(['a (xx): notes have no "Hold N" paragraph, but the slide\'s own notes are split by hold']);
+  expect(slideNotesWarnings("a", "Hold 1: One.\n\nHold 3: Three.", { xx: "Hold 1: หนึ่ง\n\nHold 2: สอง\n\nHold 3: สาม", yy: "Hold 2: Zwei." }, 2)).toEqual([
+    "a: notes have Hold 3, but the slide has 2 holds", "a: notes have no Hold 2 paragraph",
+    "a (xx): notes have Hold 3, but the slide has 2 holds",
+    "a (yy): notes have no Hold 1 paragraph",
+  ]);
+  // nothing for: notes split in neither language, a second language split where the own are not, no entry
+  expect(slideNotesWarnings("a", "One text.", { xx: "ข้อความเดียว" }, 2)).toEqual([]);
+  expect(slideNotesWarnings("a", undefined, { xx: "Hold 1: หนึ่ง\n\nHold 2: สอง" }, 2)).toEqual([]);
+  expect(slideNotesWarnings("a", own, undefined, 2)).toEqual([]);
+  expect(slideNotesWarnings("a", own, {}, 2)).toEqual([]);
 });
 
 test("the basic fixture checks clean and writes one still per hold", () => {

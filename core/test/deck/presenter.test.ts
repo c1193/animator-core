@@ -2,7 +2,7 @@
 // window's document; most tests pass the test window itself, the focus test a second happy-dom window.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { Window as HappyWindow } from "happy-dom";
-import { notesWarnings, splitNotes } from "../../src/deck/runtime/notes.ts";
+import { noteMarks, notesWarnings, splitNotes } from "../../src/deck/runtime/notes.ts";
 import { createOverview, overviewGrid, type Overview } from "../../src/deck/runtime/overview.ts";
 import { startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
 import { clockText, nextSlideIndex, planDelta, renderPresenter, type PresenterView } from "../../src/deck/runtime/presenter.ts";
@@ -21,6 +21,8 @@ beforeEach(() => {
   document.body.append(host);
   stubFonts();
   history.replaceState(null, "", "#");
+  // the notes language a presenter keeps on its document (the tests render into this one)
+  delete document.documentElement.dataset.notesLang;
   clock = 0;
   wall = new Date(2026, 10, 25, 9, 5, 0).getTime();
 });
@@ -64,6 +66,51 @@ function talk(): DeckData {
   ];
   return deckData(slides);
 }
+
+/** talk() with notes in a second language, Thai, written as a narration script; "plan" has none in it. */
+function bilingual(): DeckData {
+  const data = talk();
+  data.notesLangs = ["th"];
+  data.slides[0]!.notesAlt = {
+    th: [
+      "Hold 1: [calm] สวัสดีตอนเช้า [plain] ขอแนะนำตัวก่อน\n(พูดชื่อให้ชัด)",
+      "Hold 2 (agenda): [plain] นี่คือหนึ่งชั่วโมงของเรา\n(▸ The hour)\n[calm] เริ่มกันเลย",
+      "ห้ามพูด: ราคา",
+      "ถ้าถูกถาม \"พร้อมใช้ไหม\": พร้อมแล้ว ใช้งานอยู่",
+    ].join("\n\n"),
+  };
+  // the first language's notes are a script too: a tag, and a stage line that stays as it is
+  data.slides[2]!.notes = "Hold 1: [warm] Thank you.\n(Wait for the room.)";
+  data.slides[2]!.notesAlt = { th: "Hold 1: [plain] ขอบคุณครับ" };
+  return data;
+}
+/** The nodes of the first match of `sel`: text as it is, an element as <its class>its text. */
+const nodes = (sel: string, doc: Document = document) => [...(doc.querySelector(`#deck-presenter ${sel}`)?.childNodes ?? [])]
+  .map((n) => (n.nodeType === 3 ? n.textContent : `<${(n as Element).className}>${n.textContent}`));
+
+test("noteMarks: a [tag], a stage line in round brackets and a cue line (▸ …); the rest is said, and nothing is lost", () => {
+  const line = "[calm] ปั๊มที่ร้อนเกินคือสัญญาณแรก [plain] ไม่มีใครต้องคอยดูเอง";
+  expect(noteMarks(line)).toEqual([
+    { kind: "tag", text: "[calm]" }, { kind: "say", text: " ปั๊มที่ร้อนเกินคือสัญญาณแรก " },
+    { kind: "tag", text: "[plain]" }, { kind: "say", text: " ไม่มีใครต้องคอยดูเอง" },
+  ]);
+  expect(noteMarks("(ชี้ที่ตัวเลขบนจอ)")).toEqual([{ kind: "stage", text: "(ชี้ที่ตัวเลขบนจอ)" }]);
+  expect(noteMarks("(▸ Pump 2: 71 °C)")).toEqual([{ kind: "cue", text: "(▸ Pump 2: 71 °C)" }]);
+  // a hold of a video slide: lines said, a stage line, a cue, then the lines said while the clip waits on it
+  const hold = `${line}\n(ชี้ที่ตัวเลขบนจอ)\n  (▸ Pump 2: 71 °C)\n[calm, slow] ส่งข้อความถึงคนดูแล\nทันที`;
+  const marks = noteMarks(hold);
+  expect(marks.map((m) => m.text).join("")).toBe(hold);
+  expect(marks.slice(3)).toEqual([
+    { kind: "say", text: " ไม่มีใครต้องคอยดูเอง\n" }, { kind: "stage", text: "(ชี้ที่ตัวเลขบนจอ)" }, { kind: "say", text: "\n" },
+    { kind: "cue", text: "  (▸ Pump 2: 71 °C)" }, { kind: "say", text: "\n" },
+    { kind: "tag", text: "[calm, slow]" }, { kind: "say", text: " ส่งข้อความถึงคนดูแล\nทันที" },
+  ]);
+  // none of these is a mark: brackets inside a line, square brackets that are not lower-case English, a whole-slide paragraph
+  for (const s of ["Say it (slowly) twice.", "See [A], [2] and [ทดสอบ].", "(a) one (b) two, then more", "ห้ามพูด: ว่าระบบไม่เคยล่ม", "Good morning.\nSay your name first."]) {
+    expect(noteMarks(s)).toEqual([{ kind: "say", text: s }]);
+  }
+  expect(noteMarks("")).toEqual([]);
+});
 
 test("splitNotes: Hold N paragraphs are the holds' notes, every other paragraph is the whole slide's", () => {
   const n = splitNotes("Hold 1: Good morning.\nSecond line.\n\nHold 2 (agenda): The hour.\n\nDo not say: the price.\n\nhold 2: More for two.\n\nHold 0: not a hold");
@@ -299,6 +346,90 @@ test("the focus banner shows only when neither window has focus", async () => {
   }
 });
 
+test("notes in a second language: L's choice fills every notes box, tags never reach the page, its stage and cue lines are dimmed", async () => {
+  const data = bilingual();
+  const deck = await start(data, fakes(data, { open: [1, 2] }));
+  const v = present(deck, data);
+  const root = () => document.getElementById("deck-presenter")!.textContent!;
+  // the first language: as before, but for the chip (and a tag is left out)
+  expect(txt(".p-flag.is-lang")).toBe("English notes (L)");
+  expect(shown(".p-flag.is-lang")).toBe(true);
+  expect(nodes(".p-now .p-para")).toEqual(["Good morning.\nSay your name first."]);
+  expect(document.querySelector("#deck-presenter .p-now .p-text")!.hasAttribute("lang")).toBe(false);
+  expect(document.documentElement.dataset.notesLang).toBeUndefined();
+
+  v.cycleLang();
+  expect(document.documentElement.dataset.notesLang).toBe("th");
+  expect(txt(".p-flag.is-lang")).toBe("Thai notes (L)");
+  expect(txt(".p-now .p-label")).toBe("Now · Hold 1");
+  const now = document.querySelector<HTMLElement>("#deck-presenter .p-now .p-text")!;
+  expect([now.lang, now.className]).toEqual(["th", "p-text is-alt"]);
+  expect(nodes(".p-now .p-para")).toEqual(["สวัสดีตอนเช้า ขอแนะนำตัวก่อน", "<p-mark is-stage>(พูดชื่อให้ชัด)"]);
+  expect(txt(".p-next .p-label")).toBe("Next · Hold 2 · agenda");
+  expect(nodes(".p-next .p-para")).toEqual(["นี่คือหนึ่งชั่วโมงของเรา", "<p-mark is-cue>(▸ The hour)", "เริ่มกันเลย"]);
+  // the whole slide: "ห้ามพูด" in red as "Do not say", the lead of "ถ้าถูกถาม …:" in bold
+  expect(paras(".p-general")).toEqual(["ห้ามพูด: ราคา", "ถ้าถูกถาม \"พร้อมใช้ไหม\": พร้อมแล้ว ใช้งานอยู่"]);
+  expect([...document.querySelectorAll("#deck-presenter .p-general .p-para")].map((p) => p.className)).toEqual(["p-para is-dont", "p-para"]);
+  expect([...document.querySelectorAll("#deck-presenter .p-general .p-lead")].map((p) => p.textContent)).toEqual(["ห้ามพูด:", "ถ้าถูกถาม \"พร้อมใช้ไหม\":"]);
+  expect(document.querySelector<HTMLElement>("#deck-presenter .p-general-text")!.lang).toBe("th");
+  expect(root()).not.toMatch(/\[[a-z]/);
+
+  // the next slide's first hold, a slide with no notes in it (the first language's, marked), the last slide
+  await deck.goto(0, 1);
+  v.update();
+  expect(txt(".p-next .p-label")).toBe("Next · slide 2 / 3 · Hold 1 (English)");
+  expect(paras(".p-next .p-text")).toEqual(["One text for the whole slide.", "A second paragraph of it."]);
+  expect([nodes(".p-now .p-para"), txt(".p-now .p-label")]).toEqual([["นี่คือหนึ่งชั่วโมงของเรา", "<p-mark is-cue>(▸ The hour)", "เริ่มกันเลย"], "Now · Hold 2 · agenda"]);
+  await deck.goto("plan");
+  v.update();
+  expect(txt(".p-now .p-label")).toBe("Now · Hold 1 (English)");
+  expect(paras(".p-now .p-text")).toEqual(["One text for the whole slide.", "A second paragraph of it."]);
+  expect(document.querySelector("#deck-presenter .p-now .p-text")!.outerHTML).toStartWith('<div class="p-text">');
+  expect(txt(".p-next .p-label")).toBe("Next · slide 3 / 3 · Hold 1");
+  expect(nodes(".p-next .p-para")).toEqual(["ขอบคุณครับ"]);
+  await deck.goto("close");
+  v.update();
+  expect(nodes(".p-now .p-para")).toEqual(["ขอบคุณครับ"]);
+  expect(root()).not.toMatch(/\[[a-z]/);
+
+  // back to the first language: its stage line stays plain text, its tag is left out
+  v.cycleLang();
+  expect(document.documentElement.dataset.notesLang).toBe("en");
+  expect(txt(".p-flag.is-lang")).toBe("English notes (L)");
+  expect(nodes(".p-now .p-para")).toEqual(["Thank you.\n(Wait for the room.)"]);
+  expect(document.querySelector<HTMLElement>("#deck-presenter .p-now .p-text")!.className).toBe("p-text");
+  expect(root()).not.toMatch(/\[[a-z]/);
+});
+
+test("the notes language is kept on the popup's document: a render into it again shows the same one", async () => {
+  const data = bilingual();
+  const deck = await start(data, fakes(data, { open: [1, 2] }));
+  const v = present(deck, data);
+  v.cycleLang();
+  v.detach("");
+  present(deck, data);
+  expect(txt(".p-flag.is-lang")).toBe("Thai notes (L)");
+  expect(nodes(".p-now .p-para")).toEqual(["สวัสดีตอนเช้า ขอแนะนำตัวก่อน", "<p-mark is-stage>(พูดชื่อให้ชัด)"]);
+  // one this deck does not have (another deck's) is the first language
+  views.splice(0).forEach((w) => w.detach(""));
+  document.documentElement.dataset.notesLang = "fr";
+  present(deck, data);
+  expect(txt(".p-flag.is-lang")).toBe("English notes (L)");
+  expect(nodes(".p-now .p-para")).toEqual(["Good morning.\nSay your name first."]);
+});
+
+test("a deck without notes in a second language has no language chip, and cycleLang does nothing", async () => {
+  const data = talk();
+  const deck = await start(data, fakes(data, { open: [1, 2] }));
+  const v = present(deck, data);
+  const before = document.getElementById("deck-presenter")!.innerHTML;
+  expect(document.querySelector("#deck-presenter .p-flag.is-lang")).toBeNull();
+  v.cycleLang();
+  expect(document.getElementById("deck-presenter")!.innerHTML).toBe(before);
+  expect(document.documentElement.dataset.notesLang).toBeUndefined();
+  expect(document.querySelector("#deck-presenter [lang]")).toBeNull();
+});
+
 test("overview lists main slides then the appendix and jumps on Enter", async () => {
   const data = talk();
   let ov: Overview | undefined;
@@ -374,7 +505,7 @@ test("the built-in overview is on by default, and false turns it off", async () 
   expect(host.querySelector(".deck-overview")).toBeNull();
 });
 
-// Last: this deck keeps its window listeners for the rest of the file.
+// Last two: these decks keep their window listeners for the rest of the file (inert once their host is gone).
 test("P opens the presenter; its keys drive the deck on the deck's clock, but not from a text field; P again brings it to the front", async () => {
   const data = talk();
   const pop = new HappyWindow();
@@ -426,6 +557,12 @@ test("P opens the presenter; its keys drive the deck on the deck's clock, but no
     expect(deck.talk().blank).toBe(true);
     key(doc.body, "b");
     field.remove();
+    // L does nothing in a deck without notes in a second language: no chip, nothing prevented
+    const page = doc.getElementById("deck-presenter")!.innerHTML;
+    expect(key(doc.body, "l", { code: "KeyL" }).defaultPrevented).toBe(false);
+    expect(key(window, "l", { code: "KeyL" }).defaultPrevented).toBe(false);
+    expect(doc.getElementById("deck-presenter")!.innerHTML).toBe(page);
+    expect(doc.querySelector("#deck-presenter .p-flag.is-lang")).toBeNull();
     // reload keys are blocked in the presenter too; P there does nothing
     expect(key(doc.body, "F5").defaultPrevented).toBe(true);
     expect(key(doc.body, "p").defaultPrevented).toBe(true);
@@ -448,6 +585,57 @@ test("P opens the presenter; its keys drive the deck on the deck's clock, but no
     key(doc.body, "ArrowLeft");
     await flush();
     expect(deck.state()).toMatchObject({ slide: 2, hold: 0 });
+  } finally {
+    window.open = realOpen;
+    await pop.happyDOM.close();
+  }
+});
+
+test("L switches the presenter's notes language from either window, after a deck's own claims and never from a text field", async () => {
+  const data = bilingual();
+  const pop = new HappyWindow();
+  const realOpen = window.open;
+  window.open = (() => pop as unknown as Window) as unknown as typeof window.open;
+  try {
+    const deck = await start(data, fakes(data, { open: [1, 2] }), { keys: true });
+    const key = (target: EventTarget, k: string, o: KeyboardEventInit = {}) => {
+      const own = (target === window ? window : pop) as unknown as { KeyboardEvent: typeof KeyboardEvent };
+      const e = new own.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const doc = pop.document as unknown as Document;
+    const now = () => txt(".p-now .p-text", doc);
+    // with no presenter open, L is still the deck's: taken, and nothing to switch
+    expect(key(window, "l", { code: "KeyL" }).defaultPrevented).toBe(true);
+    key(window, "p");
+    expect(now()).toBe("Good morning. Say your name first.");
+    // in the popup, by its layout-proof letter (a Thai layout types "ส" on KeyL)
+    expect(key(doc.body, "ส", { code: "KeyL" }).defaultPrevented).toBe(true);
+    expect(now()).toBe("สวัสดีตอนเช้า ขอแนะนำตัวก่อน(พูดชื่อให้ชัด)");
+    expect(txt(".p-flag.is-lang", doc)).toBe("Thai notes (L)");
+    expect(doc.getElementById("deck-presenter")!.textContent).not.toMatch(/\[[a-z]/);
+    // a held key switches once
+    key(doc.body, "l", { code: "KeyL", repeat: true });
+    expect(txt(".p-flag.is-lang", doc)).toBe("Thai notes (L)");
+    // in the deck window: back to the first language
+    expect(key(window, "l", { code: "KeyL" }).defaultPrevented).toBe(true);
+    expect(now()).toBe("Good morning. Say your name first.");
+    // typed into a text field in the popup, it is the field's
+    const field = doc.body.appendChild(doc.createElement("input"));
+    expect(key(field, "l", { code: "KeyL" }).defaultPrevented).toBe(false);
+    expect(txt(".p-flag.is-lang", doc)).toBe("English notes (L)");
+    field.remove();
+    // a deck's own claim on L comes first
+    const off = deck.keys((k) => k === "l");
+    expect(key(doc.body, "l", { code: "KeyL" }).defaultPrevented).toBe(true);
+    expect(txt(".p-flag.is-lang", doc)).toBe("English notes (L)");
+    off();
+    key(doc.body, "l", { code: "KeyL" });
+    expect(txt(".p-flag.is-lang", doc)).toBe("Thai notes (L)");
+    // the deck did not move for any of it
+    expect(deck.state()).toMatchObject({ slide: 0, hold: 0 });
+    expect(deck.talk()).toMatchObject({ started: null, blank: false, overview: false });
   } finally {
     window.open = realOpen;
     await pop.happyDOM.close();

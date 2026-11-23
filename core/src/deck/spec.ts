@@ -12,6 +12,8 @@ export interface SlideSpec {
   layout?: LayoutName;
   scene?: string;                 // absolute path after loading
   title?: string; tag?: string; notes?: string;
+  /** the slide's notes in each second language (meta.notes) it has an entry in, by language */
+  notesAlt?: Record<string, string>;
   /** one short line the page frame draws above the footer (at most 140 characters) */
   footnote?: string;
   transition: "swap" | "cut";     // default "swap"
@@ -32,7 +34,8 @@ export interface SlideSpec {
  */
 export interface ArtSpec { src?: string; scene?: string; side: "right" | "left"; size: number }
 export interface DeckSpec {
-  meta: { title: string; aspect: "16:9"; lang: string; theme?: string; brand?: { logo?: string; footer?: string } };
+  /** notes: a second language's notes file (absolute after loading), by language */
+  meta: { title: string; aspect: "16:9"; lang: string; theme?: string; brand?: { logo?: string; footer?: string }; notes?: Record<string, string> };
   slides: SlideSpec[];            // main then appendix
 }
 export interface LoadedDeck { spec: DeckSpec; path: string; dir: string }
@@ -457,7 +460,7 @@ function metaFile(v: unknown, at: string, dir: string): string {
 function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
   if (!isObj(raw)) fail(`meta is required: a mapping with title, aspect and lang, got ${show(raw)}`);
   const m = raw as Rec;
-  unknownKeys(m, ["title", "aspect", "lang", "theme", "brand"], "meta", fail);
+  unknownKeys(m, ["title", "aspect", "lang", "theme", "brand", "notes"], "meta", fail);
   text(m.title, "meta.title", fail);
   if (m.aspect !== "16:9") fail(`meta.aspect must be "16:9" (the one stage size, 1920×1080), got ${show(m.aspect)}`);
   text(m.lang, "meta.lang", fail);
@@ -488,7 +491,54 @@ function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
     }
     meta.brand = brand;
   }
+  if (!absent(m.notes)) {
+    if (!isObj(m.notes) || Object.keys(m.notes).length === 0) {
+      fail(`meta.notes must be a mapping of language to notes file ({ th: notes.th.yaml }), got ${show(m.notes)}`);
+    }
+    const notes: Record<string, string> = {};
+    for (const [lang, file] of Object.entries(m.notes as Rec)) {
+      if (!LANG.test(lang)) fail(`meta.notes: "${lang}" is not a language code (en, th, zh-Hant)`);
+      if (lang === meta.lang) fail(`meta.notes.${lang}: ${lang} is meta.lang, whose notes are the slides' own \`notes\``);
+      notes[lang] = metaFile(file, `meta.notes.${lang}`, dir);
+    }
+    meta.notes = notes;
+  }
   return meta;
+}
+
+/** A language code for meta.notes: the lang attribute of the notes shown in it. */
+const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+
+/**
+ * meta.notes onto the slides: each file is a mapping of slide id to notes text (the format of a slide's `notes`). An
+ * id that is not a slide is an error; a slide without an entry, or with an empty one, has none in that language.
+ */
+function loadNotes(slides: SlideSpec[], files: Record<string, string>): void {
+  const by = new Map(slides.map((s) => [s.id, s]));
+  for (const [lang, file] of Object.entries(files)) {
+    const at = `meta.notes.${lang}`;
+    let source: string;
+    try {
+      source = readFileSync(file, "utf8");
+    } catch (e) {
+      fail(`${at}: cannot read ${file}: ${(e as Error).message}`);
+    }
+    let doc: unknown;
+    try {
+      doc = parse(source);
+    } catch (e) {
+      fail(`${at}: ${file} is not valid YAML: ${(e as Error).message}`);
+    }
+    if (absent(doc)) continue;
+    if (!isObj(doc)) fail(`${at}: ${file} must be a mapping of slide id to notes text, got ${Array.isArray(doc) ? "a list" : show(doc)}`);
+    for (const [id, v] of Object.entries(doc as Rec)) {
+      const slide = by.get(id);
+      if (!slide) fail(`${at}: "${id}" in ${file} is not a slide id`);
+      if (absent(v)) continue;
+      text(v, `${at}: "${id}" in ${file}`, fail);
+      slide.notesAlt = { ...slide.notesAlt, [lang]: v as string };
+    }
+  }
 }
 
 export async function loadDeck(path: string): Promise<LoadedDeck> {
@@ -517,5 +567,7 @@ export async function loadDeck(path: string): Promise<LoadedDeck> {
     ...(d.slides as unknown[]).map((s, i) => loadSlide(s, `slide #${i + 1}`, false, dir, seen)),
     ...((d.appendix as unknown[] | null | undefined) ?? []).map((s, i) => loadSlide(s, `appendix slide #${i + 1}`, true, dir, seen)),
   ];
+  // by slide id: known once every slide has loaded
+  if (meta.notes) loadNotes(slides, meta.notes);
   return { spec: { meta, slides }, path: abs, dir };
 }

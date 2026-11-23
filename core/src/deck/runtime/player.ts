@@ -520,6 +520,12 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
         return;
       }
     }
+    // L: the presenter's notes in the deck's next language (a deck with notes in one language leaves L alone)
+    if (key === "l" && data.notesLangs?.length) {
+      e.preventDefault();
+      if (!e.repeat && presenter && !presenter.closed()) presenter.cycleLang();
+      return;
+    }
     if (key === "f") {
       e.preventDefault();
       // fullscreen needs a gesture in the deck window itself

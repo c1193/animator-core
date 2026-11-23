@@ -80,6 +80,8 @@ export interface SlideData {
   /** a key of LAYOUTS, or "scene" */
   layout: string;
   title?: string; tag?: string; notes?: string;
+  /** the slide's notes in each second language it has notes in (meta.notes), by language */
+  notesAlt?: Record<string, string>;
   /** one short line the page frame draws above the footer; ctx.content then ends above it */
   footnote?: string;
   transition: "swap" | "cut";
@@ -94,6 +96,8 @@ export interface DeckData {
   size: { w: 1920; h: 1080 };
   aspect: "16:9";
   lang: string;
+  /** the languages of the notes besides `lang`'s (meta.notes), in order; absent when there are none */
+  notesLangs?: string[];
   brand?: { logo?: ImageRef; footer?: string };
   slides: SlideData[];          // main slides first, then appendix slides
   segments: Record<string, string[]>;
