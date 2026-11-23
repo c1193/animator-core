@@ -59,8 +59,10 @@ accepted.
   the source clip** (the deck maps it to the clip's box on screen) and must lie inside the source frame.
   `spot: null` takes the spotlight away; a mark without `spot` leaves it as it is.
 - `caption: "…"`: one line under the clip (over it on `bleed`), at 36 px on a paper sheet. `caption: null` takes it
-  away; a mark without `caption` leaves it as it is. A caption longer than one line wraps and `anim deck check`
-  reports it.
+  away; a mark without `caption` leaves it as it is. Keep a caption to one line: a longer one wraps, and
+  `anim deck check` does not look for the wrap. It catches one only as a side effect: a caption on screen at a hold,
+  under a 16:9 clip on `plain` or `browser`, runs past the slide's content box with its second line
+  (`text-overflow`). On `bleed` nothing reports it, so look at the hold's still.
 - `rate`: the playback speed from this mark on, above 0 and at most 4 (`rate: 1` goes back to real time).
 
 Each setting lasts until a later mark changes it.

@@ -1018,7 +1018,9 @@ html, body {
  * or the browser frame's own) clips the clip and the spotlight, which so dims the clip only. A caption is a sheet like
  * a figure's spot label, centred in .deck-video-note (never .caption): under the clip, its top at the note's top, or
  * for bleed over the clip, its bottom at the note's bottom. One line at --fs-deck-body: 70 px with padding and outline,
- * inside the note's 74 px (GEOMETRY.video.note - gap); a longer caption wraps and the check reports it.
+ * inside the note's 74 px (GEOMETRY.video.note - gap). A longer caption wraps and no check looks for the wrap: under a
+ * 16:9 plain or browser clip the second line runs past the content box (text-overflow), over a bleed clip nothing
+ * reports it.
  */
 .layout-video > .l-video-plate, .layout-video > .l-video-screen, .layout-video > .deck-video-note {
   position: absolute;
