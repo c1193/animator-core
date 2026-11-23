@@ -29,7 +29,6 @@ export function overviewGrid(main: number, appendix: number, rows: number): { ce
 
 export function createOverview(stageHost: HTMLElement, data: DeckData, h: DeckHandle): Overview {
   const doc = stageHost.ownerDocument;
-  const report = (e: unknown) => console.error("deck:", e);
   const el = (tag: string, cls: string, text?: string) => {
     const e = doc.createElement(tag);
     e.className = cls;
@@ -71,10 +70,13 @@ export function createOverview(stageHost: HTMLElement, data: DeckData, h: DeckHa
     return r;
   });
   const close = () => h.dispatch({ type: "overview", at: h.now() });
-  /** Goes to slide `i` at its first hold; the current slide's own row just closes the list (the hold stays). */
+  /**
+   * Goes to slide `i` at its first hold; the current slide's own row just closes the list (the hold stays). A press,
+   * so through dispatch: the deck's listeners see a key, not code.
+   */
   const choose = (i: number) => {
     if (i === h.state().slide) close();
-    else h.goto(i).catch(report);
+    else h.dispatch({ type: "goto", pos: { slide: i, hold: 0 }, at: h.now() });
   };
   if (grid.heading) {
     const heading = el("div", "deck-ov-section d-banner", "Appendix");

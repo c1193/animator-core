@@ -328,7 +328,7 @@ test("overview lists main slides then the appendix and jumps on Enter", async ()
   expect(rows[3]!.className).toContain("is-selected");
   ov!.key("Enter");
   await flush();
-  expect(deck.state()).toEqual({ slide: 3, hold: 0, playing: false, id: "spare" });
+  expect(deck.state()).toEqual({ slide: 3, hold: 0, playing: false, id: "spare", paused: false });
   expect(box.style.display).toBe("none");
   expect(ov!.key("ArrowUp")).toBe(false);                  // closed: no keys of its own
   // Backspace returns to where the jump came from

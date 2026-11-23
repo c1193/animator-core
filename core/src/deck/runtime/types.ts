@@ -4,6 +4,21 @@
 import type { Box, Timeline } from "../../kit/util.ts";
 import type { SafeArea } from "../../runtime/safe-area.ts";
 import type { Camera, TextHelper } from "../../runtime/types.ts";
+import type { Pos } from "./nav.ts";
+
+/**
+ * What the deck tells its listeners (DeckHandle.on). Positions are 0-based.
+ * - move: a navigation request (not a digit, blank, overview, K or a key's repeat), sent before its action starts.
+ *   `from` is the position before it (during a play: that play's target), `to` the one after; action "none": it moved
+ *   nothing (at an end, or swallowed by the blank screen or the overview). `source` is "key" for a press (a key in
+ *   either window, a click, an overview row, DeckHandle.dispatch), "api" for goto, next, prev and advance.
+ * - play: a play starts now (after the incoming slide's swap fade).
+ * - settled: the frame of `pos` is on screen. Never sent for a step that a later one superseded.
+ */
+export type DeckEvent =
+  | { type: "move"; from: Pos; to: Pos; action: "play" | "jump" | "finish" | "none"; source: "key" | "api" }
+  | { type: "play"; to: Pos }
+  | { type: "settled"; pos: Pos };
 
 export interface Driver {
   /** Plays from the current time to `t` (seconds of the slide timeline), then resolves. */

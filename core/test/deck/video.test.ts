@@ -555,7 +555,58 @@ test("the video layout has one hold per hold mark plus the clip end", async () =
   expect(live.getAttribute("src")).toBe(ref140.url);
   expect(videos.filter((v) => v.getAttribute("src") !== null)).toEqual([live]);
   expect(state(live).calls.filter((c) => c === "load")).toEqual([]);
-  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "demo" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "demo", paused: false });
+});
+
+test("through the player: pause() holds the clip and its callouts on clip time, apart from K; the play then settles once", async () => {
+  stubFonts();
+  const h = host();
+  // the card's hold on frame 0, then the clip's end; the caption "Typing" fades in from frame 30
+  const data = deckData([{ id: "demo", layout: "video", params: { video: ref140, marks: introMarks(), frame: "plain" }, transition: "cut" }]);
+  const ready = startDeck(h, data, LAYOUTS, { keys: false, hash: false });
+  autoSeek = true;
+  for (const v of videos) state(v).auto = true;
+  const deck = await ready;
+  const v = h.querySelector("video")!;
+  const line = h.querySelector<HTMLElement>(".deck-video-line")!;
+  const events: string[] = [];
+  deck.on((e) => { if (e.type !== "move") events.push(e.type); });
+  const K = () => deck.dispatch({ type: "pause", at: deck.now() });
+  const from = touches(v).length;
+  const p = deck.next();
+  await flush();
+  for (let k = 1; k <= 33; k++) present(v, k / 30);
+  expect(deck.time()).toBeCloseTo(33 / 30, 6);
+  const half = line.style.opacity;
+  expect([+half > 0, +half < 1]).toEqual([true, true]);    // mid-fade
+  deck.pause(true);
+  deck.pause(true);
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: true, id: "demo", paused: true });
+  for (let k = 34; k <= 50; k++) present(v, k / 30);
+  expect(deck.time()).toBeCloseTo(33 / 30, 6);
+  expect(line.style.opacity).toBe(half);
+  deck.pause(false);
+  for (let k = 34; k <= 50; k++) present(v, k / 30);
+  expect(deck.time()).toBeCloseTo(50 / 30, 6);
+  expect(line.style.opacity).toBe("1");
+  // K's hold is its own: pause(true) and pause(false) neither undo it nor let it go
+  K();
+  deck.pause(true);
+  deck.pause(false);
+  expect(deck.state().paused).toBe(true);
+  K();
+  // K goes on from a hold of pause() too; pause(false) after that does nothing
+  deck.pause(true);
+  K();
+  deck.pause(false);
+  expect(deck.state().paused).toBe(false);
+  expect(touches(v).slice(from)).toEqual(["play", "pause", "play", "pause", "play", "pause", "play"]);
+  for (let k = 51; k <= 138; k++) present(v, k / 30);
+  await p;
+  expect(touches(v).slice(from + 7)).toEqual(["pause", `currentTime=${+frame(139).toFixed(6)}`]);
+  expect(deck.time()).toBeCloseTo(frame(139), 6);
+  expect(events).toEqual(["play", "settled"]);
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "demo", paused: false });
 });
 
 test("frames: plain on a paper sheet, browser in the kit's browser frame, bleed across the stage", () => {

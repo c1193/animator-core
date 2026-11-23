@@ -22,7 +22,7 @@ interface Rec {
   /** Computed opacity of each watched selector, every frame from the first key until settled. */
   frames: string[][];
 }
-interface DeckState { slide: number; hold: number; playing: boolean; id: string }
+interface DeckState { slide: number; hold: number; playing: boolean; id: string; paused: boolean }
 type W = Window & {
   __deck: { state(): DeckState; goto(slide: number | string, hold?: number): Promise<void> };
   __rec: Rec;
@@ -157,7 +157,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     expect(fonts.loaded).toContain("Anuphan");
     expect(fonts.loaded).toContain("IBM Plex Sans Thai");
     await notPlaying(page);                                      // with no hash the title slide plays its build first
-    expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "title" });
+    expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "title", paused: false });
     expect(await styles(page, '.seq[data-seq="title"]')).toEqual(["1 visible"]);
   }), T);
 
@@ -165,7 +165,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     for (const suffix of ["", "#"]) {
       await withDeck(suffix, async ({ page }) => {
         // ready: the frame at time 0 is on screen and the first step is in flight
-        expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: true, id: "clock" });
+        expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: true, id: "clock", paused: false });
         expect(await clock(page)).toBeLessThan(1.5);
         if (suffix === "#") return;
         await notPlaying(page);
@@ -176,7 +176,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
   }, T);
 
   test("opening with a hash settles at once", () => withDeck("#clock/1", async ({ page }) => {
-    expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "clock" });
+    expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "clock", paused: false });
     expect(await clock(page)).toBe(2);
   }, opening), T);
 
@@ -188,7 +188,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     const ms = await settled(page);
     expect(ms).toBeGreaterThan(150);
     expect(ms).toBeLessThan(3000);
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
     expect(await styles(page, ITEMS)).toEqual(["1 visible", "1 visible", "0 hidden"]);
     // the timeline stays on the hold: the third item does not start
     await sleep(400);
@@ -203,7 +203,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await page.keyboard.press("ArrowRight");
     expect(await settled(page)).toBeLessThan(200);
     expect(await page.evaluate(() => (window as unknown as W).__rec.keys.length)).toBe(2);
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
     expect(await styles(page, ITEMS)).toEqual(["1 visible", "1 visible", "0 hidden"]);
   }), T);
 
@@ -217,7 +217,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     }, ITEMS);
     await page.keyboard.press("ArrowLeft");
     expect(await page.evaluate(() => (window as unknown as { __after: unknown }).__after)).toEqual({
-      state: { slide: 1, hold: 0, playing: false, id: "points" }, items: ["1", "0", "0"],
+      state: { slide: 1, hold: 0, playing: false, id: "points", paused: false }, items: ["1", "0", "0"],
     });
   }), T);
 
@@ -237,7 +237,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await page.keyboard.press("ArrowRight");
     const ms = await settled(page);
     expect(ms).toBeGreaterThan(250); // at least the 0.25 s fade-out before the new slide starts
-    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "compare" });
+    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "compare", paused: false });
     // the swap fade ran (the old slide was seen between opaque and gone) and completed
     const frames = await page.evaluate(() => (window as unknown as W).__rec.frames);
     expect(frames.some(([o]) => Number(o) > 0 && Number(o) < 1)).toBe(true);
@@ -262,12 +262,12 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     expect(await d.page.evaluate(() => location.hash)).toBe("#compare/2");
     await d.page.reload({ waitUntil: "load" });
     await d.ready();
-    expect(await state(d.page)).toEqual({ slide: 2, hold: 1, playing: false, id: "compare" });
+    expect(await state(d.page)).toEqual({ slide: 2, hold: 1, playing: false, id: "compare", paused: false });
     expect(await styles(d.page, ROWS)).toEqual(["1 visible", "1 visible"]);
   }), T);
 
   test("a hash outside the deck is clamped before the deck starts", () => withDeck("#points/99", async (d) => {
-    expect(await state(d.page)).toEqual({ slide: 1, hold: 2, playing: false, id: "points" });
+    expect(await state(d.page)).toEqual({ slide: 1, hold: 2, playing: false, id: "points", paused: false });
     expect(await d.page.evaluate(() => location.hash)).toBe("#points/3");
     for (const [hash, want] of [["#compare/0", "compare 0"], ["#compare/-4", "compare 0"], ["#nowhere/2", "title 0"]] as const) {
       await d.page.evaluate((h: string) => { location.hash = h; }, hash);
@@ -286,7 +286,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await sleep(450); // past the rapid-press window: nothing else is coming
     const keys = await page.evaluate(() => (window as unknown as W).__rec.keys);
     expect(keys.map((k) => k.repeat)).toEqual([false, true, true, true, true]);
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
   }), T);
 
   test("a held digit key types its digit once", () => withDeck("", async ({ page }) => {
@@ -296,7 +296,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await page.keyboard.press("Enter");
     expect(await page.evaluate(() => (window as unknown as W).__rec.keys.filter((k) => k.repeat).length)).toBe(2);
     // "3" is the third slide; "333" would be no slide at all
-    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "compare" });
+    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "compare", paused: false });
   }), T);
 
   test("key presses are stamped with the deck window's clock, not the event's timeStamp", () => withDeck("#points/1", async ({ page }) => {
@@ -316,15 +316,15 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     });
     expect(sent.age).toBeGreaterThan(400);
     // a fresh press: it plays (a rapid one would have jumped to the hold without animation)
-    expect(sent.state).toEqual({ slide: 1, hold: 2, playing: true, id: "points" });
+    expect(sent.state).toEqual({ slide: 1, hold: 2, playing: true, id: "points", paused: false });
   }), T);
 
   test("the appendix is not reachable with ArrowRight but is with goto", () => withDeck("#end/1", async ({ page }) => {
     await page.keyboard.press("ArrowRight");
     await sleep(600);
-    expect(await state(page)).toEqual({ slide: 4, hold: 0, playing: false, id: "end" });
+    expect(await state(page)).toEqual({ slide: 4, hold: 0, playing: false, id: "end", paused: false });
     await page.evaluate(() => (window as unknown as W).__deck.goto("fig"));
-    expect(await state(page)).toEqual({ slide: 5, hold: 0, playing: false, id: "fig" });
+    expect(await state(page)).toEqual({ slide: 5, hold: 0, playing: false, id: "fig", paused: false });
     expect(await styles(page, '.seq[data-seq="fig"]')).toEqual(["1 visible"]);
     expect(await styles(page, '.seq[data-seq="end"]')).toEqual(["0 hidden"]);
   }), T);
@@ -369,15 +369,15 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await withDeck("#points/1", async ({ page }) => {
       await page.mouse.click(1500, 540);
       await sleep(600);
-      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points" });
+      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points", paused: false });
     });
     await withDeck("?click=1#points/1", async ({ page }) => {
       await page.mouse.click(1500, 540); // right half: next
       await page.waitForFunction(() => !(window as unknown as W).__deck.state().playing, { polling: 20 });
-      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
       await sleep(450);
       await page.mouse.click(300, 540); // left half: back
-      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points" });
+      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points", paused: false });
     });
   }, T);
 
@@ -421,13 +421,13 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
       // a key typed in the popup moves the deck, and the popup follows
       await p.page.keyboard.press("ArrowRight");
       await notPlaying(page);
-      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points" });
+      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points", paused: false });
       await until(async () => (await ptext(p, ".p-num")) === "2 / 5", "the presenter on slide 2");
       expect(await ptext(p, ".p-hold-text")).toBe("Hold 1 of 3");
       await sleep(450);
       await p.page.keyboard.press("ArrowRight");
       await notPlaying(page);
-      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
       await until(async () => (await ptext(p, ".p-hold-text")) === "Hold 2 of 3", "the presenter on hold 2");
       expect(await ptext(p, ".is-elapsed .p-time-v")).toMatch(/^00:\d\d$/);
       expect(p.errors).toEqual([]);
@@ -449,7 +449,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
       expect(again.target).toBe(popups(page)[0]!);
       await again.page.keyboard.press("ArrowRight");
       await notPlaying(page);
-      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
       expect(again.errors).toEqual([]);
     } finally {
       await closeAll(page);
@@ -475,7 +475,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
       await p.page.keyboard.press("ArrowRight");
       await notPlaying(page);
       await sleep(450);
-      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
       await until(async () => (await ptext(p, ".p-hold-text")) === "Hold 2 of 3", "the presenter on hold 2");
       expect(p.errors).toEqual([]);
     } finally {
@@ -579,13 +579,13 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     expect(await blank()).toBe("block");
     for (const k of ["ArrowRight", "ArrowLeft", "End", "o"] as const) await page.keyboard.press(k);
     await sleep(450);
-    expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points", paused: false });
     expect(await page.evaluate(() => getComputedStyle(document.querySelector(".deck-overview")!).display)).toBe("none");
     await page.keyboard.press("b");
     expect(await blank()).toBe("none");
     await page.keyboard.press("ArrowRight");
     await notPlaying(page);
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
     await page.keyboard.press(".");                            // the other blank key
     expect(await blank()).toBe("block");
     await page.keyboard.press(".");
@@ -613,19 +613,19 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     // navigation keys move the choice, not the deck
     for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
     expect((await ov()).selected).toEqual(["fig"]);
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
     await page.keyboard.press("Enter");
     await until(async () => (await state(page)).id === "fig", "the jump to the appendix");
-    expect(await state(page)).toEqual({ slide: 5, hold: 0, playing: false, id: "fig" });
+    expect(await state(page)).toEqual({ slide: 5, hold: 0, playing: false, id: "fig", paused: false });
     expect((await ov()).display).toBe("none");
     expect(await styles(page, '.seq[data-seq="fig"]')).toEqual(["1 visible"]);
     await page.keyboard.press("Backspace");
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
     // Escape closes it without moving
     await page.keyboard.press("o");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Escape");
     expect((await ov()).display).toBe("none");
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points", paused: false });
   }), T);
 });

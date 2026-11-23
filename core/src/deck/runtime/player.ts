@@ -1,7 +1,8 @@
 // Live deck player: mounts slides on the stage, runs the navigation reducer's actions through each slide's
 // driver, and owns the slide-change fades. Browser code: it may use timers, listeners and the gsap ticker
 // (slide modules may not). What a key does is decided in nav.ts; this file only carries it out. Keys come from the
-// deck window and from the presenter window (P), into one handler, stamped with one clock.
+// deck window and from the presenter window (P), into one handler, stamped with one clock. A deck's own code follows
+// and steers it through DeckHandle: events, key claims, the slide's time, a pause of its own, advance.
 import { gsap, type Box, type Timeline } from "../../kit/util.ts";
 import { createCamera } from "../../runtime/camera.ts";
 import { FONT_FACES } from "../../runtime/compose.ts";
@@ -13,12 +14,12 @@ import { gsapDriver } from "./driver.ts";
 import { editable, keyName } from "./keys.ts";
 import { restBox } from "./layouts/shared.ts";
 import { FRAME, MOTION, REST } from "./motion.ts";
-import { clampPos, DIGITS_MS, initialState, reduce, type NavDeck, type NavEvent, type NavState, type Pos } from "./nav.ts";
+import { clampPos, DIGITS_MS, initialState, RAPID_MS, reduce, type NavDeck, type NavEvent, type NavState, type Pos } from "./nav.ts";
 import { createOverview } from "./overview.ts";
 import { openPresenter, type PresenterView } from "./presenter.ts";
 import { createStage, type Stage } from "./stage.ts";
 import { createDeckText } from "./text.ts";
-import type { DeckData, Driver, SlideCtx, SlideModule, SlideResult } from "./types.ts";
+import type { DeckData, DeckEvent, Driver, SlideCtx, SlideModule, SlideResult } from "./types.ts";
 
 /** What the presenter window shows besides the position. Times are on the deck clock (DeckHandle.now, ms). */
 export interface DeckTalk {
@@ -35,18 +36,39 @@ export interface DeckHandle {
   /** Resolves when the first frame is on screen (opened with no hash: the first slide at time 0, its build starting). */
   ready: Promise<void>;
   slides: { id: string; holds: number; appendix: boolean }[];
-  state(): { slide: number; hold: number; playing: boolean; id: string };
+  /** `paused`: the play in flight is held still (by K or by pause()). */
+  state(): { slide: number; hold: number; playing: boolean; id: string; paused: boolean };
   /** Resolves when that frame is on screen. */
   goto(slide: number | string, hold?: number): Promise<void>;
   /** Resolves when the step has settled. */
   next(): Promise<void>;
   prev(): Promise<void>;
+  /** A press, as the keys of both windows send them (a `move` it makes has source "key"). */
   dispatch(e: NavEvent): void;
   /** The deck audit of the frame on screen (the current slide at its hold; DeckIssue.hold is 1-based). */
   audit(): DeckIssue[];
   /** The deck clock (DeckOptions.now): key presses are stamped with it. */
   now(): number;
   talk(): DeckTalk;
+  /** Calls `fn` with every DeckEvent from now on; returns its removal. One that throws is reported, the rest still run. */
+  on(fn: (e: DeckEvent) => void): () => void;
+  /**
+   * Runs before the deck's own handling of a key, in both windows (`fromPresenter`: it came from the presenter popup),
+   * with its keyName (layout-proof letters). Return true to claim it: it is preventDefault'ed and goes no further. Never asked about F5 or Ctrl/Cmd+R, a key typed into
+   * a text field or an IME composition, or a Ctrl/Meta/Alt chord. Claims are asked in the order they were added; one
+   * that throws is reported and claims nothing. Returns its removal.
+   */
+  keys(fn: (key: string, e: KeyboardEvent, fromPresenter: boolean) => boolean): () => void;
+  /** Seconds on the current slide's timeline (clip seconds on a video slide). */
+  time(): number;
+  /**
+   * Pauses or resumes a play in flight on a video slide; no effect elsewhere, nor before the play starts (the `play`
+   * event comes just before). Idempotent. A hold of its own beside K's: pause(false) never resumes what K paused,
+   * while K acts on what is on screen (a held clip goes on, whoever held it). Both holds end with the play.
+   */
+  pause(on: boolean): void;
+  /** A next press that is never treated as a rapid second press (nav RAPID_MS). */
+  advance(): Promise<void>;
 }
 export interface DeckOptions {
   /** ms clock for key presses (default performance.now) */
@@ -156,10 +178,40 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   let epoch = 0;
   /** The driver whose playTo is in flight. */
   let inFlight: Driver | null = null;
+  /** Who holds the play in flight still: K (`key`), pause(true) (`api`). A new flight, or none, starts with neither. */
+  let held = { key: false, api: false };
   /** The slide-change fade in flight; end() shows the incoming slide and resolves its promise. */
   let swap: { tl: Timeline; end(): void } | null = null;
+  const listeners: ((e: DeckEvent) => void)[] = [];
+  const claims: ((key: string, e: KeyboardEvent, fromPresenter: boolean) => boolean)[] = [];
 
   const report = (e: unknown) => console.error("deck:", e);
+
+  /** Every listener hears `e`, each in its own try. */
+  function emit(e: DeckEvent): void {
+    for (const fn of [...listeners]) {
+      try {
+        fn(e);
+      } catch (err) {
+        report(err);
+      }
+    }
+  }
+
+  function setFlight(d: Driver | null): void {
+    inFlight = d;
+    held = { key: false, api: false };
+  }
+
+  /**
+   * Sets who holds the play in flight (whose driver has togglePause). togglePause is the driver's only switch, so it
+   * is called once, and only when "held by anyone" changes.
+   */
+  function hold(key: boolean, api: boolean): void {
+    const was = held.key || held.api;
+    held = { key, api };
+    if (was !== (key || api)) inFlight!.togglePause!();
+  }
 
   /** Runs `fn`, prefixing any error with the slide's id. */
   function named<T>(i: number, fn: () => T): T {
@@ -263,7 +315,7 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   /** Cancels the playTo in flight and completes the swap fade at once. */
   function stopFlight(): void {
     const d = inFlight;
-    inFlight = null;
+    setFlight(null);
     d?.cancel();
     const s = swap;
     swap = null;
@@ -307,6 +359,7 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     for (const i of [to.slide - 1, to.slide + 1]) if (i >= 0 && i < data.slides.length && !mounted.has(i)) mountLive(i);
     if (opts.hash !== false) win.history.replaceState(win.history.state, "", formatHash(data.slides[to.slide]!.id, to.hold));
     notify();
+    emit({ type: "settled", pos: { ...to } });
   }
 
   /** The presenter window follows the deck: after every key and every settle. */
@@ -362,16 +415,22 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       }
     }
     const m = mounted.get(cur)!;
-    inFlight = m.driver;
+    // before the flight is set: a pause() from a listener has nothing to act on yet, and one that moved the deck wins
+    emit({ type: "play", to: { ...to } });
+    if (my !== epoch) return;
+    setFlight(m.driver);
     await m.driver.playTo(holdTime(m, to.hold));
     if (my !== epoch) return;
-    inFlight = null;
+    setFlight(null);
     nav = reduce(nav, { type: "settled" }, navDeck).state;
     settledAt(to);
   }
 
+  /** The requests a `move` is sent for. */
+  const MOVES: ReadonlySet<NavEvent["type"]> = new Set(["next", "prev", "nextSlide", "prevSlide", "home", "end", "enter", "back", "goto"]);
+
   /** Reduces one event and carries out its action. Resolves when the resulting frame has settled. */
-  function run(e: NavEvent): Promise<void> {
+  function run(e: NavEvent, source: "key" | "api"): Promise<void> {
     try {
       // without an overview the reducer would open one and then swallow every key
       if (e.type === "overview" && !overview) return Promise.resolve();
@@ -383,10 +442,17 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       if (state.pos.slide !== before.pos.slide && "at" in e) slideSince = e.at;
       if (state.blank !== before.blank) stage.setBlank(state.blank);
       if (state.overview !== before.overview) overview?.toggle(state.overview);
+      if (MOVES.has(e.type) && !("repeat" in e && e.repeat)) {
+        const kind = action.type === "play" || action.type === "jump" || action.type === "finish" ? action.type : "none";
+        emit({ type: "move", from: { ...before.pos }, to: { ...state.pos }, action: kind, source });
+        // a listener that pressed a key itself (dispatch runs at once) has carried out that press instead
+        if (nav !== state) return Promise.resolve();
+      }
       const done = action.type === "play" ? play(action.to)
         : action.type === "finish" || action.type === "jump" ? jumpTo(action.to)
         : Promise.resolve();
-      if (action.type === "pause") inFlight?.togglePause?.();
+      // K acts on what is on screen: a held play goes on, whoever held it; a running one is held by K
+      if (action.type === "pause" && inFlight?.togglePause) hold(!(held.key || held.api), false);
       notify();
       return done;
     } catch (err) {
@@ -441,6 +507,19 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     // a key typed into a text field, or into an IME composition, is the field's (a Thai layout puts letters on b, o, k)
     if (e.isComposing || editable(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // a deck's own code comes first (DeckHandle.keys)
+    for (const fn of [...claims]) {
+      let took = false;
+      try {
+        took = fn(key, e, fromPresenter);
+      } catch (err) {
+        report(err);
+      }
+      if (took) {
+        e.preventDefault();
+        return;
+      }
+    }
     if (key === "f") {
       e.preventDefault();
       // fullscreen needs a gesture in the deck window itself
@@ -537,26 +616,34 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     }, true);
   }
 
+  /** Takes `fn` out of `list` (once). */
+  const removal = <T>(list: T[], fn: T) => () => {
+    const i = list.indexOf(fn);
+    if (i >= 0) list.splice(i, 1);
+  };
+
   const handle: DeckHandle = {
     ready: Promise.resolve(),
     slides,
-    state: () => ({ slide: nav.pos.slide, hold: nav.pos.hold, playing: nav.playing !== null, id: data.slides[nav.pos.slide]?.id ?? "" }),
+    state: () => ({
+      slide: nav.pos.slide, hold: nav.pos.hold, playing: nav.playing !== null, id: data.slides[nav.pos.slide]?.id ?? "", paused: held.key || held.api,
+    }),
     async goto(slide, hold = 0) {
       await handle.ready;
       const i = typeof slide === "string" ? data.slides.findIndex((s) => s.id === slide) : slide;
       if (i < 0 && typeof slide === "string") throw new Error(`goto: no slide "${slide}"`);
-      return run({ type: "goto", pos: { slide: i, hold }, at: now() });
+      return run({ type: "goto", pos: { slide: i, hold }, at: now() }, "api");
     },
     async next() {
       await handle.ready;
-      return run({ type: "next", at: now() });
+      return run({ type: "next", at: now() }, "api");
     },
     async prev() {
       await handle.ready;
-      return run({ type: "prev", at: now() });
+      return run({ type: "prev", at: now() }, "api");
     },
     dispatch(e) {
-      if (started) run(e).catch(report);
+      if (started) run(e, "key").catch(report);
     },
     audit() {
       if (!started) throw new Error("audit: the deck has not started");
@@ -566,6 +653,27 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     talk() {
       const typed = nav.digits !== "" && now() - nav.digitsAt <= DIGITS_MS ? nav.digits : "";
       return { started: startedAt, slideSince, typed, blank: nav.blank, overview: nav.overview };
+    },
+    on(fn) {
+      listeners.push(fn);
+      return removal(listeners, fn);
+    },
+    keys(fn) {
+      claims.push(fn);
+      return removal(claims, fn);
+    },
+    time: () => mounted.get(cur)?.tl.time() ?? 0,
+    pause(on) {
+      if (!inFlight?.togglePause || held.api === on) return;
+      hold(held.key, on);
+      notify();
+    },
+    async advance() {
+      await handle.ready;
+      const at = now();
+      // the rapid rule is for a person's second press: a press from code waits for nothing
+      if (at - nav.lastNextAt < RAPID_MS) nav = { ...nav, lastNextAt: -Infinity };
+      return run({ type: "next", at }, "api");
     },
   };
   handle.ready = boot();

@@ -30,7 +30,7 @@ const centre = (k: number) => (k + 0.5) / 30;
 const CLIP = '.seq[data-seq="demo"] .deck-video';
 const VIDEO = `${CLIP} > video`;
 
-interface DeckState { slide: number; hold: number; playing: boolean; id: string }
+interface DeckState { slide: number; hold: number; playing: boolean; id: string; paused: boolean }
 type W = Window & {
   __deck: {
     slides: { id: string; holds: number }[];
@@ -108,7 +108,7 @@ async function landed(page: Page, h: number, timeout = 5000): Promise<void> {
  * frame on screen, and still so 300 ms later (nothing plays on behind the hold).
  */
 async function expectHold(page: Page, h: number): Promise<void> {
-  expect(await state(page)).toEqual({ slide: 1, hold: h, playing: false, id: "demo" });
+  expect(await state(page)).toEqual({ slide: 1, hold: h, playing: false, id: "demo", paused: false });
   const v = await clip(page);
   expect([v.paused, v.seeking]).toEqual([true, false]);
   expect(Math.abs(v.t - centre(HOLDS[h]!))).toBeLessThan(1e-3);
@@ -172,7 +172,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await next(page);                 // to the clip's end: its last frame is the last hold
     await expectHold(page, 2);
     await next(page);
-    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "after" });
+    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "after", paused: false });
     expect((await clip(page)).paused).toBe(true);
   }), T);
 
@@ -201,7 +201,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await landed(page, 0);
     await expectHold(page, 0);
     await prev(page);
-    expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "before" });
+    expect(await state(page)).toEqual({ slide: 0, hold: 0, playing: false, id: "before", paused: false });
   }), T);
 
   test("goto a hold from another slide shows that frame", () => withDeck("#far/1", async ({ page }) => {
@@ -267,7 +267,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     // paused between the two holds, and the step is still the deck's
     expect(frame).toBeGreaterThan(HOLDS[0]!);
     expect(frame).toBeLessThan(HOLDS[1]!);
-    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: true, id: "demo" });
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: true, id: "demo", paused: true });
     await sleep(600);
     expect((await clip(page)).t).toBe(paused.t);
     expect(await shown(page)).toBe(frame);
@@ -340,7 +340,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     expect((await state(d.page)).playing).toBe(true);
     await d.page.waitForFunction(() => !(window as unknown as W).__deck.state().playing, { timeout: 5000, polling: 50 });
     // the end hold: no card; the caption at the top of the stage, GEOMETRY.video.top px down
-    expect(await state(d.page)).toEqual({ slide: 4, hold: 1, playing: false, id: "card" });
+    expect(await state(d.page)).toEqual({ slide: 4, hold: 1, playing: false, id: "card", paused: false });
     expect(await look()).toEqual({ card: 0, caption: 72 });
     await prev(d.page);
     expect(await look()).toEqual({ card: 1, caption: null });
@@ -369,7 +369,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     await goto(page, "demo", 2);
     await expectHold(page, 2);
     await next(page);
-    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "after" });
+    expect(await state(page)).toEqual({ slide: 2, hold: 0, playing: false, id: "after", paused: false });
     const after = await clip(page);
     expect(after.paused).toBe(true);
     await sleep(300);

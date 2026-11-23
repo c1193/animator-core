@@ -3,9 +3,9 @@ import { Window as HappyWindow } from "happy-dom";
 import { editable } from "../../src/deck/runtime/keys.ts";
 import { formatHash, keyToNav, parseHash, startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
 import { FRAME } from "../../src/deck/runtime/motion.ts";
-import type { DeckData, SlideModule } from "../../src/deck/runtime/types.ts";
+import type { DeckData, DeckEvent, SlideModule, SlideResult } from "../../src/deck/runtime/types.ts";
 import type { Box, Timeline } from "../../src/kit/util.ts";
-import { deckData, fakeModule, manualDriverModule, stubFonts } from "./helpers.ts";
+import { deckData, fakeModule, manualDriverModule, stubFonts, type ManualDriver } from "./helpers.ts";
 
 let host: HTMLElement;
 let clock = 0;
@@ -34,7 +34,7 @@ const fakes = (holds: Record<string, number[]>) =>
 test("starts on the first slide's first hold with only that slide visible", async () => {
   const deck = await start(ids("a", "b", "c"), fakes({ a: [1, 2], b: [1], c: [1] }));
   await deck.ready;
-  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a", paused: false });
   expect(visible()).toEqual(["a"]);
   expect(seq("a").style.opacity).toBe("1");
   expect(seq("b").style.visibility).toBe("hidden");
@@ -55,7 +55,7 @@ test("goto settles the slide timeline at the hold time", async () => {
   await deck.goto(0, 0);
   expect(t("a")).toBe("0.5");
   await deck.goto("b");
-  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b" });
+  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b", paused: false });
   expect(t("b")).toBe("1");
   await expect(deck.goto("nope")).rejects.toThrow(/no slide "nope"/);
 });
@@ -67,12 +67,12 @@ test("next plays to the next hold and resolves when the driver settles", async (
   let done = false;
   const p = deck.next().then(() => { done = true; });
   expect(await m.playing()).toBe(2);
-  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: true, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: true, id: "a", paused: false });
   await flush();
   expect(done).toBe(false);
   m.release();
   await p;
-  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "a", paused: false });
   expect(t("a")).toBe("2");
 });
 
@@ -83,7 +83,7 @@ test("a press during play calls driver.cancel and settles at the target", async 
   await m.playing();
   await deck.next();
   expect(m.log.slice(-3)).toEqual(["playTo 2", "cancel", "settle 2"]);
-  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "a", paused: false });
   expect(t("a")).toBe("2");
   await first;
   expect(deck.state().playing).toBe(false);
@@ -98,7 +98,7 @@ test("a finished step's late tail never ends the step that follows it", async ()
   deck.dispatch({ type: "next", at: (clock += 1000) });      // a new play, started before that microtask runs
   await first;
   await flush();
-  expect(deck.state()).toEqual({ slide: 0, hold: 2, playing: true, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 2, playing: true, id: "a", paused: false });
   expect(await m.playing()).toBe(3);
   m.release();
   await flush();
@@ -119,7 +119,7 @@ test("hiding the window finishes the step in flight", async () => {
   await p;
   await flush();
   expect(m.log.slice(-2)).toEqual(["cancel", "settle 2"]);
-  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "a", paused: false });
   expect(t("a")).toBe("2");
 });
 
@@ -132,7 +132,7 @@ test("changing slide shows the new slide at its first hold and hides the old one
   expect(visible()).toEqual(["b"]);                          // transition: cut
   m.release();
   await p;
-  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b" });
+  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b", paused: false });
   expect(t("b")).toBe("0.5");
   expect(seq("a").style.visibility).toBe("hidden");
   expect(seq("a").style.opacity).toBe("0");
@@ -152,7 +152,7 @@ test("swap fades the old slide out before the new one shows, and a press complet
   expect(seq("a").style.opacity).toBe("0");
   expect(seq("b").style.opacity).toBe("1");
   expect(t("b")).toBe("0.5");
-  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b" });
+  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b", paused: false });
   await p;
   expect(m.log).not.toContain("playTo 0.5");                 // the step was finished before its delay ran out
 });
@@ -170,7 +170,7 @@ test("swap shows the new slide, alone, once the old one has faded out, and start
   await p;
   expect(visible()).toEqual(["b"]);
   expect(seq("b").style.opacity).toBe("1");
-  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b" });
+  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b", paused: false });
 });
 
 test("with no hash the first slide plays its build from time 0; a press during it lands on the hold", async () => {
@@ -178,13 +178,13 @@ test("with no hash the first slide plays its build from time 0; a press during i
   const m = manualDriverModule([1, 2]);
   const deck = await start(ids("a", "b"), { "scene:a": m.module, ...fakes({ b: [1] }) }, { hash: true });
   // started: the frame at time 0 is on screen and the step to the first hold is in flight
-  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: true, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: true, id: "a", paused: false });
   expect(visible()).toEqual(["a"]);
   expect(m.log[0]).toBe("settle 0");
   expect(await m.playing()).toBe(1);
   m.release();
   await flush();
-  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a", paused: false });
   expect(t("a")).toBe("1");
   expect(location.hash).toBe("#a/1");
   expect(mounted()).toEqual(["a", "b"]);
@@ -197,7 +197,7 @@ test("with no hash the first slide plays its build from time 0; a press during i
   expect(await m.playing()).toBe(1);
   await again.next();
   expect(m.log.slice(-2)).toEqual(["cancel", "settle 1"]);
-  expect(again.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a" });
+  expect(again.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a", paused: false });
   expect(t("a")).toBe("1");
 });
 
@@ -205,7 +205,7 @@ test("with a hash the deck settles there at once", async () => {
   history.replaceState(null, "", "#a/1");
   const m = manualDriverModule([1, 2]);
   const deck = await start(ids("a", "b"), { "scene:a": m.module, ...fakes({ b: [1] }) }, { hash: true });
-  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 0, playing: false, id: "a", paused: false });
   expect(m.log).toEqual(["settle 1"]);
   expect(t("a")).toBe("1");
 });
@@ -214,7 +214,7 @@ test("prev lands on the previous slide's last hold", async () => {
   const deck = await start(ids("a", "b"), fakes({ a: [0.5, 1, 2], b: [1] }));
   await deck.goto("b");
   await deck.prev();
-  expect(deck.state()).toEqual({ slide: 0, hold: 2, playing: false, id: "a" });
+  expect(deck.state()).toEqual({ slide: 0, hold: 2, playing: false, id: "a", paused: false });
   expect(t("a")).toBe("2");
   expect(visible()).toEqual(["a"]);
 });
@@ -474,6 +474,306 @@ test("editable: inside an input, a textarea, a select or a contenteditable, in t
   }
 });
 
+// ---- the handle for a deck's own code: events, key claims, time, pause, advance -----------------------------------
+
+/** The manual driver with a togglePause, as a video slide's driver has (each call logged as "togglePause"). */
+const pausable = (m: ManualDriver): SlideModule => ({
+  mount(root, ctx) {
+    const r = m.module.mount(root, ctx) as SlideResult;
+    return { ...r, driver: { ...r.driver!, togglePause: () => { m.log.push("togglePause"); } } };
+  },
+});
+
+test("on(): a next press is move, play, settled; a jump is move, settled; a superseded play never settles", async () => {
+  const m = manualDriverModule([1, 2, 3]);
+  const deck = await start(ids("a", "b"), { "scene:a": m.module, ...fakes({ b: [1] }) });
+  const seen: DeckEvent[] = [];
+  const off = deck.on((e) => { seen.push(e); });
+  const p = deck.next();
+  await m.playing();
+  expect(seen).toEqual([
+    { type: "move", from: { slide: 0, hold: 0 }, to: { slide: 0, hold: 1 }, action: "play", source: "api" },
+    { type: "play", to: { slide: 0, hold: 1 } },
+  ]);
+  m.release();
+  await p;
+  expect(seen.slice(2)).toEqual([{ type: "settled", pos: { slide: 0, hold: 1 } }]);
+  // a press during a play finishes it: one settled, the finish's (`from` is the deck's position: the play's target)
+  seen.length = 0;
+  const q = deck.next();
+  await m.playing();
+  await deck.next();
+  await q;
+  await flush();
+  expect(seen).toEqual([
+    { type: "move", from: { slide: 0, hold: 1 }, to: { slide: 0, hold: 2 }, action: "play", source: "api" },
+    { type: "play", to: { slide: 0, hold: 2 } },
+    { type: "move", from: { slide: 0, hold: 2 }, to: { slide: 0, hold: 2 }, action: "finish", source: "api" },
+    { type: "settled", pos: { slide: 0, hold: 2 } },
+  ]);
+  // a play superseded by a jump elsewhere: nothing settles for it, the jump settles
+  await deck.goto("a", 0);
+  seen.length = 0;
+  const r = deck.next();
+  await m.playing();
+  await deck.goto("b");
+  await r;
+  await flush();
+  expect(seen).toEqual([
+    { type: "move", from: { slide: 0, hold: 0 }, to: { slide: 0, hold: 1 }, action: "play", source: "api" },
+    { type: "play", to: { slide: 0, hold: 1 } },
+    { type: "move", from: { slide: 0, hold: 1 }, to: { slide: 1, hold: 0 }, action: "jump", source: "api" },
+    { type: "settled", pos: { slide: 1, hold: 0 } },
+  ]);
+  off();
+  await deck.goto("a");
+  expect(seen.length).toBe(4);
+});
+
+test("a move's source: key for a press (dispatch, an overview row), api for goto, next, prev, advance; other keys are no move", async () => {
+  const m = manualDriverModule([1, 2]);
+  const deck = await start(ids("a", "b", "c"), { "scene:a": m.module, ...fakes({ b: [1], c: [1] }) });
+  const moves: string[] = [];
+  deck.on((e) => { if (e.type === "move") moves.push(`${e.source} ${e.action} ${e.to.slide}/${e.to.hold}`); });
+  const press = (type: "next" | "prev" | "home" | "enter" | "blank" | "overview" | "pause", repeat = false) =>
+    deck.dispatch({ type, at: (clock += 1000), repeat });
+  const p = deck.next();
+  await m.playing();
+  m.release();
+  await p;
+  await deck.goto("c");
+  await deck.prev();
+  press("home");
+  press("prev");                                             // nothing before the first hold: a move that does nothing
+  press("next", true);                                       // a held key's repeat is no press
+  press("blank");
+  press("blank");
+  press("pause");
+  deck.dispatch({ type: "digit", d: "3", at: (clock += 1000) });
+  press("enter");
+  press("overview");
+  host.querySelectorAll<HTMLElement>(".deck-ov-row")[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await flush();
+  const q = deck.advance();
+  await m.playing();
+  m.release();
+  await q;
+  expect(moves).toEqual([
+    "api play 0/1", "api jump 2/0", "api jump 1/0", "key jump 0/0", "key none 0/0", "key jump 2/0", "key jump 0/0", "api play 0/1",
+  ]);
+});
+
+test("a listener that throws is reported and the others still hear the event", async () => {
+  const deck = await start(ids("a", "b"), fakes({ a: [1], b: [1] }));
+  const errors: unknown[][] = [];
+  const realError = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a); };
+  try {
+    const heard: string[] = [];
+    deck.on(() => { throw new Error("listener boom"); });
+    deck.on((e) => { heard.push(e.type); });
+    await deck.goto("b");
+    expect(heard).toEqual(["move", "settled"]);
+    expect(errors.map((a) => String(a[1]))).toEqual(["Error: listener boom", "Error: listener boom"]);
+    expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b", paused: false });
+  } finally {
+    console.error = realError;
+  }
+});
+
+test("advance() is never a rapid second press: 100 ms after a next it plays, where a next jumps", async () => {
+  const m = manualDriverModule([1, 2, 3]);
+  let now = 0;
+  const deck = await start(ids("a"), { "scene:a": m.module }, { now: () => now });
+  const step = async (go: () => Promise<void>) => {
+    const p = go();
+    await flush();
+    if (deck.state().playing) {
+      await m.playing();
+      m.release();
+    }
+    await p;
+  };
+  now = 10_000;
+  await step(() => deck.next());
+  now += 100;
+  await step(() => deck.next());
+  expect(m.log.slice(-2)).toEqual(["playTo 2", "settle 3"]);    // the rapid rule: to the hold without animation
+  await deck.goto("a", 0);
+  now += 1000;
+  await step(() => deck.next());
+  now += 100;
+  const p = deck.advance();
+  expect(await m.playing()).toBe(3);
+  expect(deck.state()).toEqual({ slide: 0, hold: 2, playing: true, id: "a", paused: false });
+  m.release();
+  await p;
+  expect(m.log.slice(-2)).toEqual(["playTo 2", "playTo 3"]);
+  expect(deck.talk().started).toBe(10_000);
+});
+
+test("time() is the current slide's timeline time; pause() and K do nothing on a slide that cannot pause", async () => {
+  const m = manualDriverModule([1, 2]);
+  const deck = await start(ids("a", "b"), { "scene:a": m.module, ...fakes({ b: [0.5, 1] }) });
+  expect(deck.time()).toBe(1);
+  const p = deck.next();
+  await m.playing();
+  deck.pause(true);
+  deck.dispatch({ type: "pause", at: (clock += 1000) });
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: true, id: "a", paused: false });
+  m.release();
+  await p;
+  expect(deck.time()).toBe(2);
+  await deck.goto("b");
+  expect(deck.time()).toBe(0.5);
+});
+
+test("pause(): a hold of its own on a play in flight, apart from K's; idempotent; both end with the play", async () => {
+  const m = manualDriverModule([1, 2, 3]);
+  const deck = await start(ids("a", "b"), { "scene:a": pausable(m), ...fakes({ b: [1] }) });
+  const toggles = () => m.log.filter((l) => l === "togglePause").length;
+  const K = () => deck.dispatch({ type: "pause", at: (clock += 1000) });
+  const now = () => [toggles(), deck.state().paused];
+  deck.pause(true);                                          // nothing in flight
+  expect(now()).toEqual([0, false]);
+  const p = deck.next();
+  await m.playing();
+  // K alone, as before: one toggle per press
+  K();
+  expect(now()).toEqual([1, true]);
+  K();
+  expect(now()).toEqual([2, false]);
+  // pause(): one toggle per change, none for a repeat
+  deck.pause(true);
+  deck.pause(true);
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: true, id: "a", paused: true });
+  expect(toggles()).toBe(3);
+  deck.pause(false);
+  deck.pause(false);
+  expect(now()).toEqual([4, false]);
+  // pause(false) never lets go of K's hold, and pause(true) never undoes it
+  K();
+  deck.pause(true);
+  deck.pause(false);
+  expect(now()).toEqual([5, true]);
+  // K acts on what is on screen: a held clip goes on whoever holds it, and pause(false) after that does nothing
+  deck.pause(true);
+  K();
+  expect(now()).toEqual([6, false]);
+  deck.pause(false);
+  expect(now()).toEqual([6, false]);
+  // the holds end with the play: a late pause(false) touches nothing, the next play starts free
+  deck.pause(true);
+  expect(now()).toEqual([7, true]);
+  m.release();
+  await p;
+  expect(deck.state()).toEqual({ slide: 0, hold: 1, playing: false, id: "a", paused: false });
+  deck.pause(false);
+  const q = deck.next();
+  await m.playing();
+  deck.pause(false);
+  expect(now()).toEqual([7, false]);
+  // a press finishes a held play as it finishes any play
+  deck.pause(true);
+  await deck.next();
+  await q;
+  expect(deck.state()).toEqual({ slide: 0, hold: 2, playing: false, id: "a", paused: false });
+  expect(toggles()).toBe(8);
+});
+
+test("pause() and K before a play is under way (the swap fade, a play listener) do nothing, as K did", async () => {
+  const m = manualDriverModule([0.5, 1]);
+  const data = deckData([{ id: "a" }, { id: "b", transition: "swap" }]);
+  const deck = await start(data, { ...fakes({ a: [1] }), "scene:b": pausable(m) });
+  const toggles = () => m.log.filter((l) => l === "togglePause").length;
+  deck.on((e) => { if (e.type === "play") deck.pause(true); });
+  const p = deck.next();
+  await flush();
+  expect(deck.state().playing).toBe(true);
+  deck.dispatch({ type: "pause", at: (clock += 1000) });
+  deck.pause(true);
+  expect([toggles(), deck.state().paused]).toEqual([0, false]);
+  await m.playing();
+  expect([toggles(), deck.state().paused]).toEqual([0, false]);
+  deck.dispatch({ type: "pause", at: (clock += 1000) });
+  expect([toggles(), deck.state().paused]).toEqual([1, true]);
+  m.release();
+  await p;
+  expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b", paused: false });
+});
+
+test("keys(): a claim comes before the deck's own keys, in the deck window and the presenter, never for a field or a chord", async () => {
+  const pop = new HappyWindow();
+  const realOpen = window.open;
+  const realError = console.error;
+  let opened = 0;
+  (pop as unknown as { focus(): void }).focus = () => {};
+  window.open = (() => { opened++; return pop as unknown as Window; }) as unknown as typeof window.open;
+  const errors: unknown[][] = [];
+  try {
+    const deck = await start(ids("a", "b", "c"), fakes({ a: [1], b: [1], c: [1] }), { keys: true, overview: false });
+    /** A keydown made by the target's own window (the presenter's events come from the popup). */
+    const press = (target: EventTarget, key: string, o: KeyboardEventInit = {}) => {
+      const own = (target === window ? window : pop) as unknown as { KeyboardEvent: typeof KeyboardEvent };
+      const e = new own.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const offered: string[] = [];
+    const off = deck.keys((key, e, fromPresenter) => {
+      offered.push(`${fromPresenter ? "presenter" : "deck"} ${key}${e.shiftKey ? " shift" : ""}`);
+      return key === "n" || key === "End" || key === "p";
+    });
+    // claimed: prevented, and the deck does nothing with it (P included)
+    expect(press(window, "End").defaultPrevented).toBe(true);
+    expect(press(window, "p").defaultPrevented).toBe(true);
+    expect(press(window, "ื", { code: "KeyN" }).defaultPrevented).toBe(true);     // N with a Thai layout active
+    await flush();
+    expect(deck.state()).toMatchObject({ slide: 0, hold: 0 });
+    expect(opened).toBe(0);
+    // not claimed: the deck's own
+    expect(press(window, "ArrowRight", { shiftKey: true }).defaultPrevented).toBe(true);
+    await flush();
+    expect(deck.state()).toMatchObject({ slide: 1, hold: 0 });
+    // never offered: a chord, a key typed into a field, an IME composition; reload keys stay blocked
+    expect(press(window, "n", { ctrlKey: true }).defaultPrevented).toBe(false);
+    const field = document.body.appendChild(document.createElement("input"));
+    expect(press(field, "n").defaultPrevented).toBe(false);
+    expect(press(window, "n", { isComposing: true }).defaultPrevented).toBe(false);
+    expect(press(window, "F5").defaultPrevented).toBe(true);
+    expect(offered).toEqual(["deck End", "deck p", "deck n", "deck ArrowRight shift"]);
+    off();
+    expect(press(window, "n").defaultPrevented).toBe(false);
+    // the presenter: its keys are offered too, marked as from the presenter
+    press(window, "p");
+    expect(opened).toBe(1);
+    const doc = pop.document as unknown as Document;
+    offered.length = 0;
+    console.error = (...a: unknown[]) => { errors.push(a); };
+    deck.keys(() => { throw new Error("claim boom"); });     // reported, and counts as no claim
+    deck.keys((key, _e, fromPresenter) => {
+      offered.push(`${fromPresenter ? "presenter" : "deck"} ${key}`);
+      return key === "End" || key === "n";
+    });
+    expect(press(doc.body, "End").defaultPrevented).toBe(true);
+    expect(press(doc.body, "ื", { code: "KeyN" }).defaultPrevented).toBe(true);
+    const box = doc.body.appendChild(doc.createElement("input"));
+    expect(press(box, "n").defaultPrevented).toBe(false);
+    expect(press(doc.body, "ArrowLeft", { shiftKey: true }).defaultPrevented).toBe(true);
+    await flush();
+    expect(deck.state()).toMatchObject({ slide: 0, hold: 0 });
+    expect(offered).toEqual(["presenter End", "presenter n", "presenter ArrowLeft"]);
+    expect(errors.length).toBe(3);
+    expect(String(errors[0]![1])).toBe("Error: claim boom");
+    field.remove();
+  } finally {
+    console.error = realError;
+    window.dispatchEvent(new Event("pagehide"));
+    window.open = realOpen;
+    await pop.happyDOM.close();
+  }
+});
+
 // Last: this deck keeps its window listeners for the rest of the file.
 test("window keys drive the deck; reload keys are blocked; o without an overview does nothing; a text field keeps its keys", async () => {
   const deck = await start(ids("a", "b", "c"), fakes({ a: [1], b: [1, 2], c: [1] }), { keys: true, overview: false });
@@ -485,7 +785,7 @@ test("window keys drive the deck; reload keys are blocked; o without an overview
   expect(press("o").defaultPrevented).toBe(false);
   expect(press("End").defaultPrevented).toBe(true);
   await flush();
-  expect(deck.state()).toEqual({ slide: 2, hold: 0, playing: false, id: "c" });
+  expect(deck.state()).toEqual({ slide: 2, hold: 0, playing: false, id: "c", paused: false });
   press("ArrowLeft", { shiftKey: true });
   await flush();
   expect(deck.state()).toMatchObject({ slide: 1, hold: 1 });
