@@ -1,0 +1,468 @@
+// Presenter window (P): the speaker's own view in a popup, never in the shared deck window. The deck window writes it
+// straight into the popup's document (window.open + DOM, no second HTML file, no postMessage), so it works from
+// file:// and over http alike. It shows the notes of the hold on screen large, the next hold's below, the paragraphs
+// about the whole slide beside them, the next slide's title, the wall clock, the time since the first next press, the
+// time on this slide against its budget and the whole talk against the summed budgets, a typed slide number, and a red
+// banner whenever neither window has the keyboard. Every key typed in it goes to the deck's own key handler.
+// Browser code: it may use timers and the wall clock.
+import { splitNotes } from "./notes.ts";
+import type { DeckHandle } from "./player.ts";
+import type { DeckData } from "./types.ts";
+
+export interface PresenterView {
+  /** Re-reads the deck's position and times (the player calls it after every key and every settle). */
+  update(): void;
+  /** Drops every listener and timer it holds, then closes the popup. */
+  close(): void;
+  /** The popup is gone (closed by hand or by close()). */
+  closed(): boolean;
+  /** Brings the popup to the front. */
+  focus(): void;
+  /** Drops every listener and timer and leaves `message` in the popup (the deck window is going away). */
+  detach(message: string): void;
+}
+
+/** The popup's window name: after a reload of the deck window, P finds the same popup through it. */
+export const PRESENTER_NAME = "deck-presenter";
+/** A popup window, not a tab of the shared window. */
+const FEATURES = "popup,width=1280,height=820";
+/** Clocks, the typed number's expiry and the closed check. */
+const TICK_MS = 250;
+/** The focus banner waits this long: focus moving from one window to the other blurs the first a moment before. */
+const FOCUS_GRACE_MS = 150;
+const ROOT_ID = "deck-presenter";
+const STYLE_ID = "deck-presenter-style";
+
+/** mm:ss (minutes keep counting past 59). */
+export function clockText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** The next slide → leads to from slide `i` (main slides stop at the last main one; the appendix runs on), or -1. */
+export function nextSlideIndex(data: DeckData, i: number): number {
+  const s = data.slides;
+  if (i + 1 >= s.length) return -1;
+  return !s[i]!.appendix && s[i + 1]!.appendix ? -1 : i + 1;
+}
+
+/**
+ * The talk against the plan of the main slides' budgets (minutes): reaching slide `i` before its planned start is
+ * ahead (negative ms), past its planned end is behind (positive), in between is on plan (0). null when no main
+ * slide has a budget, for an appendix slide, or before the first next press.
+ */
+export function planDelta(data: DeckData, i: number, elapsed: number | null): number | null {
+  const main = data.slides.filter((s) => !s.appendix);
+  if (elapsed === null || data.slides[i]?.appendix || !main.some((s) => s.budget)) return null;
+  const start = main.slice(0, i).reduce((a, s) => a + (s.budget ?? 0), 0) * 60_000;
+  const end = start + (main[i]?.budget ?? 0) * 60_000;
+  return elapsed < start ? elapsed - start : elapsed > end ? elapsed - end : 0;
+}
+
+/**
+ * Renders the presenter UI into `win.document` (its own root and style; an earlier render there is replaced) and
+ * forwards its key events to `onKey`. `clock` is the wall clock for HH:MM (default Date.now); the elapsed times are on
+ * the deck's own clock (h.now()), the one its key presses are stamped with. `deck` is the deck window (focus tracking).
+ */
+export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKey: (e: KeyboardEvent) => void,
+  clock: () => number = () => Date.now(), deck: Window = window): PresenterView {
+  const doc = win.document;
+  const notes = data.slides.map((s) => splitNotes(s.notes));
+  const main = data.slides.filter((s) => !s.appendix).length;
+
+  // a render of an earlier deck window (before a reload) is replaced, and its listeners, if any are left, go quiet
+  doc.getElementById(ROOT_ID)?.remove();
+  doc.getElementById(STYLE_ID)?.remove();
+  const token = `${clock().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  doc.documentElement.dataset.deckPresenter = token;
+  doc.documentElement.classList.add("deck-presenter-doc");
+  doc.title = `Presenter (do not share): ${data.title}`;
+  const style = doc.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = CSS;
+  doc.head.append(style);
+
+  const el = (tag: string, cls: string, text?: string) => {
+    const e = doc.createElement(tag);
+    e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const root = el("div", "p-root");
+  root.id = ROOT_ID;
+  const focusBanner = root.appendChild(el("div", "p-banner p-focus", "Keys are not reaching the deck: click this window"));
+  const goneBanner = root.appendChild(el("div", "p-banner p-gone"));
+  focusBanner.hidden = true;
+  goneBanner.hidden = true;
+
+  const top = root.appendChild(el("header", "p-top"));
+  const where = top.appendChild(el("div", "p-where"));
+  const num = where.appendChild(el("div", "p-num"));
+  const title = where.appendChild(el("div", "p-title"));
+  const flags = top.appendChild(el("div", "p-flags"));
+  const blankFlag = flags.appendChild(el("div", "p-flag is-blank", "Screen blank (B)"));
+  const ovFlag = flags.appendChild(el("div", "p-flag is-overview", "Overview open (O)"));
+  const times = top.appendChild(el("div", "p-times"));
+  const timeBox = (label: string, cls: string) => {
+    const b = times.appendChild(el("div", `p-time ${cls}`));
+    const v = b.appendChild(el("div", "p-time-v"));
+    b.append(el("div", "p-time-k", label));
+    return { b, v };
+  };
+  const wall = timeBox("clock", "is-clock");
+  const elapsedBox = timeBox("elapsed", "is-elapsed");
+  const slideBox = timeBox("this slide", "is-slide");
+  const planBox = timeBox("plan", "is-plan");
+
+  const holdRow = root.appendChild(el("div", "p-holds"));
+  const holdText = holdRow.appendChild(el("div", "p-hold-text"));
+  const pips = holdRow.appendChild(el("div", "p-pips"));
+  // the next slide's title, always in view
+  const nextSlide = holdRow.appendChild(el("div", "p-nextslide"));
+  nextSlide.append(el("span", "p-nextslide-k", "Next slide"));
+  const nextSlideText = nextSlide.appendChild(el("span", "p-nextslide-text"));
+
+  const body = root.appendChild(el("div", "p-body"));
+  const col = body.appendChild(el("main", "p-notes"));
+  const nowBox = col.appendChild(el("section", "p-now"));
+  const nowLabel = nowBox.appendChild(el("div", "p-label"));
+  const nowText = nowBox.appendChild(el("div", "p-text"));
+  const nextBox = col.appendChild(el("section", "p-next"));
+  const nextLabel = nextBox.appendChild(el("div", "p-label"));
+  const nextText = nextBox.appendChild(el("div", "p-text"));
+
+  const side = body.appendChild(el("aside", "p-side"));
+  const goto = side.appendChild(el("section", "p-goto"));
+  goto.hidden = true;
+  const gotoNum = goto.appendChild(el("div", "p-goto-num"));
+  const gotoWhat = goto.appendChild(el("div", "p-goto-what"));
+  const general = side.appendChild(el("section", "p-general"));
+  if (data.slides.length > main) {
+    const index = side.appendChild(el("section", "p-index"));
+    index.append(el("div", "p-label", "Appendix: type the number, then Enter"));
+    const list = index.appendChild(el("ol", "p-index-list"));
+    for (let i = main; i < data.slides.length; i++) {
+      const li = list.appendChild(el("li", "p-index-row"));
+      li.dataset.i = String(i);
+      li.append(el("span", "p-index-num", String(i + 1)), el("span", "p-index-name", data.slides[i]!.title ?? data.slides[i]!.id));
+    }
+  }
+  doc.body.append(root);
+
+  const name = (i: number) => data.slides[i]!.title ?? data.slides[i]!.id;
+  const label = (i: number) => (data.slides[i]!.appendix ? `Appendix ${i + 1}` : `${i + 1} / ${main}`);
+  /**
+   * Fills a notes box with paragraphs. With `leads`, a short opening phrase before a colon ("If asked …:") is bold,
+   * and a paragraph that opens with "Do not say" or "Don't say" stands out.
+   */
+  const paragraphs = (box: HTMLElement, list: string[], leads = false) => {
+    box.replaceChildren(...list.map((p) => {
+      const e = el("p", leads && /^(do not|don['’]t) say\b/i.test(p) ? "p-para is-dont" : "p-para");
+      const lead = leads ? /^([^:\n]{1,48}):\s/.exec(p) : null;
+      if (lead) e.append(el("strong", "p-lead", `${lead[1]}:`), doc.createTextNode(p.slice(lead[1]!.length + 1)));
+      else e.textContent = p;
+      return e;
+    }));
+  };
+  /** Hold `hold` (0-based) of slide `i`: "Hold N · label" and its paragraph ("" when it has none). */
+  const holdWords = (i: number, hold: number): { head: string; text: string } => {
+    const mark = notes[i]!.holds.get(hold + 1);
+    return { head: `Hold ${hold + 1}${mark?.label ? ` · ${mark.label}` : ""}`, text: mark?.text ?? "" };
+  };
+  /** The words to show for hold `hold` of slide `i`: its paragraph, or all of the notes when they are not split by hold. */
+  const fill = (box: HTMLElement, i: number, hold: number) => {
+    const n = notes[i]!;
+    const text = n.holds.size === 0 ? n.general : [holdWords(i, hold).text].filter(Boolean);
+    paragraphs(box, text.length ? text : [n.holds.size === 0 ? "(no notes)" : "(no note for this hold)"], n.holds.size === 0);
+    box.classList.toggle("is-empty", text.length === 0);
+  };
+
+  let shown = { slide: -1, hold: -1 };
+  function position(slide: number, hold: number): void {
+    shown = { slide, hold };
+    const n = notes[slide]!;
+    const holds = h.slides[slide]?.holds ?? 1;
+    num.textContent = label(slide);
+    title.textContent = name(slide);
+    holdText.textContent = `Hold ${hold + 1} of ${holds}`;
+    pips.replaceChildren(...Array.from({ length: holds }, (_, k) => el("span", k < hold ? "p-pip is-done" : k === hold ? "p-pip is-now" : "p-pip")));
+
+    // now: this hold's paragraph; notes that are not split by hold are all "now", at every hold
+    nowLabel.textContent = `Now · ${holdWords(slide, hold).head}`;
+    fill(nowText, slide, hold);
+    nowBox.scrollTop = 0;
+
+    // next: the next hold of this slide, or the first hold of the next slide
+    const ns = nextSlideIndex(data, slide);
+    if (hold + 1 < holds) {
+      nextLabel.textContent = `Next · ${holdWords(slide, hold + 1).head}`;
+      if (n.holds.size === 0) {
+        paragraphs(nextText, ["(the same notes)"]);
+        nextText.classList.add("is-empty");
+      } else {
+        fill(nextText, slide, hold + 1);
+      }
+    } else if (ns >= 0) {
+      nextLabel.textContent = `Next · slide ${label(ns)} · ${holdWords(ns, 0).head}`;
+      fill(nextText, ns, 0);
+    } else {
+      nextLabel.textContent = "Next";
+      paragraphs(nextText, ["End of deck"]);
+      nextText.classList.add("is-empty");
+    }
+    nextBox.scrollTop = 0;
+
+    // the whole slide: the paragraphs that are not a hold's (when the notes are split by hold), at every hold
+    general.replaceChildren();
+    if (n.holds.size > 0 && n.general.length) {
+      general.append(el("div", "p-label", "Whole slide"));
+      paragraphs(general.appendChild(el("div", "p-general-text")), n.general, true);
+    }
+    general.hidden = general.childElementCount === 0;
+
+    nextSlideText.textContent = ns >= 0 ? `${label(ns)} · ${name(ns)}` : "End of deck";
+    for (const li of side.querySelectorAll<HTMLElement>(".p-index-row")) li.classList.toggle("is-current", Number(li.dataset.i) === slide);
+  }
+
+  function tick(): void {
+    if (stopped) return;
+    if (win.closed) {
+      stop();
+      return;
+    }
+    const s = h.state();
+    const t = h.talk();
+    const at = h.now();
+    if (s.slide !== shown.slide || s.hold !== shown.hold) position(s.slide, s.hold);
+    blankFlag.hidden = !t.blank;
+    ovFlag.hidden = !t.overview;
+
+    const d = new Date(clock());
+    wall.v.textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const elapsed = t.started === null ? null : at - t.started;
+    elapsedBox.v.textContent = clockText(elapsed ?? 0);
+    elapsedBox.b.classList.toggle("is-waiting", elapsed === null);
+    elapsedBox.b.title = elapsed === null ? "starts at the first next press" : "";
+    const budget = data.slides[s.slide]!.budget;
+    const since = t.started === null ? null : Math.max(t.started, t.slideSince ?? -Infinity);
+    const onSlide = since === null ? 0 : at - since;
+    slideBox.v.textContent = clockText(onSlide) + (budget ? ` / ${clockText(budget * 60_000)}` : "");
+    slideBox.b.classList.toggle("is-over", !!budget && onSlide > budget * 60_000);
+    const delta = planDelta(data, s.slide, elapsed);
+    planBox.b.hidden = delta === null;
+    if (delta !== null) {
+      planBox.v.textContent = delta === 0 ? "on plan" : `${clockText(Math.abs(delta))} ${delta > 0 ? "behind" : "ahead"}`;
+      planBox.b.classList.toggle("is-over", delta > 0);
+    }
+
+    goto.hidden = t.typed === "";
+    if (t.typed) {
+      const n = Number(t.typed);
+      gotoNum.textContent = `Go to ${t.typed}, then Enter`;
+      gotoWhat.textContent = n >= 1 && n <= data.slides.length ? `${label(n - 1)} · ${name(n - 1)}` : `no slide ${t.typed}`;
+      goto.classList.toggle("is-bad", !(n >= 1 && n <= data.slides.length));
+    }
+  }
+
+  // focus: the banner shows when neither the deck window nor this one has the keyboard
+  const hasFocus = (d: Document) => {
+    try {
+      return typeof d.hasFocus === "function" ? d.hasFocus() : true;
+    } catch {
+      return true;
+    }
+  };
+  let deckFocus = hasFocus(deck.document);
+  let ownFocus = hasFocus(doc);
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const lost = () => !deckFocus && !ownFocus;
+  const focusCheck = () => {
+    clearTimeout(grace);
+    if (!lost()) {
+      focusBanner.hidden = true;
+      return;
+    }
+    grace = setTimeout(() => {
+      if (!stopped) focusBanner.hidden = !lost();
+    }, FOCUS_GRACE_MS);
+  };
+  const live = () => !stopped && doc.documentElement.dataset.deckPresenter === token;
+  const on = (target: EventTarget, type: string, fn: (e: Event) => void) => {
+    const wrapped = (e: Event) => {
+      if (live()) fn(e);
+    };
+    target.addEventListener(type, wrapped);
+    offs.push(() => target.removeEventListener(type, wrapped));
+  };
+  const offs: (() => void)[] = [];
+  let stopped = false;
+  on(deck, "focus", () => { deckFocus = true; focusCheck(); });
+  on(deck, "blur", () => { deckFocus = false; focusCheck(); });
+  on(win, "focus", () => { ownFocus = true; focusCheck(); });
+  on(win, "blur", () => { ownFocus = false; focusCheck(); });
+  // a key or a click in a window means it has the keyboard, even if its focus event came before these listeners
+  on(deck, "keydown", () => { deckFocus = true; focusCheck(); });
+  on(deck, "mousedown", () => { deckFocus = true; focusCheck(); });
+  on(doc, "mousedown", () => { ownFocus = true; focusCheck(); });
+  on(doc, "keydown", (e) => {
+    ownFocus = true;
+    focusCheck();
+    onKey(e as KeyboardEvent);
+  });
+  let failed = false;
+  const timer = setInterval(() => {
+    try {
+      tick();
+    } catch (e) {
+      // reported once, not four times a second
+      if (!failed) console.error("deck: presenter:", e);
+      failed = true;
+    }
+  }, TICK_MS);
+  function stop(): void {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    clearTimeout(grace);
+    for (const off of offs.splice(0)) off();
+  }
+
+  tick();
+  focusCheck();
+
+  return {
+    update() {
+      if (!stopped && !win.closed) tick();
+    },
+    close() {
+      stop();
+      try {
+        win.close();
+      } catch {
+        // already gone
+      }
+    },
+    closed: () => stopped || win.closed,
+    focus() {
+      try {
+        win.focus();
+      } catch {
+        // a closed window
+      }
+    },
+    detach(message) {
+      stop();
+      focusBanner.hidden = true;
+      goneBanner.textContent = message;
+      goneBanner.hidden = false;
+    },
+  };
+}
+
+/** The popup's document can be scripted from here (on file://, a popup of an earlier load of the deck cannot). */
+function reachable(w: Window): boolean {
+  try {
+    return !!w.document.body;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens (or re-uses) the popup named "deck-presenter" and renders the presenter into it. Returns null when the popup
+ * is blocked. After a reload of the deck window the same popup is found by its name: over http its document is
+ * re-used; from file:// it belongs to the deck's earlier load (another origin), so it is closed and a fresh one opened
+ * in the same key press.
+ */
+export function openPresenter(data: DeckData, h: DeckHandle, onKey: (e: KeyboardEvent) => void): PresenterView | null {
+  let win = window.open("", PRESENTER_NAME, FEATURES);
+  if (!win) return null;
+  if (!reachable(win)) {
+    try {
+      win.close();
+    } catch {
+      // nothing to close
+    }
+    win = window.open("", PRESENTER_NAME, FEATURES);
+    if (!win || !reachable(win)) return null;
+  }
+  // never into the shared window (it would carry the name only if something opened the deck under it)
+  if (win === window) return null;
+  const view = renderPresenter(win, data, h, onKey);
+  view.focus();
+  return view;
+}
+
+/**
+ * The popup's own look: a dark sheet, so the words are the brightest thing on a laptop screen next to the call.
+ * The system's UI face (Segoe UI on Windows), not the deck face: it is read at a glance, never shared.
+ * Notes are 24 px or more, the notes of the hold on screen 34 px.
+ */
+const CSS = `
+html.deck-presenter-doc, html.deck-presenter-doc body { margin: 0; height: 100%; background: #10141b; }
+#deck-presenter {
+  --ink: #eef1f6; --soft: #a9b3c2; --rule: #2a3140; --panel: #171c25; --accent: #f2b53a; --bad: #ff7a70;
+  box-sizing: border-box; height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Leelawadee UI", "Noto Sans Thai", sans-serif;
+  color: var(--ink); background: #10141b; font-size: 24px; line-height: 1.45;
+}
+#deck-presenter *, #deck-presenter *::before { box-sizing: border-box; }
+#deck-presenter [hidden] { display: none !important; }
+#deck-presenter .p-banner { flex: none; padding: 12px 24px; font-size: 26px; font-weight: 700; text-align: center; }
+#deck-presenter .p-focus { background: #c62828; color: #fff; }
+#deck-presenter .p-gone { background: var(--accent); color: #10141b; }
+#deck-presenter .p-top { flex: none; display: flex; align-items: center; gap: 24px; padding: 16px 24px 10px; border-bottom: 2px solid var(--rule); }
+#deck-presenter .p-where { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 18px; }
+#deck-presenter .p-num { flex: none; font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); }
+#deck-presenter .p-title { min-width: 0; font-size: 28px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#deck-presenter .p-flags { flex: none; display: flex; gap: 10px; }
+#deck-presenter .p-flag { padding: 4px 14px; border-radius: 8px; font-size: 22px; font-weight: 700; }
+#deck-presenter .p-flag.is-blank { background: #c62828; color: #fff; }
+#deck-presenter .p-flag.is-overview { background: var(--accent); color: #10141b; }
+#deck-presenter .p-times { flex: none; display: flex; gap: 22px; }
+#deck-presenter .p-time { text-align: right; }
+#deck-presenter .p-time-v { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#deck-presenter .p-time-k { font-size: 16px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+#deck-presenter .p-time.is-waiting .p-time-v { color: var(--soft); }
+#deck-presenter .p-time.is-over .p-time-v { color: var(--bad); }
+#deck-presenter .p-holds { flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 24px; }
+#deck-presenter .p-hold-text { font-size: 22px; font-weight: 600; color: var(--soft); white-space: nowrap; }
+#deck-presenter .p-pips { flex: none; display: flex; flex-wrap: wrap; gap: 8px; max-width: 50%; }
+#deck-presenter .p-pip { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--soft); }
+#deck-presenter .p-pip.is-done { background: var(--soft); }
+#deck-presenter .p-pip.is-now { background: var(--accent); border-color: var(--accent); }
+#deck-presenter .p-body { flex: 1 1 auto; min-height: 0; display: flex; gap: 20px; padding: 0 24px 20px; }
+#deck-presenter .p-notes { flex: 2 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+#deck-presenter .p-side { flex: 1 1 0; min-width: 280px; max-width: 460px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+#deck-presenter section { border-radius: 12px; background: var(--panel); padding: 14px 20px 16px; }
+#deck-presenter .p-now { flex: 3 1 0; min-height: 0; overflow: auto; border-left: 6px solid var(--accent); }
+#deck-presenter .p-next { flex: 2 1 0; min-height: 0; overflow: auto; }
+#deck-presenter .p-label { margin-bottom: 6px; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+#deck-presenter .p-now > .p-label { color: var(--accent); }
+#deck-presenter .p-para { margin: 0 0 0.6em; white-space: pre-wrap; overflow-wrap: anywhere; }
+#deck-presenter .p-para:last-child { margin-bottom: 0; }
+#deck-presenter .p-now .p-text { font-size: 34px; line-height: 1.4; font-weight: 500; }
+#deck-presenter .p-next .p-text { font-size: 24px; color: var(--soft); }
+#deck-presenter .p-text.is-empty { color: var(--soft); font-style: italic; }
+#deck-presenter .p-general-text { font-size: 24px; }
+#deck-presenter .p-para.is-dont { padding-left: 12px; border-left: 4px solid var(--bad); }
+#deck-presenter .p-para.is-dont .p-lead { color: var(--bad); }
+#deck-presenter .p-nextslide { flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; white-space: nowrap; }
+#deck-presenter .p-nextslide-k { flex: none; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+#deck-presenter .p-nextslide-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 24px; font-weight: 600; }
+#deck-presenter .p-goto { background: var(--accent); color: #10141b; }
+#deck-presenter .p-goto.is-bad { background: var(--bad); }
+#deck-presenter .p-goto-num { font-size: 30px; font-weight: 800; }
+#deck-presenter .p-goto-what { font-size: 24px; font-weight: 600; }
+#deck-presenter .p-index-list { margin: 0; padding: 0; list-style: none; font-size: 20px; }
+#deck-presenter .p-index-row { display: flex; gap: 12px; padding: 2px 0; }
+#deck-presenter .p-index-row.is-current { color: var(--accent); font-weight: 700; }
+#deck-presenter .p-index-num { flex: none; min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
+#deck-presenter .p-index-row.is-current .p-index-num { color: var(--accent); }
+#deck-presenter .p-index-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) {
+  #deck-presenter .p-body { flex-direction: column; overflow: auto; }
+  #deck-presenter .p-side { max-width: none; min-width: 0; overflow: visible; }
+  #deck-presenter .p-top { flex-wrap: wrap; }
+}
+`;

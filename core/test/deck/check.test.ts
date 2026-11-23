@@ -56,6 +56,12 @@ async function anim(...args: string[]): Promise<{ code: number; stdout: string; 
 /** The issues of one slide, as "<kind> <detail>". */
 const of = (issues: DeckIssue[], slide: string) => issues.filter((i) => i.slide === slide).map((i) => `${i.kind} ${i.detail}`);
 
+test("notes that do not follow the holds are a warning, not an issue", () => {
+  expect(basic.warnings).toEqual([]);                          // its only notes are not split by hold
+  expect(audited.warnings).toEqual(["tiny: notes have Hold 2, but the slide has 1 hold"]);
+  expect(audited.issues.filter((i) => /notes/.test(i.detail))).toEqual([]);
+});
+
 test("the basic fixture checks clean and writes one still per hold", () => {
   expect(basic.issues).toEqual([]);
   expect(basic.stills.map((s) => basename(s))).toEqual(BASIC_STILLS);

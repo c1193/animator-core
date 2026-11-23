@@ -1,6 +1,7 @@
 // Live deck player: mounts slides on the stage, runs the navigation reducer's actions through each slide's
 // driver, and owns the slide-change fades. Browser code: it may use timers, listeners and the gsap ticker
-// (slide modules may not). What a key does is decided in nav.ts; this file only carries it out.
+// (slide modules may not). What a key does is decided in nav.ts; this file only carries it out. Keys come from the
+// deck window and from the presenter window (P), into one handler, stamped with one clock.
 import { gsap, type Box, type Timeline } from "../../kit/util.ts";
 import { createCamera } from "../../runtime/camera.ts";
 import { FONT_FACES } from "../../runtime/compose.ts";
@@ -11,11 +12,24 @@ import { renderChrome } from "./chrome.ts";
 import { gsapDriver } from "./driver.ts";
 import { restBox } from "./layouts/shared.ts";
 import { FRAME, MOTION, REST } from "./motion.ts";
-import { clampPos, initialState, reduce, type NavDeck, type NavEvent, type NavState, type Pos } from "./nav.ts";
+import { clampPos, DIGITS_MS, initialState, reduce, type NavDeck, type NavEvent, type NavState, type Pos } from "./nav.ts";
+import { createOverview } from "./overview.ts";
+import { openPresenter, type PresenterView } from "./presenter.ts";
 import { createStage, type Stage } from "./stage.ts";
 import { createDeckText } from "./text.ts";
 import type { DeckData, Driver, SlideCtx, SlideModule, SlideResult } from "./types.ts";
 
+/** What the presenter window shows besides the position. Times are on the deck clock (DeckHandle.now, ms). */
+export interface DeckTalk {
+  /** the first next press (→, Space, PgDn, Enter) that the deck took; null before it */
+  started: number | null;
+  /** when the slide on screen became the current one; null while it is still the slide the deck opened on */
+  slideSince: number | null;
+  /** the slide number being typed (digits not yet expired), or "" */
+  typed: string;
+  blank: boolean;
+  overview: boolean;
+}
 export interface DeckHandle {
   /** Resolves when the first frame is on screen (opened with no hash: the first slide at time 0, its build starting). */
   ready: Promise<void>;
@@ -29,6 +43,9 @@ export interface DeckHandle {
   dispatch(e: NavEvent): void;
   /** The deck audit of the frame on screen (the current slide at its hold; DeckIssue.hold is 1-based). */
   audit(): DeckIssue[];
+  /** The deck clock (DeckOptions.now): key presses are stamped with it. */
+  now(): number;
+  talk(): DeckTalk;
 }
 export interface DeckOptions {
   /** ms clock for key presses (default performance.now) */
@@ -40,7 +57,11 @@ export interface DeckOptions {
   hash?: boolean;
   /** listen to keys on window (default true) */
   keys?: boolean;
-  overview?: (h: DeckHandle) => { toggle(on: boolean): void };
+  /**
+   * The list O opens (default: the built-in one, overview.ts, on the stage); false for none. While it is open its
+   * key() sees each key first (the player's key name) and returns true for the keys it used.
+   */
+  overview?: ((h: DeckHandle) => { toggle(on: boolean): void; key?(key: string): boolean }) | false;
 }
 
 /** Hold times closer than this are one hold. */
@@ -137,7 +158,11 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   let nav: NavState = initialState();
   let started = false;
   let stage: Stage;
-  let overview: { toggle(on: boolean): void } | undefined;
+  let overview: { toggle(on: boolean): void; key?(key: string): boolean } | undefined;
+  let presenter: PresenterView | null = null;
+  /** The talk's clock: the first next press, and when the current slide became current (DeckTalk). */
+  let startedAt: number | null = null;
+  let slideSince: number | null = null;
   const mounted = new Map<number, Mounted>();
   let cur = -1;
   /** Bumped by every play/jump/finish: an await that comes back to a different epoch has been superseded. */
@@ -294,6 +319,31 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     for (const i of [...mounted.keys()]) if (Math.abs(i - to.slide) > 1) unmount(i);
     for (const i of [to.slide - 1, to.slide + 1]) if (i >= 0 && i < data.slides.length && !mounted.has(i)) mountLive(i);
     if (opts.hash !== false) win.history.replaceState(win.history.state, "", formatHash(data.slides[to.slide]!.id, to.hold));
+    notify();
+  }
+
+  /** The presenter window follows the deck: after every key and every settle. */
+  function notify(): void {
+    if (!presenter) return;
+    if (presenter.closed()) {
+      presenter = null;
+      return;
+    }
+    try {
+      presenter.update();
+    } catch (e) {
+      report(e);
+    }
+  }
+
+  /** P in the deck window: opens the presenter window, or brings it to the front when it is open. */
+  function showPresenter(): void {
+    if (presenter && !presenter.closed()) {
+      presenter.focus();
+      return;
+    }
+    presenter = openPresenter(data, handle, (e) => onKey(e, true));
+    if (!presenter) console.warn("deck: the presenter window was blocked: allow pop-ups for this page, then press P again");
   }
 
   /** No animation: the frame of `to` at once (also how a step in flight is finished). */
@@ -341,12 +391,17 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       const before = nav;
       const { state, action } = reduce(nav, e, navDeck);
       nav = state;
+      // the talk starts at the first next press the deck took (one that the blank screen or the overview swallowed is not one)
+      if (startedAt === null && state.lastNextAt !== before.lastNextAt) startedAt = state.lastNextAt;
+      if (state.pos.slide !== before.pos.slide && "at" in e) slideSince = e.at;
       if (state.blank !== before.blank) stage.setBlank(state.blank);
       if (state.overview !== before.overview) overview?.toggle(state.overview);
-      if (action.type === "play") return play(action.to);
-      if (action.type === "finish" || action.type === "jump") return jumpTo(action.to);
+      const done = action.type === "play" ? play(action.to)
+        : action.type === "finish" || action.type === "jump" ? jumpTo(action.to)
+        : Promise.resolve();
       if (action.type === "pause") inFlight?.togglePause?.();
-      return Promise.resolve();
+      notify();
+      return done;
     } catch (err) {
       return Promise.reject(err);
     }
@@ -383,10 +438,15 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     p?.catch(() => {});
   }
 
-  function onKey(e: KeyboardEvent): void {
+  /**
+   * One handler for the keys of both windows: the deck window's (`fromPresenter` false) and the presenter's, which
+   * forwards its raw events here. Every press is stamped with this window's clock, never with the event's timeStamp.
+   */
+  function onKey(e: KeyboardEvent, fromPresenter = false): void {
     if (!host.isConnected) return;
     wake();
     const key = keyName(e);
+    // a reload of the presenter popup would leave it blank, a reload of the deck window ends the talk
     if (key === "F5" || ((e.ctrlKey || e.metaKey) && key === "r")) {
       e.preventDefault();
       return;
@@ -394,7 +454,17 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (key === "f") {
       e.preventDefault();
-      if (!e.repeat) toggleFullscreen();
+      // fullscreen needs a gesture in the deck window itself
+      if (!e.repeat && !fromPresenter) toggleFullscreen();
+      return;
+    }
+    if (key === "p") {
+      e.preventDefault();
+      if (!e.repeat && !fromPresenter) showPresenter();
+      return;
+    }
+    if (nav.overview && !nav.blank && !e.repeat && overview?.key?.(key)) {
+      e.preventDefault();
       return;
     }
     const ev = keyToNav(e, now());
@@ -406,6 +476,11 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   function listen(): void {
     doc.addEventListener("visibilitychange", () => {
       if (doc.visibilityState === "hidden") finishInFlight();
+    });
+    // the deck window reloads or closes: the presenter popup stays, says so and drops this page's listeners
+    win.addEventListener("pagehide", () => {
+      presenter?.detach("The deck window was reloaded or closed. Press P in the deck window to reconnect.");
+      presenter = null;
     });
     // back/forward mouse buttons would leave the page
     win.addEventListener("mouseup", (e) => {
@@ -448,7 +523,7 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     }
     navDeck = { slides };
     stage = createStage(host, data.size);
-    overview = opts.overview?.(handle);
+    overview = opts.overview === false ? undefined : opts.overview ? opts.overview(handle) : createOverview(stage.el, data, handle);
     const pos = opts.hash !== false ? parseHash(win.location.hash, slides) : { slide: 0, hold: 0 };
     // opened with no hash: the first slide plays its build to its first hold; a hash (a link, a reload) settles at once
     const opening = opts.hash !== false && win.location.hash.replace(/^#/, "") === "";
@@ -497,6 +572,11 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
     audit() {
       if (!started) throw new Error("audit: the deck has not started");
       return deckAudit(stage.el, data.slides[nav.pos.slide]!.id, nav.pos.hold + 1);
+    },
+    now: () => now(),
+    talk() {
+      const typed = nav.digits !== "" && now() - nav.digitsAt <= DIGITS_MS ? nav.digits : "";
+      return { started: startedAt, slideSince, typed, blank: nav.blank, overview: nav.overview };
     },
   };
   handle.ready = boot();

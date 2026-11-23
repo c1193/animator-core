@@ -1,7 +1,8 @@
 /*
  * Live deck structure. Colours and sizes come from core/tokens/deck.css; positions of the page frame come from
  * FRAME (motion.ts) as inline styles; the player writes the stage transform and each slide's visibility inline.
- * DOM: host.deck-host > #stage > .deck-bg + .seq[data-seq] > (.deck-chrome) + .world; host > .deck-blank.
+ * DOM: host.deck-host > #stage > .deck-bg + .seq[data-seq] > (.deck-chrome) + .world, and #stage > .deck-overview
+ * (O); host > .deck-blank. The presenter window has its own style, in presenter.ts.
  * Line-heights are --lh-deck-body / --lh-deck-display (deck.css): never below the font's glyph box, so no line's marks
  * reach into the next and no glyph hangs out of its box (the check reports both). Where they used to be tighter, the
  * leading they add is taken off the padding or margin beside the text: one-line rows keep their height.
@@ -42,6 +43,7 @@ html, body {
 }
 .seq {
   overflow: hidden;
+  isolation: isolate;       /* a z-index inside a slide stays inside it: never over the overview */
 }
 
 /* Page frame. Text holders are blocks (never flex containers: spaces between word spans must survive). */
@@ -1068,6 +1070,107 @@ html, body {
 .is-bleed .deck-video-line {
   top: auto;
   bottom: 0;
+}
+
+/*
+ * Overview (O, overview.ts): every slide in one list over the stage, in the deck's look. The table, the rows as lines
+ * of text, the current slide under the highlighter, the chosen row on a sheet of paper, the appendix under the kit's
+ * banner. The grid (rows, columns, their sizes) is set inline from OVERVIEW; a row is one line at --fs-deck-small.
+ */
+.deck-overview {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: var(--deck-bg);
+}
+.deck-ov-head {
+  position: absolute;
+  left: 80px;
+  right: 80px;
+  top: 56px;
+  height: 76px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  border-bottom: var(--deck-line) solid var(--d-rule);
+}
+.deck-ov-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-deck-lead);
+  font-weight: 600;
+  line-height: var(--lh-deck-display);
+  white-space: nowrap;
+}
+.deck-ov-hint {
+  font-size: var(--fs-deck-small);
+  line-height: var(--lh-deck-body);
+  color: var(--deck-ink-soft);
+  white-space: nowrap;
+}
+.deck-ov-list {
+  position: absolute;
+  display: grid;
+  grid-auto-flow: column;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.deck-ov-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 14px 0 8px;
+  border: var(--deck-outline) solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: var(--fs-deck-small);
+  line-height: var(--lh-deck-body);
+}
+.deck-ov-num {
+  flex: none;
+  min-width: 1.6em;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--deck-ink-soft);
+}
+.deck-ov-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deck-ov-tag {
+  flex: none;
+  padding: 0 12px;
+  border: 2px solid var(--deck-accent);
+  border-radius: 999px;
+  color: var(--deck-accent);
+  font-weight: 600;
+  line-height: 38px;
+  white-space: nowrap;
+}
+.deck-ov-row.is-current {
+  background: var(--d-marker);
+}
+.deck-ov-row.is-current .deck-ov-num {
+  color: var(--deck-ink);
+}
+.deck-ov-row.is-selected {
+  border-color: var(--deck-ink);
+  background: var(--deck-plate);
+  box-shadow: 5px 6px 0 0 var(--d-shadow);
+}
+.deck-ov-row.is-selected.is-current {
+  background: var(--d-marker);
+}
+.deck-ov-section {
+  align-self: center;
+  font-size: var(--fs-deck-small);
 }
 
 /* B or . : black over everything, letterbox included. */

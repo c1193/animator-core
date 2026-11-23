@@ -5,7 +5,7 @@ import { test, expect, beforeAll, afterAll, describe } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Browser, Page } from "puppeteer-core";
+import type { Browser, Page, Target } from "puppeteer-core";
 import { buildDeck, type DeckBuild } from "../../src/deck/build.ts";
 import { launchBrowser, openDeck, type DeckMode, type OpenDeck } from "./e2e.ts";
 
@@ -86,6 +86,55 @@ const styles = (page: Page, sel: string) => page.evaluate((sel: string) =>
 
 const ITEMS = '.seq[data-seq="points"] .l-item';
 const ROWS = '.seq[data-seq="compare"] .l-tr';
+
+/** The popups `page` opened that are still open. */
+const popups = (page: Page): Target[] => browser.targets().filter((t) => t.type() === "page" && t.opener() === page.target());
+/** Polls until `fn` is true (Chrome is shared with other jobs: no fixed sleeps for what can be waited on). */
+async function until(fn: () => Promise<boolean> | boolean, what: string, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await fn())) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(25);
+  }
+}
+interface Presenter { page: Page; target: Target; errors: string[] }
+/** The page of popup target `t`, with its own error log (the deck page's errors are logged by openDeck). */
+async function presenterOf(t: Target): Promise<Presenter> {
+  const page = (await t.page())!;
+  const errors: string[] = [];
+  page.on("pageerror", (e: unknown) => errors.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(`console error: ${m.text()}`);
+  });
+  return { page, target: t, errors };
+}
+/** Presses P in the deck page and returns the presenter popup that comes up live (an earlier one re-used or a new one). */
+async function pressP(page: Page): Promise<Presenter> {
+  await page.bringToFront();
+  await page.keyboard.press("p");
+  let found: Target | undefined;
+  await until(async () => {
+    for (const t of popups(page)) {
+      const p = await t.page();
+      const live = await p?.evaluate(() => {
+        const gone = document.querySelector<HTMLElement>("#deck-presenter .p-gone");
+        return !!gone && gone.hidden;
+      }).catch(() => false);
+      if (live) {
+        found = t;
+        return true;
+      }
+    }
+    return false;
+  }, "a live presenter popup");
+  return presenterOf(found!);
+}
+/** Text of the presenter's `sel`, white space collapsed. */
+const ptext = (p: Presenter, sel: string) => p.page.evaluate((sel: string) =>
+  (document.querySelector(`#deck-presenter ${sel}`)?.textContent ?? "").replace(/\s+/g, " ").trim(), sel);
+async function closeAll(page: Page): Promise<void> {
+  for (const t of popups(page)) await (await t.page())?.close().catch(() => undefined);
+}
 
 describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
   /** A fresh page on the deck (plus `suffix`); fails the test on any error the page reported, then closes it. */
@@ -356,5 +405,138 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     expect(after).toBeGreaterThan(1900);
     expect(after).toBeLessThan(2600);
     expect(await idle()).toEqual({ idle: true, cursor: "none" });
+  }), T);
+
+  test("P opens a presenter popup that controls the deck", () => withDeck("#title/1", async ({ page }) => {
+    try {
+      const p = await pressP(page);
+      expect(popups(page).length).toBe(1);
+      expect(await p.page.evaluate(() => document.title)).toBe("Presenter (do not share): Fixture deck");
+      expect(await ptext(p, ".p-num")).toBe("1 / 5");
+      expect(await ptext(p, ".p-title")).toBe("A deck for tests");
+      expect(await ptext(p, ".p-now .p-text")).toBe("Speaker notes for the title slide. They are shown in the presenter window only.");
+      expect(await ptext(p, ".p-nextslide-text")).toBe("2 / 5 · Three points");
+      // nothing of it in the shared deck window
+      expect(await page.evaluate(() => document.querySelectorAll("#deck-presenter, .p-root").length)).toBe(0);
+      // a key typed in the popup moves the deck, and the popup follows
+      await p.page.keyboard.press("ArrowRight");
+      await notPlaying(page);
+      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points" });
+      await until(async () => (await ptext(p, ".p-num")) === "2 / 5", "the presenter on slide 2");
+      expect(await ptext(p, ".p-hold-text")).toBe("Hold 1 of 3");
+      await sleep(450);
+      await p.page.keyboard.press("ArrowRight");
+      await notPlaying(page);
+      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+      await until(async () => (await ptext(p, ".p-hold-text")) === "Hold 2 of 3", "the presenter on hold 2");
+      expect(await ptext(p, ".is-elapsed .p-time-v")).toMatch(/^00:\d\d$/);
+      expect(p.errors).toEqual([]);
+    } finally {
+      await closeAll(page);
+    }
+  }), T);
+
+  test("presenter survives close and reopen", () => withDeck("#points/1", async ({ page }) => {
+    try {
+      const first = await pressP(page);
+      await first.page.close();
+      await until(() => popups(page).length === 0, "the popup to close");
+      // P twice: one new popup (the second P brings it to the front)
+      const again = await pressP(page);
+      await page.keyboard.press("p");
+      await sleep(300);
+      expect(popups(page).length).toBe(1);
+      expect(again.target).toBe(popups(page)[0]!);
+      await again.page.keyboard.press("ArrowRight");
+      await notPlaying(page);
+      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+      expect(again.errors).toEqual([]);
+    } finally {
+      await closeAll(page);
+    }
+  }), T);
+
+  test("after a reload of the deck with the presenter open, P gives a working presenter again", () => withDeck("#points/1", async (d) => {
+    const { page } = d;
+    try {
+      const old = await pressP(page);
+      await d.page.reload({ waitUntil: "load" });
+      await d.ready();
+      // the old popup says the deck went away (its keys are dead)
+      await until(() => old.page.evaluate(() => !document.querySelector<HTMLElement>("#deck-presenter .p-gone")!.hidden), "the reload notice");
+      expect(await ptext(old, ".p-gone")).toBe("The deck window was reloaded or closed. Press P in the deck window to reconnect.");
+      const p = await pressP(page);
+      // over http the same popup is re-used; from file:// it belonged to the deck's earlier origin and is replaced
+      if (mode === "http") expect(p.target).toBe(old.target);
+      else expect(p.target).not.toBe(old.target);
+      await until(() => popups(page).length === 1, "one popup");
+      expect(await p.page.evaluate(() => document.querySelectorAll("#deck-presenter").length)).toBe(1);
+      // one press moves exactly one hold (no listener of the earlier load is left to press again)
+      await p.page.keyboard.press("ArrowRight");
+      await notPlaying(page);
+      await sleep(450);
+      expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+      await until(async () => (await ptext(p, ".p-hold-text")) === "Hold 2 of 3", "the presenter on hold 2");
+      expect(p.errors).toEqual([]);
+    } finally {
+      await closeAll(page);
+    }
+  }), T);
+
+  test("b blanks the stage and navigation is ignored until b again", () => withDeck("#points/1", async ({ page }) => {
+    const blank = () => page.evaluate(() => getComputedStyle(document.querySelector(".deck-blank")!).display);
+    expect(await blank()).toBe("none");
+    await page.keyboard.press("b");
+    expect(await blank()).toBe("block");
+    for (const k of ["ArrowRight", "ArrowLeft", "End", "o"] as const) await page.keyboard.press(k);
+    await sleep(450);
+    expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "points" });
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".deck-overview")!).display)).toBe("none");
+    await page.keyboard.press("b");
+    expect(await blank()).toBe("none");
+    await page.keyboard.press("ArrowRight");
+    await notPlaying(page);
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    await page.keyboard.press(".");                            // the other blank key
+    expect(await blank()).toBe("block");
+    await page.keyboard.press(".");
+    expect(await blank()).toBe("none");
+  }), T);
+
+  test("o opens the overview; Enter on an appendix row jumps there; Backspace returns", () => withDeck("#points/2", async ({ page }) => {
+    const ov = () => page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>("#stage > .deck-overview")!;
+      return {
+        display: getComputedStyle(box).display,
+        rows: [...box.querySelectorAll(".deck-ov-row")].map((r) => `${r.querySelector(".deck-ov-num")!.textContent} ${r.querySelector(".deck-ov-name")!.textContent}`),
+        heading: box.querySelector(".deck-ov-section")?.textContent,
+        current: [...box.querySelectorAll(".deck-ov-row.is-current")].map((r) => (r as HTMLElement).dataset.slide),
+        selected: [...box.querySelectorAll(".deck-ov-row.is-selected")].map((r) => (r as HTMLElement).dataset.slide),
+      };
+    });
+    expect((await ov()).display).toBe("none");
+    await page.keyboard.press("o");
+    expect(await ov()).toEqual({
+      display: "block",
+      rows: ["1 A deck for tests", "2 Three points", "3 Before and after", "4 Two pulses", "5 Thank you", "6 A figure with two spots"],
+      heading: "Appendix", current: ["points"], selected: ["points"],
+    });
+    // navigation keys move the choice, not the deck
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+    expect((await ov()).selected).toEqual(["fig"]);
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    await page.keyboard.press("Enter");
+    await until(async () => (await state(page)).id === "fig", "the jump to the appendix");
+    expect(await state(page)).toEqual({ slide: 5, hold: 0, playing: false, id: "fig" });
+    expect((await ov()).display).toBe("none");
+    expect(await styles(page, '.seq[data-seq="fig"]')).toEqual(["1 visible"]);
+    await page.keyboard.press("Backspace");
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
+    // Escape closes it without moving
+    await page.keyboard.press("o");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Escape");
+    expect((await ov()).display).toBe("none");
+    expect(await state(page)).toEqual({ slide: 1, hold: 1, playing: false, id: "points" });
   }), T);
 });

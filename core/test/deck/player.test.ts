@@ -449,7 +449,7 @@ test("letter and digit keys work with a Thai keyboard layout active", () => {
 
 // Last: this deck keeps its window listeners for the rest of the file.
 test("window keys drive the deck; reload keys are blocked; o without an overview does nothing", async () => {
-  const deck = await start(ids("a", "b", "c"), fakes({ a: [1], b: [1, 2], c: [1] }), { keys: true });
+  const deck = await start(ids("a", "b", "c"), fakes({ a: [1], b: [1, 2], c: [1] }), { keys: true, overview: false });
   const press = (key: string, o: KeyboardEventInit = {}) => {
     const e = new KeyboardEvent("keydown", { key, cancelable: true, ...o });
     window.dispatchEvent(e);

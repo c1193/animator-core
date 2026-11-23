@@ -9,6 +9,13 @@ slides:
   - id: tiny
     scene: scenes/tiny.ts
     title: Small type
+    # notes split by hold that name a hold this one-hold slide does not have: a check warning, not an issue
+    notes: |
+      Hold 1: The small type.
+
+      Hold 2: There is no second hold.
+
+      Do not say: anything about the font.
 
   # rules and strokes below 2 px on screen; one exempt with data-audit small-ok
   - id: thin
