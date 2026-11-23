@@ -375,7 +375,7 @@ test("the built-in overview is on by default, and false turns it off", async () 
 });
 
 // Last: this deck keeps its window listeners for the rest of the file.
-test("P opens the presenter; its keys drive the deck on the deck's clock; P again brings it to the front", async () => {
+test("P opens the presenter; its keys drive the deck on the deck's clock, but not from a text field; P again brings it to the front", async () => {
   const data = talk();
   const pop = new HappyWindow();
   const opened: string[] = [];
@@ -408,6 +408,24 @@ test("P opens the presenter; its keys drive the deck on the deck's clock; P agai
     expect(deck.state()).toMatchObject({ slide: 0, hold: 1 });
     expect(deck.talk().started).toBe(5_000);
     expect(txt(".p-now .p-label", doc)).toBe("Now · Hold 2 · agenda");
+    // keys typed into a text field in the presenter stay there: with a Thai layout its letters sit on b, o, k and digits
+    const field = doc.body.appendChild(doc.createElement("input"));
+    const was = { state: deck.state(), talk: deck.talk() };
+    for (const [k, code] of [["b", "KeyB"], ["1", "Digit1"], [" ", "Space"], ["Enter", "Enter"], ["ิ", "KeyB"], ["น", "KeyO"], ["ๅ", "Digit1"]]) {
+      expect(key(field, k!, { code }).defaultPrevented).toBe(false);
+    }
+    await flush();
+    expect(deck.state()).toEqual(was.state);
+    expect(deck.talk()).toEqual(was.talk);
+    expect(key(field, "F5").defaultPrevented).toBe(true);
+    expect(key(field, "r", { ctrlKey: true }).defaultPrevented).toBe(true);
+    // a key of an IME composition is the composition's; the presenter's body still drives the deck
+    expect(key(doc.body, "b", { isComposing: true }).defaultPrevented).toBe(false);
+    expect(deck.talk().blank).toBe(false);
+    expect(key(doc.body, "b").defaultPrevented).toBe(true);
+    expect(deck.talk().blank).toBe(true);
+    key(doc.body, "b");
+    field.remove();
     // reload keys are blocked in the presenter too; P there does nothing
     expect(key(doc.body, "F5").defaultPrevented).toBe(true);
     expect(key(doc.body, "p").defaultPrevented).toBe(true);

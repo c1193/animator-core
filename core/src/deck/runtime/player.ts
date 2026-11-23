@@ -10,6 +10,7 @@ import { artSplit, mountArt } from "./art.ts";
 import { deckAudit, type DeckIssue } from "./audit.ts";
 import { renderChrome } from "./chrome.ts";
 import { gsapDriver } from "./driver.ts";
+import { editable, keyName } from "./keys.ts";
 import { restBox } from "./layouts/shared.ts";
 import { FRAME, MOTION, REST } from "./motion.ts";
 import { clampPos, DIGITS_MS, initialState, reduce, type NavDeck, type NavEvent, type NavState, type Pos } from "./nav.ts";
@@ -91,20 +92,6 @@ const KEYS: Record<string, KeyType> = {
   " ": "next", PageDown: "next", Enter: "enter", PageUp: "prev", Home: "home", End: "end", Backspace: "back",
   o: "overview", b: "blank", ".": "blank", k: "pause",
 };
-
-/**
- * A key's name for the deck: e.key for named keys and Latin characters (lower case); with a non-Latin layout
- * active (Thai types "ิ" on B) the physical key from e.code. The digit row is always its digit: Thai Kedmanee
- * types "/" on 2, AZERTY "é".
- */
-function keyName(e: Pick<KeyboardEvent, "key" | "code">): string {
-  const row = /^Digit([0-9])$/.exec(e.code ?? "");
-  if (row) return row[1]!;
-  if (e.key.length !== 1) return e.key;
-  if (/^[\x20-\x7e]$/.test(e.key)) return e.key.toLowerCase();
-  const letter = /^Key([A-Z])$/.exec(e.code ?? "");
-  return letter ? letter[1]!.toLowerCase() : e.code === "Period" ? "." : e.key;
-}
 
 /** The navigation event of a key (no modifiers but Shift), or null. Shared by the deck window and the presenter. */
 export function keyToNav(e: Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "repeat">, at: number): NavEvent | null {
@@ -451,6 +438,8 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       e.preventDefault();
       return;
     }
+    // a key typed into a text field, or into an IME composition, is the field's (a Thai layout puts letters on b, o, k)
+    if (e.isComposing || editable(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (key === "f") {
       e.preventDefault();

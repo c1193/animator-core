@@ -1,4 +1,6 @@
 import { test, expect, beforeEach } from "bun:test";
+import { Window as HappyWindow } from "happy-dom";
+import { editable } from "../../src/deck/runtime/keys.ts";
 import { formatHash, keyToNav, parseHash, startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
 import { FRAME } from "../../src/deck/runtime/motion.ts";
 import type { DeckData, SlideModule } from "../../src/deck/runtime/types.ts";
@@ -447,12 +449,37 @@ test("letter and digit keys work with a Thai keyboard layout active", () => {
   expect(k("End", "Numpad1")?.type).toBe("end");
 });
 
+test("editable: inside an input, a textarea, a select or a contenteditable, in this window or another", async () => {
+  const pop = new HappyWindow();
+  try {
+    const add = (doc: Document, tag: string) => doc.body.appendChild(doc.createElement(tag));
+    expect(editable(null)).toBe(false);
+    expect(editable(window)).toBe(false);
+    expect(editable(document)).toBe(false);
+    expect(editable(document.body)).toBe(false);
+    for (const tag of ["input", "textarea", "select"]) expect(editable(add(document, tag))).toBe(true);
+    const rich = add(document, "div");
+    const inner = rich.appendChild(document.createElement("b"));
+    expect(editable(inner)).toBe(false);
+    rich.setAttribute("contenteditable", "");
+    expect(editable(inner)).toBe(true);
+    rich.setAttribute("contenteditable", "false");
+    expect(editable(inner)).toBe(false);
+    // the presenter popup's elements belong to another window
+    const other = pop.document as unknown as Document;
+    expect(editable(add(other, "input"))).toBe(true);
+    expect(editable(other.body)).toBe(false);
+  } finally {
+    await pop.happyDOM.close();
+  }
+});
+
 // Last: this deck keeps its window listeners for the rest of the file.
-test("window keys drive the deck; reload keys are blocked; o without an overview does nothing", async () => {
+test("window keys drive the deck; reload keys are blocked; o without an overview does nothing; a text field keeps its keys", async () => {
   const deck = await start(ids("a", "b", "c"), fakes({ a: [1], b: [1, 2], c: [1] }), { keys: true, overview: false });
-  const press = (key: string, o: KeyboardEventInit = {}) => {
+  const press = (key: string, o: KeyboardEventInit = {}, target: EventTarget = window) => {
     const e = new KeyboardEvent("keydown", { key, cancelable: true, ...o });
-    window.dispatchEvent(e);
+    target.dispatchEvent(e);
     return e;
   };
   expect(press("o").defaultPrevented).toBe(false);
@@ -477,4 +504,25 @@ test("window keys drive the deck; reload keys are blocked; o without an overview
   expect((host.querySelector(".deck-blank") as HTMLElement).style.display).toBe("block");
   press("b");
   expect(press("พ", { code: "KeyR", ctrlKey: true }).defaultPrevented).toBe(true);
+  // keys typed into a text field stay there, with a Thai layout too; reload keys are still blocked from it
+  const blank = () => (host.querySelector(".deck-blank") as HTMLElement).style.display;
+  const field = document.body.appendChild(document.createElement("input"));
+  const typed = (key: string, o: KeyboardEventInit = {}) => press(key, { bubbles: true, ...o }, field);
+  const was = { state: deck.state(), talk: deck.talk() };
+  for (const [key, code] of [["b", "KeyB"], ["1", "Digit1"], [" ", "Space"], ["Enter", "Enter"], ["ArrowLeft", "ArrowLeft"], ["ิ", "KeyB"], ["ๅ", "Digit1"]]) {
+    expect(typed(key!, { code }).defaultPrevented).toBe(false);
+  }
+  await flush();
+  expect(deck.state()).toEqual(was.state);
+  expect(deck.talk()).toEqual(was.talk);
+  expect(blank()).toBe("none");
+  expect(typed("F5").defaultPrevented).toBe(true);
+  expect(typed("r", { ctrlKey: true }).defaultPrevented).toBe(true);
+  // a key of an IME composition is the composition's
+  expect(press("b", { isComposing: true }).defaultPrevented).toBe(false);
+  expect(blank()).toBe("none");
+  // the window itself still drives the deck
+  expect(press("ArrowLeft").defaultPrevented).toBe(true);
+  await flush();
+  expect(deck.state()).toMatchObject({ slide: 1, hold: 0 });
 });
