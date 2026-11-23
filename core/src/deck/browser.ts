@@ -17,7 +17,10 @@ export interface OpenDeck {
   url: string;
   /** Every URL the page requested since it opened, in order. */
   requests: string[];
-  /** Page errors, failed requests (status >= 400 included) and console errors since the page opened. */
+  /**
+   * Page errors, failed requests (status >= 400 included; not a clip's request that Chrome cancels itself, media with
+   * net::ERR_ABORTED) and console errors since the page opened.
+   */
   errors: string[];
   /** After a reload or a navigation of `page`: awaits __deck.ready; rejects on a page error or a failed request. */
   ready(): Promise<void>;
@@ -37,8 +40,8 @@ export async function launchBrowser(): Promise<Browser> {
 
 /**
  * Opens `build`'s index.html (plus `suffix`: a `?query` and/or `#hash`) in a new 1920×1080 page and awaits
- * __deck.ready. Rejects on any page error, failed request or console error. Pass `browser` to share one browser
- * between pages; otherwise one is launched and close() ends it.
+ * __deck.ready. Rejects on any page error, failed request (as `errors` counts them) or console error. Pass `browser`
+ * to share one browser between pages; otherwise one is launched and close() ends it.
  */
 export async function openDeck(build: DeckBuild, mode: DeckMode, o: { browser?: Browser; suffix?: string } = {}): Promise<OpenDeck> {
   const server: DirServer | undefined = mode === "http" ? serveDir(build.dir) : undefined;
@@ -65,7 +68,13 @@ export async function openDeck(build: DeckBuild, mode: DeckMode, o: { browser?: 
       failed(new Error(msg));
     };
     p.on("request", (r) => { requests.push(r.url()); });
-    p.on("requestfailed", (r) => fail(`request failed: ${r.url()} (${r.failure()?.errorText ?? "?"})`));
+    p.on("requestfailed", (r) => {
+      const why = r.failure()?.errorText ?? "?";
+      // Chrome cancels its own read-ahead of a clip it cannot buffer whole (a seek past what it has read, the slide
+      // unmounted). That is no failure; a missing clip still is (status >= 400 over http, another text from file://).
+      if (r.resourceType() === "media" && why === "net::ERR_ABORTED") return;
+      fail(`request failed: ${r.url()} (${why})`);
+    });
     p.on("response", (r) => {
       if (r.status() >= 400) fail(`${r.status()} ${r.url()}`);
     });
