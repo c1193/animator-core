@@ -14,12 +14,19 @@ export function keyName(e: Pick<KeyboardEvent, "key" | "code">): string {
   return letter ? letter[1]!.toLowerCase() : e.code === "Period" ? "." : e.key;
 }
 
-const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+const EDITABLE = 'textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** Input types that take no typing: a focused one leaves the deck's keys to the deck (an unknown type reads "text"). */
+const CONTROLS = new Set(["checkbox", "radio", "button", "submit", "reset", "image", "range", "color", "file", "hidden"]);
 
 /**
- * Whether a key event's target sits in a field that takes typing. Duck-typed, never instanceof: the presenter's
- * events come from the popup, whose elements belong to another window. A window or a document is never editable.
+ * Whether a key event's target sits in a field that takes typing: an input of a text-entry type, a textarea, a select
+ * or a contenteditable. Duck-typed, never instanceof: the presenter's events come from the popup, whose elements
+ * belong to another window. A window or a document is never editable.
  */
 export function editable(t: EventTarget | null): boolean {
-  return !!(t as Partial<Element> | null)?.closest?.(EDITABLE);
+  const el = t as Partial<Element> | null;
+  if (!el?.closest) return false;
+  if (el.closest(EDITABLE)) return true;
+  const input = el.closest("input") as Partial<HTMLInputElement> | null;
+  return !!input && !CONTROLS.has(String(input.type));
 }

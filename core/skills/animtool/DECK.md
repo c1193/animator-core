@@ -589,8 +589,9 @@ window reloads or closes); nothing else calls it.
 **Keys** (`keys(fn)`): `fn(key, e, fromPresenter)` runs before the deck's own handling of a key from either window;
 true claims it (it is `preventDefault`ed and goes no further). `key` is layout-proof: a letter is its physical key in
 lower case, under a Thai layout too; other keys are `e.key` (`Escape`, `ArrowRight`, `" "`). Never asked: F5 and
-Ctrl/Cmd+R, a key typed in a text field (`input`, `textarea`, `select`, contenteditable, in either window, so a field in
-a panel handles its own Enter and Esc), an IME composition, a Ctrl/Cmd/Alt chord. Asked also while the overview is
+Ctrl/Cmd+R, a key typed in a text field (an `input` of a text-entry type, `textarea`, `select`, contenteditable, in
+either window, so a field in a panel handles its own Enter and Esc; a checkbox, radio, range, color, file or button
+`input` is no text field), an IME composition, a Ctrl/Cmd/Alt chord. Asked also while the overview is
 open, while the screen is black and on every auto-repeat (`e.repeat`): a claim on Escape must let the overview's Esc
 through (check `h.talk().overview`), and a claim should ignore a repeat unless it means a held key. Free keys: the
 letters a c d e g h i j m n q r s t u v w x y z, L in a deck without `meta.notes`, Esc outside the overview.
@@ -606,4 +607,6 @@ after a reload) and at once when added with the popup open, never on a key or a 
 focus and text, stays until the panel redraws it from its own `on` listener. The function it returns runs before the
 next render, when the popup closes, when the deck window goes away, and on removal; listeners it put on `doc` or `win`
 come off there, or they outlive the deck window. One that throws is reported and the rest of the popup is drawn. A deck
-without panels has the presenter as it always was.
+without panels has the presenter as it always was. A control in a panel is a `<button>`, pressed by a click: with it
+focused the deck's keys still reach the deck (Space and Enter move the deck, they never press the button), while a
+text field keeps the keys typed into it (see Keys).

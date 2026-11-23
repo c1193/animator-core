@@ -54,8 +54,9 @@ export interface DeckHandle {
   on(fn: (e: DeckEvent) => void): () => void;
   /**
    * Runs before the deck's own handling of a key, in both windows (`fromPresenter`: it came from the presenter popup),
-   * with its keyName (layout-proof letters). Return true to claim it: it is preventDefault'ed and goes no further. Never asked about F5 or Ctrl/Cmd+R, a key typed into
-   * a text field or an IME composition, or a Ctrl/Meta/Alt chord. Claims are asked in the order they were added; one
+   * with its keyName (layout-proof letters). Return true to claim it: it is preventDefault'ed and goes no further.
+   * Never asked about F5 or Ctrl/Cmd+R, a key typed into a text field (keys.ts editable: a checkbox or a button input
+   * is none) or an IME composition, or a Ctrl/Meta/Alt chord. Claims are asked in the order they were added; one
    * that throws is reported and claims nothing. Returns its removal.
    */
   keys(fn: (key: string, e: KeyboardEvent, fromPresenter: boolean) => boolean): () => void;

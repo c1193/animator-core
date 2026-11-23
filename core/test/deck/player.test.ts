@@ -449,7 +449,7 @@ test("letter and digit keys work with a Thai keyboard layout active", () => {
   expect(k("End", "Numpad1")?.type).toBe("end");
 });
 
-test("editable: inside an input, a textarea, a select or a contenteditable, in this window or another", async () => {
+test("editable: inside a text input, a textarea, a select or a contenteditable, in this window or another; never a checkbox or a button input", async () => {
   const pop = new HappyWindow();
   try {
     const add = (doc: Document, tag: string) => doc.body.appendChild(doc.createElement(tag));
@@ -465,9 +465,22 @@ test("editable: inside an input, a textarea, a select or a contenteditable, in t
     expect(editable(inner)).toBe(true);
     rich.setAttribute("contenteditable", "false");
     expect(editable(inner)).toBe(false);
+    // an input takes typing unless it is a control (by its type as the browser reads it: an unknown one is text)
+    const input = (doc: Document, type?: string) => {
+      const i = add(doc, "input");
+      if (type !== undefined) i.setAttribute("type", type);
+      return i;
+    };
+    const typed = ["text", "search", "email", "url", "tel", "password", "number", "date", "time", "datetime-local", "month", "week", "bogus", "TEXT", ""];
+    const controls = ["checkbox", "radio", "button", "submit", "reset", "image", "range", "color", "file", "CheckBox"];
+    for (const type of typed) expect([type, editable(input(document, type))]).toEqual([type, true]);
+    for (const type of controls) expect([type, editable(input(document, type))]).toEqual([type, false]);
     // the presenter popup's elements belong to another window
     const other = pop.document as unknown as Document;
     expect(editable(add(other, "input"))).toBe(true);
+    expect(editable(input(other, "search"))).toBe(true);
+    expect(editable(input(other, "checkbox"))).toBe(false);
+    expect(editable(input(other, "button"))).toBe(false);
     expect(editable(other.body)).toBe(false);
   } finally {
     await pop.happyDOM.close();

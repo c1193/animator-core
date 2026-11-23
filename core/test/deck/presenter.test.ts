@@ -861,3 +861,61 @@ test("a deck's panels are drawn on every render of the popup, never on a key or 
     await pop2.happyDOM.close();
   }
 });
+
+// This one too keeps its deck's window listeners.
+test("a checkbox or a button input in a panel takes no typing: a deck key from one is the deck's, a text field beside them keeps its keys", async () => {
+  const data = talk();
+  const pop = new HappyWindow();
+  const realOpen = window.open;
+  window.open = (() => pop as unknown as Window) as unknown as typeof window.open;
+  try {
+    const deck = await start(data, fakes(data, { open: [1, 2] }), { keys: true });
+    const key = (target: EventTarget, k: string, o: KeyboardEventInit = {}) => {
+      const own = (target === window ? window : pop) as unknown as { KeyboardEvent: typeof KeyboardEvent };
+      const e = new own.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const inputs: Record<string, HTMLInputElement> = {};
+    deck.presenterPanel((slot, { doc }) => {
+      for (const type of ["checkbox", "button", "text"]) {
+        const i = slot.appendChild(doc.createElement("input"));
+        i.type = type;
+        inputs[type] = i;
+      }
+    });
+    const moves: string[] = [];
+    deck.on((e) => { if (e.type === "move") moves.push(e.source); });
+    key(window, "p");
+    const { checkbox: box, button, text: field } = inputs;
+    // with a control focused (clicked), the deck's keys still drive the deck and are taken (Space never ticks the box)
+    clock = 1_000;
+    expect(key(box!, "ArrowRight").defaultPrevented).toBe(true);
+    await flush();
+    expect(deck.state()).toMatchObject({ slide: 0, hold: 1 });
+    clock = 2_000;
+    expect(key(box!, " ", { code: "Space" }).defaultPrevented).toBe(true);
+    clock = 3_000;
+    expect(key(button!, " ", { code: "Space" }).defaultPrevented).toBe(true);
+    expect(key(button!, "End").defaultPrevented).toBe(true);
+    await flush();
+    expect(moves).toEqual(["key", "key", "key", "key"]);
+    expect(deck.state()).toMatchObject({ slide: 2, hold: 0 });
+    expect(key(button!, "b", { code: "KeyB" }).defaultPrevented).toBe(true);
+    expect(deck.talk().blank).toBe(true);
+    expect(key(box!, "ิ", { code: "KeyB" }).defaultPrevented).toBe(true);
+    expect(deck.talk().blank).toBe(false);
+    // the text field beside them keeps its keys
+    for (const [k, code] of [["b", "KeyB"], [" ", "Space"], ["ArrowLeft", "ArrowLeft"], ["1", "Digit1"]] as const) {
+      expect(key(field!, k, { code }).defaultPrevented).toBe(false);
+    }
+    await flush();
+    expect(moves).toHaveLength(4);
+    expect(deck.state()).toMatchObject({ slide: 2, hold: 0 });
+    expect(deck.talk()).toMatchObject({ blank: false, typed: "" });
+    window.dispatchEvent(new Event("pagehide"));
+  } finally {
+    window.open = realOpen;
+    await pop.happyDOM.close();
+  }
+});
