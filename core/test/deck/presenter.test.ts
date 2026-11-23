@@ -5,7 +5,7 @@ import { Window as HappyWindow } from "happy-dom";
 import { noteMarks, notesWarnings, splitNotes, withoutTags } from "../../src/deck/runtime/notes.ts";
 import { createOverview, overviewGrid, type Overview } from "../../src/deck/runtime/overview.ts";
 import { startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
-import { clockText, nextSlideIndex, planDelta, renderPresenter, type PresenterView } from "../../src/deck/runtime/presenter.ts";
+import { clockText, nextSlideIndex, planDelta, renderPresenter, type PresenterPanel, type PresenterView } from "../../src/deck/runtime/presenter.ts";
 import type { DeckData, SlideData, SlideModule } from "../../src/deck/runtime/types.ts";
 import { deckData, fakeModule, stubFonts } from "./helpers.ts";
 
@@ -572,6 +572,59 @@ test("the built-in overview is on by default, and false turns it off", async () 
   expect(host.querySelector(".deck-overview")).toBeNull();
 });
 
+test("a deck's panel: a slot of its own after the typed number, made with the popup's document; removed or closed, its disposer runs and the slot goes", async () => {
+  const data = talk();
+  const deck = await start(data, fakes(data, { open: [1, 2] }));
+  const pop = new HappyWindow();
+  const win = pop as unknown as Window;
+  const doc = win.document;
+  const errors: string[] = [];
+  const realError = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(" ")); };
+  try {
+    const v = present(deck, data, win);
+    const side = () => [...doc.querySelector("#deck-presenter .p-side")!.children].map((e) => e.className);
+    // without a panel, the side panel as it always was
+    expect(side()).toEqual(["p-goto", "p-general", "p-index"]);
+    const log: string[] = [];
+    const panel = (name: string): PresenterPanel => (slot, ctx) => {
+      log.push(`${name} ${ctx.doc === doc && ctx.win === win && slot.ownerDocument === doc}`);
+      slot.append(ctx.doc.createElement("input"));
+      return () => { log.push(`${name} off`); };
+    };
+    const offA = v.panel(panel("a"));
+    v.panel(panel("b"));
+    v.panel(() => { throw new Error("panel failed on purpose"); });
+    v.panel(() => () => { throw new Error("disposer failed on purpose"); });
+    expect(side()).toEqual(["p-goto", "p-slot", "p-slot", "p-slot", "p-slot", "p-general", "p-index"]);
+    expect(log).toEqual(["a true", "b true"]);
+    expect(errors).toEqual(["deck: presenter panel: panel failed on purpose"]);
+    // the rest of the popup is drawn and follows the deck
+    expect(txt(".p-now .p-text", doc)).toBe("Good morning. Say your name first.");
+    await deck.goto(0, 1);
+    v.update();
+    expect(txt(".p-now .p-label", doc)).toBe("Now · Hold 2 · agenda");
+    expect(log).toEqual(["a true", "b true"]);
+    // a removal disposes that panel only, once
+    offA();
+    offA();
+    expect(log).toEqual(["a true", "b true", "a off"]);
+    expect(side()).toEqual(["p-goto", "p-slot", "p-slot", "p-slot", "p-general", "p-index"]);
+    // closed: every disposer runs (one that throws is reported) and the slots go
+    v.close();
+    expect(log).toEqual(["a true", "b true", "a off", "b off"]);
+    expect(errors).toEqual(["deck: presenter panel: panel failed on purpose", "deck: presenter panel: disposer failed on purpose"]);
+    expect(side()).toEqual(["p-goto", "p-general", "p-index"]);
+    // a stopped presenter draws nothing
+    v.panel(panel("late"))();
+    expect(log).toHaveLength(4);
+    expect(side()).toEqual(["p-goto", "p-general", "p-index"]);
+  } finally {
+    console.error = realError;
+    await pop.happyDOM.close();
+  }
+});
+
 // Last two: these decks keep their window listeners for the rest of the file (inert once their host is gone).
 test("P opens the presenter; its keys drive the deck on the deck's clock, but not from a text field; P again brings it to the front", async () => {
   const data = talk();
@@ -706,5 +759,105 @@ test("L switches the presenter's notes language from either window, after a deck
   } finally {
     window.open = realOpen;
     await pop.happyDOM.close();
+  }
+});
+
+// This one too keeps its deck's window listeners.
+test("a deck's panels are drawn on every render of the popup, never on a key or a settle: a field keeps its focus and text; closed or gone, they are disposed first", async () => {
+  const data = talk();
+  const pop = new HappyWindow();
+  const pop2 = new HappyWindow();
+  let opens = pop;
+  const realOpen = window.open;
+  window.open = (() => opens as unknown as Window) as unknown as typeof window.open;
+  const errors: string[] = [];
+  const realError = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(" ")); };
+  try {
+    const deck = await start(data, fakes(data, { open: [1, 2] }), { keys: true });
+    const key = (target: EventTarget, k: string, o: KeyboardEventInit = {}) => {
+      const own = (target === window ? window : pop) as unknown as { KeyboardEvent: typeof KeyboardEvent };
+      const e = new own.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const which = (w: Window) => (w === (pop as unknown as Window) ? "pop" : w === (pop2 as unknown as Window) ? "pop2" : "?");
+    const log: string[] = [];
+    let field: HTMLInputElement | undefined;
+    // one that throws comes first: the rest of the popup is still drawn
+    deck.presenterPanel(() => { throw new Error("panel failed on purpose"); });
+    const offField = deck.presenterPanel((slot, { doc, win }) => {
+      log.push(`draw ${which(win)}`);
+      field = slot.appendChild(doc.createElement("input"));
+      return () => { log.push(`dispose ${which(win)}`); };
+    });
+    expect(log).toEqual([]);                                 // no popup yet
+    key(window, "p");
+    const doc = pop.document as unknown as Document;
+    const slots = () => [...doc.querySelectorAll<HTMLElement>("#deck-presenter .p-side > .p-slot")];
+    expect(log).toEqual(["draw pop"]);
+    expect(errors).toEqual(["deck: presenter panel: panel failed on purpose"]);
+    expect(slots()).toHaveLength(2);
+    expect(field!.parentElement).toBe(slots()[1]!);
+    expect(txt(".p-now .p-text", doc)).toBe("Good morning. Say your name first.");
+
+    // two letters typed into the field (b blanks the screen and 1 types a slide number anywhere else), then the deck
+    // settles twice, from the API and from a key in the deck window: the presenter follows, the field is left alone
+    field!.focus();
+    for (const [k, code] of [["b", "KeyB"], ["1", "Digit1"]] as const) {
+      expect(key(field!, k, { code }).defaultPrevented).toBe(false);
+      field!.value += k;
+    }
+    await deck.goto(0, 1);
+    expect(txt(".p-now .p-label", doc)).toBe("Now · Hold 2 · agenda");
+    key(window, "End");
+    await flush();
+    expect(deck.state()).toMatchObject({ slide: 2, hold: 0, playing: false });
+    expect(txt(".p-num", doc)).toBe("3 / 3");
+    expect(doc.activeElement).toBe(field!);
+    expect(field!.isConnected && field!.value).toBe("b1");
+    expect(deck.talk()).toMatchObject({ blank: false, typed: "" });
+    expect(log).toEqual(["draw pop"]);
+
+    // one added while the popup is open is drawn at once, after the others; its removal disposes it, once
+    const offLate = deck.presenterPanel((slot) => {
+      log.push("late");
+      slot.dataset.late = "";
+      return () => { log.push("late off"); };
+    });
+    expect(log).toEqual(["draw pop", "late"]);
+    expect(slots().map((s) => s.hasAttribute("data-late"))).toEqual([false, false, true]);
+    offLate();
+    offLate();
+    expect(log).toEqual(["draw pop", "late", "late off"]);
+    expect(slots()).toHaveLength(2);
+
+    // the deck window goes away (reload): disposed, and the slots with them; P draws them again
+    window.dispatchEvent(new Event("pagehide"));
+    expect(log).toEqual(["draw pop", "late", "late off", "dispose pop"]);
+    expect(slots()).toHaveLength(0);
+    key(window, "p");
+    expect(log.slice(3)).toEqual(["dispose pop", "draw pop"]);
+    expect(slots()).toHaveLength(2);
+
+    // the popup closed by hand and P at once (before its next tick): the old popup's panels are disposed before the
+    // new one's are drawn
+    Object.defineProperty(pop, "closed", { value: true, configurable: true });
+    opens = pop2;
+    key(window, "p");
+    expect(log.slice(4)).toEqual(["draw pop", "dispose pop", "draw pop2"]);
+    // a removal takes it off the open popup, and it is not drawn again
+    offField();
+    expect(log.slice(6)).toEqual(["draw pop2", "dispose pop2"]);
+    window.dispatchEvent(new Event("pagehide"));
+    key(window, "p");
+    expect(log).toHaveLength(8);
+    expect(errors).toHaveLength(4);                          // the throwing panel, once per render
+    window.dispatchEvent(new Event("pagehide"));
+  } finally {
+    window.open = realOpen;
+    console.error = realError;
+    await pop.happyDOM.close();
+    await pop2.happyDOM.close();
   }
 });

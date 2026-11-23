@@ -34,8 +34,14 @@ export interface SlideSpec {
  */
 export interface ArtSpec { src?: string; scene?: string; side: "right" | "left"; size: number }
 export interface DeckSpec {
-  /** notes: a second language's notes file (absolute after loading), by language */
-  meta: { title: string; aspect: "16:9"; lang: string; theme?: string; brand?: { logo?: string; footer?: string }; notes?: Record<string, string> };
+  /**
+   * notes: a second language's notes file (absolute after loading), by language. runtime: the deck's own browser
+   * module (absolute), bundled with the deck and never imported in Bun; its attach(h, data) runs once the deck has started.
+   */
+  meta: {
+    title: string; aspect: "16:9"; lang: string; theme?: string; brand?: { logo?: string; footer?: string }; notes?: Record<string, string>;
+    runtime?: string;
+  };
   slides: SlideSpec[];            // main then appendix
 }
 export interface LoadedDeck { spec: DeckSpec; path: string; dir: string }
@@ -460,7 +466,7 @@ function metaFile(v: unknown, at: string, dir: string): string {
 function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
   if (!isObj(raw)) fail(`meta is required: a mapping with title, aspect and lang, got ${show(raw)}`);
   const m = raw as Rec;
-  unknownKeys(m, ["title", "aspect", "lang", "theme", "brand", "notes"], "meta", fail);
+  unknownKeys(m, ["title", "aspect", "lang", "theme", "brand", "notes", "runtime"], "meta", fail);
   text(m.title, "meta.title", fail);
   if (m.aspect !== "16:9") fail(`meta.aspect must be "16:9" (the one stage size, 1920×1080), got ${show(m.aspect)}`);
   text(m.lang, "meta.lang", fail);
@@ -503,6 +509,7 @@ function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
     }
     meta.notes = notes;
   }
+  if (!absent(m.runtime)) meta.runtime = metaFile(m.runtime, "meta.runtime", dir);
   return meta;
 }
 

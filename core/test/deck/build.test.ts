@@ -355,6 +355,64 @@ console.log(JSON.stringify({ box: document.querySelector(".deck-error")?.textCon
   });
 });
 
+/**
+ * Runs `b`'s bundle in a plain Bun process with happy-dom, as the page would: awaits __deck.ready, then waits (at most
+ * 3 s) for `until`, then prints `probe`. Both are expressions on the page's window (`w`) and its `errors`: every
+ * console.error, its arguments joined (an Error as its message).
+ */
+async function inPage(b: DeckBuild, name: string, until: string, probe: string): Promise<{ out: unknown; errors: string[]; box: string | null }> {
+  const registrator = Bun.resolveSync("@happy-dom/global-registrator", CORE);
+  const page = join(work, `${name}-page.ts`);
+  writeFileSync(page, `import { GlobalRegistrator } from ${JSON.stringify(registrator)};
+import { readFileSync } from "node:fs";
+GlobalRegistrator.register();
+const fonts = { ready: Promise.resolve(), check: () => true, load: () => Promise.resolve([]) };
+Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+document.body.innerHTML = '<div id="root"></div>';
+const errors: string[] = [];
+console.error = (...a: unknown[]) => { errors.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(" ")); };
+(0, eval)(readFileSync(${JSON.stringify(join(b.dir, "bundle.js"))}, "utf8"));
+const w = window as any;
+for (let i = 0; i < 300 && !w.__deck; i++) await new Promise((r) => setTimeout(r, 10));
+await w.__deck.ready;
+for (let i = 0; i < 300 && !(${until}); i++) await new Promise((r) => setTimeout(r, 10));
+const out = await (${probe});
+process.stdout.write("\\n" + JSON.stringify({ out, errors, box: document.querySelector(".deck-error")?.textContent ?? null }) + "\\n");
+process.exit(0);
+`);
+  const p = Bun.spawn([process.execPath, page], { cwd: work, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  if (code !== 0) console.log(stderr.slice(-2000));
+  expect(code).toBe(0);
+  return JSON.parse(stdout.trim().split("\n").pop()!);
+}
+
+test("meta.runtime: the module is bundled and its attach runs once, after the deck has started, with the handle and the data", async () => {
+  const b = await buildDeck(join(CORE, "test/fixtures/deck/runtime/deck.yaml"), join(work, "runtime"));
+  const js = readFileSync(join(b.dir, "bundle.js"), "utf8");
+  expect(js).toContain("__attached");
+  // a deck without one carries none of it
+  const plain = readFileSync(join(basic.dir, "bundle.js"), "utf8");
+  for (const s of ["__attached", "attachRuntime", "deck: runtime:"]) expect(plain).not.toContain(s);
+  const run = await inPage(b, "runtime", "w.__attached", "w.__attached");
+  expect(run).toEqual({ out: [{ title: "Runtime fixture", slides: 3, started: true }], errors: [], box: null });
+});
+
+test("an attach that throws is reported and the deck runs on; a module without attach fails the build, named", async () => {
+  const yaml = `${META}  runtime: own/runtime.ts\nslides:\n  - { id: one, layout: statement, text: One }\n  - { id: two, layout: statement, text: Two }\n`;
+  const throws = await buildDeck(tempDeck("attach-throws", yaml, { "own/runtime.ts": 'export function attach() { throw new Error("attach failed on purpose"); }\n' }));
+  const run = await inPage(throws, "attach-throws", "errors.length > 0", "w.__deck.goto('two').then(() => w.__deck.state())");
+  expect(run.box).toBeNull();
+  expect(run.errors).toEqual(["deck: runtime: attach failed on purpose"]);
+  expect(run.out).toMatchObject({ id: "two", playing: false });
+
+  const none = tempDeck("attach-none", yaml, { "own/runtime.ts": "export function attached() {}\n" });
+  const err = await buildDeck(none, join(work, "attach-none", "out")).then(() => null, (e: Error) => e.message);
+  expect(err).toStartWith("bundle failed:");
+  expect(err).toMatch(/No matching export in "[^"]*own\/runtime\.ts" for import "attach"/);
+  expect(existsSync(join(work, "attach-none", "out"))).toBe(false);
+});
+
 test("anim deck build exits 0 and prints the output folder; anim deck with no subcommand exits 2 with usage", async () => {
   const out = join(work, "cli");
   const r = await anim("deck", "build", "core/test/fixtures/deck/basic/deck.yaml", "--out", out);

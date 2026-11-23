@@ -4,11 +4,22 @@
 // about the whole slide beside them, the next slide's title, the wall clock, the time since the first next press, the
 // time on this slide against its budget and the whole talk against the summed budgets, a typed slide number, and a red
 // banner whenever neither window has the keyboard. Every key typed in it goes to the deck's own key handler. A deck
-// with notes in a second language (meta.notes) gets a chip for the language shown, which L switches.
+// with notes in a second language (meta.notes) gets a chip for the language shown, which L switches. A deck's own
+// code (meta.runtime) may add panels of its own at the top of the side panel (DeckHandle.presenterPanel).
 // Browser code: it may use timers and the wall clock.
 import { noteMarks, splitNotes, withoutTags, type SlideNotes } from "./notes.ts";
 import type { DeckHandle } from "./player.ts";
 import type { DeckData } from "./types.ts";
+
+/**
+ * A deck's own panel in the presenter (DeckHandle.presenterPanel). It draws into `slot`, a section of its own, with the
+ * popup's document and window (`ctx`: an element made with the deck window's `document` belongs to the wrong window).
+ * It runs once per render of the popup (P opens it, or reconnects it after a reload of the deck window) and when it is
+ * added while the popup is open; never on a key or a settle, so what it drew, a field with its focus and text included,
+ * stays until it redraws it itself. What it returns runs when that render ends (the popup closes, the deck window goes
+ * away) or the panel is removed, before any next render.
+ */
+export type PresenterPanel = (slot: HTMLElement, ctx: { doc: Document; win: Window }) => void | (() => void);
 
 export interface PresenterView {
   /** Re-reads the deck's position and times (the player calls it after every key and every settle). */
@@ -23,6 +34,11 @@ export interface PresenterView {
   detach(message: string): void;
   /** The notes in the deck's next language (L): its own, then each of meta.notes. Nothing in a deck with one. */
   cycleLang(): void;
+  /**
+   * Draws `fn` into a slot of its own, after the typed number and the earlier panels; returns its removal (its
+   * disposer, then the slot). One that throws is reported and the rest of the popup is unaffected. Nothing once stopped.
+   */
+  panel(fn: PresenterPanel): () => void;
 }
 
 /** The popup's window name: after a reload of the deck window, P finds the same popup through it. */
@@ -405,12 +421,26 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
       failed = true;
     }
   }, TICK_MS);
+  /** The deck's own panels: each one's slot and what its function returned. */
+  const panels = new Set<{ slot: HTMLElement; off?: () => void }>();
+  const panelError = (e: unknown) => console.error("deck: presenter panel:", e);
+  /** Runs a panel's disposer (one that throws is reported) and takes its slot away; once. */
+  const unpanel = (p: { slot: HTMLElement; off?: () => void }) => {
+    if (!panels.delete(p)) return;
+    try {
+      p.off?.();
+    } catch (e) {
+      panelError(e);
+    }
+    p.slot.remove();
+  };
   function stop(): void {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
     clearTimeout(grace);
     for (const off of offs.splice(0)) off();
+    for (const p of [...panels]) unpanel(p);
   }
 
   tick();
@@ -428,7 +458,11 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
         // already gone
       }
     },
-    closed: () => stopped || win.closed,
+    // a popup closed by hand stops here, not at its next tick: its panels are disposed before P draws the next popup's
+    closed() {
+      if (!stopped && win.closed) stop();
+      return stopped;
+    },
     focus() {
       try {
         win.focus();
@@ -448,6 +482,20 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
       html.dataset.notesLang = lang;
       showLang();
       position(shown.slide, shown.hold);
+    },
+    panel(fn) {
+      if (stopped) return () => {};
+      // after the typed number, which must stay first: it is sticky to the panel's top, and only while it is shown
+      const p: { slot: HTMLElement; off?: () => void } = { slot: el("section", "p-slot") };
+      general.before(p.slot);
+      panels.add(p);
+      try {
+        const off = fn(p.slot, { doc, win });
+        if (typeof off === "function") p.off = off;
+      } catch (e) {
+        panelError(e);
+      }
+      return () => unpanel(p);
     },
   };
 }

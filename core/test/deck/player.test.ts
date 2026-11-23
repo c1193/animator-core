@@ -1,7 +1,7 @@
 import { test, expect, beforeEach } from "bun:test";
 import { Window as HappyWindow } from "happy-dom";
 import { editable } from "../../src/deck/runtime/keys.ts";
-import { formatHash, keyToNav, parseHash, startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
+import { attachRuntime, formatHash, keyToNav, parseHash, startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
 import { FRAME } from "../../src/deck/runtime/motion.ts";
 import type { DeckData, DeckEvent, SlideModule, SlideResult } from "../../src/deck/runtime/types.ts";
 import type { Box, Timeline } from "../../src/kit/util.ts";
@@ -578,6 +578,50 @@ test("a listener that throws is reported and the others still hear the event", a
     expect(deck.state()).toEqual({ slide: 1, hold: 0, playing: false, id: "b", paused: false });
   } finally {
     console.error = realError;
+  }
+});
+
+test("attachRuntime: attach once with the handle and the data; its disposer at pagehide; a throw, a rejection or a bad export is reported", async () => {
+  const data = ids("a", "b");
+  const deck = await start(data, fakes({ a: [1], b: [1] }));
+  const errors: string[] = [];
+  const realError = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(" ")); };
+  const pop = new HappyWindow();
+  const win = pop as unknown as Window;
+  const hide = () => win.dispatchEvent(new (pop as unknown as { Event: typeof Event }).Event("pagehide"));
+  try {
+    const log: string[] = [];
+    attachRuntime((h, d) => {
+      log.push(`attach ${h === deck} ${d === data}`);
+      return () => log.push("off");
+    }, deck, data, win);
+    expect(log).toEqual(["attach true true"]);
+    hide();
+    hide();
+    expect(log).toEqual(["attach true true", "off"]);
+    // one that throws: reported, and the deck goes on
+    attachRuntime(() => { throw new Error("attach failed on purpose"); }, deck, data, win);
+    await deck.goto("b");
+    expect(deck.state()).toMatchObject({ id: "b", playing: false });
+    // an async attach: its disposer is kept, its rejection reported
+    attachRuntime(async () => () => log.push("async off"), deck, data, win);
+    attachRuntime(async () => { throw new Error("async attach failed on purpose"); }, deck, data, win);
+    attachRuntime(() => () => { throw new Error("off failed on purpose"); }, deck, data, win);
+    // the module's attach is not a function (export const attach = …)
+    attachRuntime(42 as never, deck, data, win);
+    await flush();
+    hide();
+    expect(log).toEqual(["attach true true", "off", "async off"]);
+    expect(errors).toEqual([
+      "deck: runtime: attach failed on purpose",
+      "deck: runtime: the module's attach is not a function (meta.runtime)",
+      "deck: runtime: async attach failed on purpose",
+      "deck: runtime: off failed on purpose",
+    ]);
+  } finally {
+    console.error = realError;
+    await pop.happyDOM.close();
   }
 });
 

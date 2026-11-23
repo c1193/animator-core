@@ -7,11 +7,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Browser, Page, Target } from "puppeteer-core";
 import { buildDeck, type DeckBuild } from "../../src/deck/build.ts";
+import type { RuntimeProbe } from "../fixtures/deck/runtime/runtime.ts";
 import { launchBrowser, openDeck, type DeckMode, type OpenDeck } from "./e2e.ts";
 
 const BASIC = resolve(import.meta.dir, "../fixtures/deck/basic/deck.yaml");
 /** A first slide of one 2 s step that writes its timeline time into its root (data-t). */
 const OPENING = resolve(import.meta.dir, "../fixtures/deck/opening/deck.yaml");
+/** Three one-hold slides and a module of the deck's own (meta.runtime) that puts a text field in a presenter panel. */
+const RUNTIME = resolve(import.meta.dir, "../fixtures/deck/runtime/deck.yaml");
 /** Per test: a page load, real-time steps and, for the idle cursor, 2 s of waiting. */
 const T = 20_000;
 
@@ -23,8 +26,8 @@ interface Rec {
   frames: string[][];
 }
 interface DeckState { slide: number; hold: number; playing: boolean; id: string; paused: boolean }
-type W = Window & {
-  __deck: { state(): DeckState; goto(slide: number | string, hold?: number): Promise<void> };
+type W = Window & RuntimeProbe & {
+  __deck: { state(): DeckState; goto(slide: number | string, hold?: number): Promise<void>; talk(): { blank: boolean; typed: string; overview: boolean } };
   __rec: Rec;
   __stale?: KeyboardEvent;
 };
@@ -32,11 +35,13 @@ type W = Window & {
 let work: string;
 let build: DeckBuild;
 let opening: DeckBuild;
+let runtime: DeckBuild;
 let browser: Browser;
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "deck-e2e-"));
   build = await buildDeck(BASIC, join(work, "basic"));
   opening = await buildDeck(OPENING, join(work, "opening"));
+  runtime = await buildDeck(RUNTIME, join(work, "runtime"));
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
@@ -571,6 +576,58 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
       await closeAll(page);
     }
   }), T);
+
+  test("a deck's own module attaches once; keys typed into a field in its presenter panel stay there through a settle, and are the deck's again once it loses focus", () => withDeck("#one/1", async ({ page }) => {
+    try {
+      await page.waitForFunction(() => !!(window as unknown as W).__attached, { timeout: 5000, polling: 20 });
+      expect(await page.evaluate(() => (window as unknown as W).__attached)).toEqual([{ title: "Runtime fixture", slides: 3, started: true }]);
+      const p = await pressP(page);
+      // drawn once, into the popup's own document
+      expect(await page.evaluate(() => (window as unknown as W).__panel)).toEqual({ draws: 1, disposals: 0, popup: true });
+      const FIELD = "#deck-presenter .p-side > .p-slot > input.t-field";
+      const field = () => p.page.evaluate((sel: string) => {
+        const f = document.querySelector<HTMLInputElement>(sel);
+        return { value: f?.value, focused: !!f && document.activeElement === f };
+      }, FIELD);
+      const talk = () => page.evaluate(() => (window as unknown as W).__deck.talk());
+      // real key presses into the field, of keys that are the deck's anywhere else: b blanks, 1 types a slide number,
+      // Space goes next, o opens the overview, Enter goes next or to the typed slide
+      await p.page.click(FIELD);
+      await p.page.keyboard.type("b1");
+      // the deck settles meanwhile: the popup follows it, and the field keeps its focus and its letters
+      await page.evaluate(() => (window as unknown as W).__deck.goto("two"));
+      await until(async () => (await ptext(p, ".p-num")) === "2 / 3", "the presenter on slide 2");
+      expect(await field()).toEqual({ value: "b1", focused: true });
+      await p.page.keyboard.type(" o");
+      await p.page.keyboard.press("Enter");
+      await sleep(450);
+      expect(await field()).toEqual({ value: "b1 o", focused: true });
+      expect(await state(page)).toEqual({ slide: 1, hold: 0, playing: false, id: "two", paused: false });
+      expect(await talk()).toMatchObject({ blank: false, typed: "", overview: false });
+      expect(await page.evaluate(() => (window as unknown as W).__panel!.draws)).toBe(1);
+
+      // out of the field, the same keys move the deck
+      await p.page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await p.page.keyboard.press("b");
+      await until(async () => (await talk()).blank, "the blank screen");
+      await p.page.keyboard.press("b");
+      await until(async () => !(await talk()).blank, "the screen back");
+      await p.page.keyboard.press(" ");
+      await until(async () => (await state(page)).id === "three", "the deck on slide 3");
+      await notPlaying(page);
+      await p.page.keyboard.press("o");
+      await until(async () => (await talk()).overview, "the overview");
+      await p.page.keyboard.press("o");
+      await until(async () => !(await talk()).overview, "the overview closed");
+      await p.page.keyboard.press("1");
+      await p.page.keyboard.press("Enter");
+      await until(async () => (await state(page)).id === "one", "the deck on slide 1");
+      expect(await field()).toEqual({ value: "b1 o", focused: false });
+      expect(p.errors).toEqual([]);
+    } finally {
+      await closeAll(page);
+    }
+  }, runtime), T);
 
   test("b blanks the stage and navigation is ignored until b again",() => withDeck("#points/1", async ({ page }) => {
     const blank = () => page.evaluate(() => getComputedStyle(document.querySelector(".deck-blank")!).display);

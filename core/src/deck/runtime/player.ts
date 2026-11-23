@@ -16,7 +16,7 @@ import { restBox } from "./layouts/shared.ts";
 import { FRAME, MOTION, REST } from "./motion.ts";
 import { clampPos, DIGITS_MS, initialState, RAPID_MS, reduce, type NavDeck, type NavEvent, type NavState, type Pos } from "./nav.ts";
 import { createOverview } from "./overview.ts";
-import { openPresenter, type PresenterView } from "./presenter.ts";
+import { openPresenter, type PresenterPanel, type PresenterView } from "./presenter.ts";
 import { createStage, type Stage } from "./stage.ts";
 import { createDeckText } from "./text.ts";
 import type { DeckData, DeckEvent, Driver, SlideCtx, SlideModule, SlideResult } from "./types.ts";
@@ -69,6 +69,11 @@ export interface DeckHandle {
   pause(on: boolean): void;
   /** A next press that is never treated as a rapid second press (nav RAPID_MS). */
   advance(): Promise<void>;
+  /**
+   * A panel of the deck's own in the presenter popup, in a slot of its own at the top of its side panel: drawn now if
+   * the popup is open, and on every later render of it (see PresenterPanel). Returns its removal.
+   */
+  presenterPanel(fn: PresenterPanel): () => void;
 }
 export interface DeckOptions {
   /** ms clock for key presses (default performance.now) */
@@ -184,6 +189,8 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   let swap: { tl: Timeline; end(): void } | null = null;
   const listeners: ((e: DeckEvent) => void)[] = [];
   const claims: ((key: string, e: KeyboardEvent, fromPresenter: boolean) => boolean)[] = [];
+  /** The deck's own presenter panels, in order, each with its removal from the popup it is drawn in now. */
+  const panels: { fn: PresenterPanel; off?: () => void }[] = [];
 
   const report = (e: unknown) => console.error("deck:", e);
 
@@ -382,8 +389,12 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       presenter.focus();
       return;
     }
-    presenter = openPresenter(data, handle, (e) => onKey(e, true));
-    if (!presenter) console.warn("deck: the presenter window was blocked: allow pop-ups for this page, then press P again");
+    const view = (presenter = openPresenter(data, handle, (e) => onKey(e, true)));
+    if (!view) {
+      console.warn("deck: the presenter window was blocked: allow pop-ups for this page, then press P again");
+      return;
+    }
+    for (const p of panels) p.off = view.panel(p.fn);
   }
 
   /** No animation: the frame of `to` at once (also how a step in flight is finished). */
@@ -681,6 +692,17 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
       if (at - nav.lastNextAt < RAPID_MS) nav = { ...nav, lastNextAt: -Infinity };
       return run({ type: "next", at }, "api");
     },
+    presenterPanel(fn) {
+      const p: (typeof panels)[number] = { fn };
+      panels.push(p);
+      if (presenter && !presenter.closed()) p.off = presenter.panel(fn);
+      return () => {
+        const i = panels.indexOf(p);
+        if (i < 0) return;
+        panels.splice(i, 1);
+        p.off?.();
+      };
+    },
   };
   handle.ready = boot();
   // handled here so a failed start is not also an unhandled rejection; awaiting ready still rejects
@@ -688,4 +710,31 @@ export async function startDeck(host: HTMLElement, data: DeckData, modules: Reco
   (win as unknown as { __deck?: DeckHandle }).__deck = handle;
   await handle.ready;
   return handle;
+}
+
+/**
+ * The build's call of a deck's own module (meta.runtime) once the deck has started: `attach(h, data)`, once. A disposer
+ * it returns (or resolves to) runs when the page goes away (pagehide); nothing else calls it. One that throws or
+ * rejects is reported, as the deck reports a failed step, and the deck runs on without it.
+ */
+export function attachRuntime(attach: (h: DeckHandle, data: DeckData) => unknown, h: DeckHandle, data: DeckData, win: Window = window): void {
+  const report = (e: unknown) => console.error("deck: runtime:", e);
+  const keep = (off: unknown) => {
+    if (typeof off !== "function") return;
+    win.addEventListener("pagehide", () => {
+      try {
+        off();
+      } catch (e) {
+        report(e);
+      }
+    }, { once: true });
+  };
+  try {
+    if (typeof attach !== "function") throw new Error("the module's attach is not a function (meta.runtime)");
+    const out = attach(h, data);
+    if (out && typeof (out as PromiseLike<unknown>).then === "function") Promise.resolve(out).then(keep, report);
+    else keep(out);
+  } catch (e) {
+    report(e);
+  }
 }

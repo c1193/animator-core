@@ -448,3 +448,26 @@ slides:
     }
   });
 });
+
+test("meta.runtime: the deck's own browser module, relative to the deck folder; it must exist", async () => {
+  const deck = (runtime: string) => `meta: { title: T, aspect: "16:9", lang: en, runtime: ${runtime} }
+slides:
+  - { id: a, layout: statement, text: Hi }
+`;
+  await inTemp({
+    "deck.yaml": deck("presenter/index.ts"),
+    "presenter/index.ts": "export function attach() {}\n",
+    "missing.yaml": deck("presenter/none.ts"),
+    "empty.yaml": deck('""'),
+  }, async (tmp) => {
+    const { spec } = await loadDeck(join(tmp, "deck.yaml"));
+    expect(spec.meta.runtime).toBe(join(tmp, "presenter/index.ts"));
+    // a deck without one has none
+    expect((await loadDeck(join(F, "basic/deck.yaml"))).spec.meta.runtime).toBeUndefined();
+    for (const [file, re] of [["missing.yaml", /meta\.runtime: file not found: .*presenter\/none\.ts/], ["empty.yaml", /meta\.runtime/]] as const) {
+      const err = await loadDeck(join(tmp, file)).then(() => "loaded", (e: unknown) => e);
+      expect(err).toBeInstanceOf(DeckSpecError);
+      expect([file, (err as Error).message]).toEqual([file, expect.stringMatching(re)]);
+    }
+  });
+});

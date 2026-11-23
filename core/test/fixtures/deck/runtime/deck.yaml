@@ -1,0 +1,20 @@
+meta:
+  title: Runtime fixture
+  aspect: "16:9"
+  lang: en
+  # the deck's own browser module: it records its attach and puts a text field in the presenter
+  runtime: runtime.ts
+slides:
+  - id: one
+    layout: statement
+    text: The first slide
+    notes: |
+      Notes of the first slide.
+
+  - id: two
+    layout: statement
+    text: The second slide
+
+  - id: three
+    layout: statement
+    text: The third slide

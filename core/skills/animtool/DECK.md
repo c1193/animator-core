@@ -37,6 +37,7 @@ video slides needs ffmpeg.
 project/<name>/
 ├─ deck.yaml        meta, slides, appendix
 ├─ theme.css        optional token overrides (meta.theme)
+├─ runtime.ts       optional browser code of the deck's own (meta.runtime)
 ├─ scenes/          scene modules and art scenes (.ts)
 ├─ assets/          icons, pictures, the logo (svg, png, webp, jpg)
 ├─ media/           recorded clips and their marks files
@@ -521,3 +522,88 @@ lines after it go with the spotlight of that caption) show dimmed and smaller. A
 **Rehearse on the presenting machine:** every slide once at full speed; P and F there; a share of the deck window in
 the real call; and after a demo slide, open the next slide by link, reload, press ← and confirm the demo's last hold
 frame shows, not the clip's first frame.
+
+## A deck's own code (`meta.runtime`)
+
+`meta.runtime: runtime.ts` (relative to the deck folder; the file must exist) names a browser module of the deck's own:
+narration, modes, a control room in the presenter. The build bundles it into `bundle.js`, so it runs from `file://` too
+(where Chrome fetches no local file: import data instead, JSON is inlined), and never imports it in Bun. It must export
+`attach`; a module without one fails the build. It takes its types from `core/src/deck/index.ts` (`DeckHandle`,
+`DeckData`, `DeckEvent`, `PresenterPanel`, `Pos`) and its own files by relative path.
+
+```ts
+// project/<name>/runtime.ts: where the deck is, in a panel of the presenter, and N as a next press of its own.
+import type { DeckData, DeckHandle } from "../../core/src/deck/index.ts";
+
+export function attach(h: DeckHandle, data: DeckData) {
+  let line: HTMLElement | null = null;
+  const show = () => {
+    if (line) line.textContent = `${h.state().id}: slide ${h.state().slide + 1} of ${data.slides.length}`;
+  };
+  const offPanel = h.presenterPanel((slot, { doc }) => {
+    line = slot.appendChild(doc.createElement("div")); // the popup's document, not this window's
+    show();
+    return () => { line = null; };
+  });
+  const offEvents = h.on((e) => {
+    if (e.type === "settled") show();
+  });
+  const offKeys = h.keys((key, e) => {
+    if (key !== "n") return false;
+    if (!e.repeat) void h.advance(); // a held key repeats: one press is one step
+    return true;
+  });
+  return () => { offPanel(); offEvents(); offKeys(); };
+}
+```
+
+**When.** `attach(h, data)` runs once per page load, after the deck has started (`h.ready` has resolved: the first
+frame is on screen): in the built deck, under `anim deck serve`, and in `anim deck check`, which runs the same bundle, so
+anything the module throws or logs with `console.error` is a check error. An `attach` that throws is reported in the
+console (`deck: runtime: …`) and the deck runs on without it. The function it returns runs at `pagehide` (the deck
+window reloads or closes); nothing else calls it.
+
+**The handle** (`DeckHandle`, also `window.__deck`). Positions are 0-based; `Hold N` in notes and the URL is 1-based.
+
+| member | |
+|---|---|
+| `ready`, `slides` | the first frame is on screen; `{ id, holds, appendix }` per slide |
+| `state()` | `{ slide, hold, playing, id, paused }`; during a play, its target. `paused`: the play in flight is held still (K or `pause`) |
+| `goto(slide or id, hold)`, `next()`, `prev()` | presses from code. The promise resolves when the step settles or a later step supersedes it, so it is no proof the deck landed: `settled` is |
+| `advance()` | a `next()` that is never a rapid second press (presses under 0.4 s apart jump instead of playing): for code that presses next itself |
+| `dispatch(e)`, `now()`, `talk()`, `audit()` | a press as the keys send it; the deck clock (ms); `{ started, slideSince, typed, blank, overview }`; the audit of the frame on screen |
+| `on(fn)`, `keys(fn)`, `presenterPanel(fn)` | events, key claims and presenter panels, below. Each returns its removal |
+| `time()` | seconds on the current slide's timeline; on a video slide, the clip's |
+| `pause(on)` | holds a play in flight on a video slide still, or lets it go. Idempotent; nothing on other slides |
+
+**Events** (`on`; a listener that throws is reported and the others still hear the event):
+- `move { from, to, action, source }`: a navigation request (next, previous, Shift+arrows, Home, End, Enter, Backspace,
+  `goto`), sent before its action starts; never a digit, B, O, K or a key's auto-repeat. `action`: `play`, `jump` (no
+  animation), `finish` (a press during a play lands it at once) or `none` (nothing moved: at an end, or swallowed by the
+  black screen or the overview). `source`: `key` for a person's press (a key in either window, a click, an overview row,
+  `dispatch`), `api` for `goto`, `next`, `prev` and `advance`, so the module tells its own presses from the presenter's.
+- `play { to }`: a play starts now, after the slide-change fade; on a video slide the clip starts.
+- `settled { pos }`: that frame is on screen. Never sent for a step that a later one superseded: the one reliable end
+  of a play or a jump.
+
+**Keys** (`keys(fn)`): `fn(key, e, fromPresenter)` runs before the deck's own handling of a key from either window;
+true claims it (it is `preventDefault`ed and goes no further). `key` is layout-proof: a letter is its physical key in
+lower case, under a Thai layout too; other keys are `e.key` (`Escape`, `ArrowRight`, `" "`). Never asked: F5 and
+Ctrl/Cmd+R, a key typed in a text field (`input`, `textarea`, `select`, contenteditable, in either window, so a field in
+a panel handles its own Enter and Esc), an IME composition, a Ctrl/Cmd/Alt chord. Asked also while the overview is
+open, while the screen is black and on every auto-repeat (`e.repeat`): a claim on Escape must let the overview's Esc
+through (check `h.talk().overview`), and a claim should ignore a repeat unless it means a held key. Free keys: the
+letters a c d e g h i j m n q r s t u v w x y z, L in a deck without `meta.notes`, Esc outside the overview.
+
+**Pause** (`pause(on)`): a hold of its own beside K's. `pause(false)` never resumes what K paused, and K resumes a held
+clip whoever held it, so K releases a `pause(true)`. Both holds end with the play. It does nothing before the play's
+flight exists: in a `play` listener it is too early (watch `time()` instead).
+
+**Panels** (`presenterPanel(fn)`): `fn(slot, { doc, win })` draws into `slot`, a section of its own at the top of the
+presenter's side panel (one per panel, in the order added), with the popup's `doc` and `win`: an element made with the
+deck window's `document` belongs to the wrong window. It runs once per render of the popup (P opens it, or reconnects it
+after a reload) and at once when added with the popup open, never on a key or a settle: what it drew, a field with its
+focus and text, stays until the panel redraws it from its own `on` listener. The function it returns runs before the
+next render, when the popup closes, when the deck window goes away, and on removal; listeners it put on `doc` or `win`
+come off there, or they outlive the deck window. One that throws is reported and the rest of the popup is drawn. A deck
+without panels has the presenter as it always was.
