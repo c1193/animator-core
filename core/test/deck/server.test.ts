@@ -1,8 +1,8 @@
 // The deck's static server (Range, path checks, the live reload client) and `anim deck serve` (build, watch,
-// rebuild, reload). Waits poll a condition against a deadline; the only fixed wait is the quiet window that shows
-// one edit makes exactly one rebuild.
+// rebuild, reload). Waits poll a condition against a deadline; the only fixed waits are the quiet windows that show
+// one edit makes exactly one rebuild, and the gap that lets an ignored write set off a build before a counted one.
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -107,17 +107,38 @@ async function events(base: string): Promise<Events> {
   return { seen, close: async () => { await reader.cancel().catch(() => {}); await pump; } };
 }
 
-/** A copy of fixtures/deck/basic under `work` (its scene's relative kit import made absolute), with a cache/ folder. */
+/**
+ * A copy of fixtures/deck/basic under `work` (its scene's relative kit import made absolute), with a cache/ folder.
+ * Its picture is padded past 128 KiB with bytes after the PNG's end, which readers skip: Bun's copyFile clones a file
+ * that large on macOS (APFS), and FSEvents then reports the clone's source, so every build echoes a change in assets/.
+ */
 function copyDeck(name: string): string {
   const dir = join(work, name);
   cpSync(BASIC, dir, { recursive: true, filter: (src) => !src.startsWith(join(BASIC, "out")) });
   const scene = join(dir, "scenes", "pulse.ts");
   writeFileSync(scene, readFileSync(scene, "utf8").replace('"../../../../../src/deck/index.ts"', JSON.stringify(join(CORE, "src/deck/index.ts"))));
+  appendFileSync(join(dir, "assets", "pic.png"), new Uint8Array(200_000));
   mkdirSync(join(dir, "cache"));
   return join(dir, "deck.yaml");
 }
 
 const isBuild = (r: DeckBuild | Error | undefined): r is DeckBuild => r !== undefined && !(r instanceof Error);
+
+/**
+ * Waits until no build has arrived for `ms` and returns the count; fails when that has not happened within `ms` plus
+ * `slack` (a serve that rebuilds for ever never goes quiet).
+ */
+async function quiet(builds: unknown[], ms: number, slack = 5000): Promise<number> {
+  const end = Date.now() + ms + slack;
+  let n = builds.length;
+  let last = Date.now();
+  for (;;) {
+    await Bun.sleep(50);
+    if (builds.length !== n) [n, last] = [builds.length, Date.now()];
+    else if (Date.now() - last >= ms) return n;
+    if (Date.now() > end) throw new Error(`no ${ms} ms without a build within ${ms + slack} ms: ${n} builds so far`);
+  }
+}
 
 test("a Range request gets 206 with exactly those bytes", async () => {
   await withSite({}, async (s) => {
@@ -279,15 +300,44 @@ test("a change in the deck folder triggers one rebuild and a reload event", asyn
     expect(html).toContain("<title>Edited deck</title>");
     expect(html).toContain("/__deck/events");
 
-    // out/ and cache/ are not the deck: writing there rebuilds nothing. One edit, one rebuild: nothing more
-    // arrives in a quiet window of 600 ms (four times the debounce).
+    // out/ and cache/ are not the deck: writing there rebuilds nothing. One edit, one rebuild: nothing more arrives
+    // in 6 s, although the rebuild copied the large picture (on macOS an echo in assets/ that is not a change).
     writeFileSync(join(dirname(deck), "out", "note.txt"), "x");
     writeFileSync(join(dirname(deck), "cache", "note.txt"), "x");
-    await Bun.sleep(600);
-    expect(builds).toHaveLength(2);
+    expect(await quiet(builds, 6000)).toBe(2);
     expect(ev.seen.filter((e) => e.event === "reload")).toHaveLength(1);
+
+    // an edit of the copied picture itself is a change, and still one rebuild
+    appendFileSync(join(dirname(deck), "assets", "pic.png"), new Uint8Array(1));
+    await until("the rebuild for the picture", () => builds.length >= 3, 3000);
+    expect(await quiet(builds, 2000)).toBe(3);
+    expect(builds.every(isBuild)).toBe(true);
   } finally {
     await ev.close();
+    await s.stop();
+  }
+}, 25000);
+
+test("writes under .git and other top-level dot entries rebuild nothing", async () => {
+  const deck = copyDeck("dots");
+  const top = dirname(deck);
+  mkdirSync(join(top, ".git", "objects"), { recursive: true });
+  const builds: (DeckBuild | Error)[] = [];
+  const s = await serveDeck(deck, { onBuild: (r) => builds.push(r) });
+  try {
+    // what `git status` and Finder write: the index replaced through a lock file, a new object folder, .DS_Store
+    writeFileSync(join(top, ".git", "index.lock"), "x");
+    writeFileSync(join(top, ".git", "index"), "x");
+    rmSync(join(top, ".git", "index.lock"));
+    mkdirSync(join(top, ".git", "objects", "ab"));
+    writeFileSync(join(top, ".git", "objects", "ab", "cdef"), "x");
+    writeFileSync(join(top, ".DS_Store"), "x");
+    // a build those writes set off would have started within this gap (six times the debounce), before the edit
+    await Bun.sleep(1000);
+    writeFileSync(deck, readFileSync(deck, "utf8").replace("title: Fixture deck", "title: Dotted deck"));
+    await until("the rebuild for the edit", () => builds.length >= 2, 3000);
+    expect(await quiet(builds, 2000)).toBe(2);
+  } finally {
     await s.stop();
   }
 }, 20000);
@@ -296,25 +346,16 @@ test("a file in a folder created after serve started triggers a rebuild", async 
   const deck = copyDeck("fresh");
   const builds: (DeckBuild | Error)[] = [];
   const s = await serveDeck(deck, { onBuild: (r) => builds.push(r) });
-  /** Waits until no build has arrived for 600 ms (four times the debounce) and returns the count. */
-  const quiet = async () => {
-    let n = builds.length;
-    for (;;) {
-      await Bun.sleep(600);
-      if (builds.length === n) return n;
-      n = builds.length;
-    }
-  };
   try {
     const dir = join(dirname(deck), "fresh", "deeper");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "note.txt"), "one");
     await until("the rebuild for the new folder", () => builds.length >= 2, 3000);
-    const n = await quiet();
+    const n = await quiet(builds, 2000);
     // Bun 1.3.11 does not watch inside a folder made after the watch started: serve watches again when one appears
     writeFileSync(join(dir, "note.txt"), "two");
     await until("the rebuild for the edit inside it", () => builds.length > n, 3000);
-    expect(await quiet()).toBe(n + 1);
+    expect(await quiet(builds, 2000)).toBe(n + 1);
     expect(builds.every(isBuild)).toBe(true);
   } finally {
     await s.stop();
