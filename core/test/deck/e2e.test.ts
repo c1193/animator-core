@@ -516,18 +516,56 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
       await until(async () => (await ptext(p, ".p-num")) === "2 / 5", "the presenter on slide 2");
       expect(await scrolled()).toBe(0);
       expect(await now()).toEqual({ inBox: true, inWindow: true, px: 34 });
-      // and a typed slide number shows in the window wherever it is scrolled to
+      // and a typed slide number shows in the window wherever it is scrolled to: on the window's bottom edge, a strip
+      const typed = () => p.page.evaluate(() => {
+        const box = document.querySelector("#deck-presenter .p-goto")!;
+        const r = box.getBoundingClientRect();
+        const side = document.querySelector("#deck-presenter .p-side")!.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return {
+          inWindow: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight, onTop: !!hit && box.contains(hit),
+          strip: r.height < innerHeight / 3, inSide: r.top >= side.top - 0.5 && r.bottom <= side.bottom + 0.5,
+        };
+      });
       await p.page.evaluate(() => {
         const body = document.querySelector("#deck-presenter .p-body")!;
         body.scrollTop = body.scrollHeight;
       });
       await p.page.keyboard.press("4");
       await until(async () => (await ptext(p, ".p-goto-num")) === "Go to 4, then Enter", "the typed number");
-      const box = await p.page.evaluate(() => {
-        const r = document.querySelector("#deck-presenter .p-goto")!.getBoundingClientRect();
-        return { inWindow: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight };
+      // (not inSide: the box is fixed to the window, and the side panel scrolls with the column)
+      expect(await typed()).toMatchObject({ inWindow: true, onTop: true, strip: true });
+
+      // wide (the popup's own 1280×820), the side panel scrolls on its own, here past its top: an appendix index
+      // taller than the panel
+      await p.page.setViewport({ width: 1280, height: 820, deviceScaleFactor: 1 });
+      const side = () => p.page.evaluate(() => document.querySelector("#deck-presenter .p-side")!.scrollTop);
+      const toBottom = () => p.page.evaluate(() => {
+        const s = document.querySelector("#deck-presenter .p-side")!;
+        s.scrollTop = s.scrollHeight;
       });
-      expect(box).toEqual({ inWindow: true });
+      await sleep(450);
+      await p.page.keyboard.press("ArrowRight");               // drops the typed 4; hold 2 of the same slide
+      await notPlaying(page);
+      await until(async () => (await ptext(p, ".p-hold-text")) === "Hold 2 of 3", "the presenter on hold 2");
+      await toBottom();
+      expect(await side()).toBeGreaterThan(100);
+      // a typed number shows at the panel's top, wherever the panel is scrolled to
+      await p.page.keyboard.press("3");
+      await until(async () => (await ptext(p, ".p-goto-num")) === "Go to 3, then Enter", "the typed number");
+      expect(await typed()).toEqual({ inWindow: true, onTop: true, strip: true, inSide: true });
+      // a hold of the same slide leaves the panel where the presenter scrolled it (nothing in it changes from hold to
+      // hold); the next slide puts it back at its top, at that slide's "Whole slide" box
+      await sleep(450);
+      await p.page.keyboard.press("ArrowRight");               // drops the 3; hold 3 of the same slide
+      await notPlaying(page);
+      await until(async () => (await ptext(p, ".p-hold-text")) === "Hold 3 of 3", "the presenter on hold 3");
+      expect(await side()).toBeGreaterThan(100);
+      await sleep(450);
+      await p.page.keyboard.press("ArrowRight");
+      await notPlaying(page);
+      await until(async () => (await ptext(p, ".p-num")) === "3 / 5", "the presenter on slide 3");
+      expect(await side()).toBe(0);
       expect(p.errors).toEqual([]);
     } finally {
       await closeAll(page);

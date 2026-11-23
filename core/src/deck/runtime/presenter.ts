@@ -179,6 +179,7 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
 
   let shown = { slide: -1, hold: -1 };
   function position(slide: number, hold: number): void {
+    const newSlide = slide !== shown.slide;
     shown = { slide, hold };
     const n = notes[slide]!;
     const holds = h.slides[slide]?.holds ?? 1;
@@ -221,6 +222,9 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
       paragraphs(general.appendChild(el("div", "p-general-text")), n.general, true);
     }
     general.hidden = general.childElementCount === 0;
+    // in a wide window the side panel scrolls on its own: a new slide starts at its top (that slide's "Whole slide"
+    // box). A hold of the same slide leaves it where the presenter scrolled it, since nothing in it changes by hold.
+    if (newSlide) side.scrollTop = 0;
 
     nextSlideText.textContent = ns >= 0 ? `${label(ns)} · ${name(ns)}` : "End of deck";
     for (const li of side.querySelectorAll<HTMLElement>(".p-index-row")) li.classList.toggle("is-current", Number(li.dataset.i) === slide);
@@ -452,7 +456,8 @@ html.deck-presenter-doc, html.deck-presenter-doc body { margin: 0; height: 100%;
 #deck-presenter .p-nextslide { flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; white-space: nowrap; }
 #deck-presenter .p-nextslide-k { flex: none; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
 #deck-presenter .p-nextslide-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 24px; font-weight: 600; }
-#deck-presenter .p-goto { background: var(--accent); color: #10141b; }
+/* the typed number: pinned to the side panel's top, which scrolls on its own (a long appendix index) */
+#deck-presenter .p-goto { position: sticky; top: 0; z-index: 1; background: var(--accent); color: #10141b; }
 #deck-presenter .p-goto.is-bad { background: var(--bad); }
 #deck-presenter .p-goto-num { font-size: 30px; font-weight: 800; }
 #deck-presenter .p-goto-what { font-size: 24px; font-weight: 600; }
@@ -470,6 +475,6 @@ html.deck-presenter-doc, html.deck-presenter-doc body { margin: 0; height: 100%;
   #deck-presenter .p-notes, #deck-presenter .p-now, #deck-presenter .p-next { flex: none; }
   #deck-presenter .p-side { max-width: none; min-width: 0; overflow: visible; }
   #deck-presenter .p-top { flex-wrap: wrap; }
-  #deck-presenter .p-goto { position: fixed; left: 24px; right: 24px; bottom: 20px; z-index: 1; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6); }
+  #deck-presenter .p-goto { position: fixed; top: auto; left: 24px; right: 24px; bottom: 20px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6); }
 }
 `;
