@@ -514,7 +514,11 @@ function mountVideo(params: Record<string, unknown>, o: { detached?: boolean; co
   const root = document.createElement("div");
   if (!o.detached) document.body.append(root);
   const marks = (params.marks as Mark[]) ?? [];
-  const strings = [...marks.flatMap((m) => (typeof m.caption === "string" ? [m.caption] : [])), ...(typeof params.url === "string" ? [params.url] : [])];
+  const intro = (params.intro ?? {}) as Record<string, unknown>;
+  const strings = [
+    ...marks.flatMap((m) => (typeof m.caption === "string" ? [m.caption] : [])), ...(typeof params.url === "string" ? [params.url] : []),
+    ...["kicker", "title", "sub"].flatMap((k) => (typeof intro[k] === "string" ? [intro[k] as string] : [])),
+  ];
   const t = textCtx(strings);
   const ctx: SlideCtx = {
     size: { w: 1920, h: 1080 }, aspect: "16:9", safe: { ...SAFE }, content: { ...(o.content ?? C) },
@@ -627,6 +631,128 @@ test("captions: under the clip, shown from their change and landed at the hold; 
   expect(bn.style.left).toBe(`${SAFE.left}px`);
 });
 
+test("captionAt: top sets a bleed clip's caption sheet GEOMETRY.video.top px under the stage's top edge; bottom is as before", () => {
+  const marks = built([{ t: 0, caption: "The task list" }, { t: frame(15), hold: true }], ref140);
+  const note = (extra: Record<string, unknown>) => mountVideo({ video: ref140, marks, frame: "bleed", ...extra }).root.querySelector<HTMLElement>(".deck-video-note")!;
+  const top = note({ captionAt: "top" });
+  expect([top.style.top, top.style.bottom, top.style.left]).toEqual([`${GEOMETRY.video.top}px`, "", `${SAFE.left}px`]);
+  expect(top.classList.contains("is-top")).toBe(true);
+  // the same sheet, the same width and height: only the edge it keeps to changes
+  expect(top.querySelector(".deck-video-line")!.textContent).toBe("The task list");
+  const bottom = note({ captionAt: "bottom" });
+  const none = note({});
+  expect(bottom.style.cssText).toBe(none.style.cssText);
+  expect(bottom.className).toBe(none.className);
+  expect([none.style.bottom, none.style.top]).toEqual([`${GEOMETRY.video.bottom}px`, ""]);
+  expect(none.classList.contains("is-top")).toBe(false);
+  expect([top.style.width, top.style.height]).toEqual([none.style.width, none.style.height]);
+});
+
+const CARD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#e3a92b"/></svg>';
+const INTRO = { kicker: "Demo 3 of 11 · Blocked", title: "Close a task that is still open", sub: "A team lead · Tasks, the task's page", icon: CARD_SVG };
+/** Holds on frame 0 (the card), then the clip's end; a spot and a caption between them. */
+const introMarks = () => built([
+  { t: 0, hold: true },
+  { t: frame(30), spot: { x: 160, y: 200, w: 880, h: 600 }, caption: "Typing" },
+], ref140);
+
+test("intro: a card over the dimmed clip, opaque up to the first hold, faded out after it, back when the timeline returns", () => {
+  const G = GEOMETRY.video;
+  for (const fr of ["plain", "browser", "bleed"] as const) {
+    const m = mountVideo({ video: ref140, marks: introMarks(), frame: fr, ...(fr === "browser" ? { url: "https://app.example/tasks" } : {}), intro: INTRO });
+    expect(m.out.holds!.length).toBe(2);
+    const overlay = m.root.querySelector<HTMLElement>(".deck-video-intro")!;
+    // on the clip only: inside the screen that holds the clip and the spotlight, over both
+    const screen = m.root.querySelector(".deck-video")!.parentElement!;
+    expect(overlay.parentElement).toBe(screen);
+    expect(screen.lastElementChild).toBe(overlay);
+    expect(screen.querySelector(".k-spotlight")!.compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // the scrim: the deck ink at the spotlight's dim (styles.css: its background)
+    const scrim = overlay.querySelector<HTMLElement>(":scope > .deck-video-scrim")!;
+    expect(scrim.style.opacity).toBe(String(G.dim));
+    expect((screen.querySelector(".k-spot-dim") as SVGElement).style.cssText).toContain(`fill-opacity: ${G.dim}`);
+    // the card: a paper sheet, the icon left of the text column (kicker, title, sub)
+    const card = overlay.querySelector<HTMLElement>(":scope > .deck-video-card.d-plate")!;
+    expect([...card.children].map((c) => c.classList[1] ?? c.classList[0])).toEqual(["l-icon", "deck-video-card-text"]);
+    const col = card.querySelector(".deck-video-card-text")!;
+    expect([...col.children].map((c) => [c.className, c.textContent])).toEqual([
+      ["deck-video-kicker", INTRO.kicker], ["deck-video-title", INTRO.title], ["deck-video-sub", INTRO.sub],
+    ]);
+    // at most GEOMETRY.video.card wide, and never closer than `inset` to the clip's sides
+    const w = +(m.root.querySelector(".deck-video") as HTMLElement).dataset.w!;
+    expect(card.style.maxWidth).toBe(`${+Math.min(G.card, w - 2 * G.inset).toFixed(3)}px`);
+    expect(m.root.querySelector(".caption")).toBeNull();
+
+    const on = () => overlay.style.opacity === "1" && overlay.style.visibility !== "hidden";
+    const off = () => overlay.style.opacity === "0" && overlay.style.visibility === "hidden";
+    const h0 = m.out.holds![0]!;
+    expect(h0).toBeCloseTo(frame(0), 9);
+    const tl = m.out.tl;
+    expect(on()).toBe(true);                       // as mounted
+    tl.time(h0);
+    expect(on()).toBe(true);
+    tl.time(h0 + VIDEO.fade / 2);
+    expect(+overlay.style.opacity).toBeCloseTo(0.5, 2);
+    tl.time(h0 + VIDEO.fade + 1e-3);
+    expect(off()).toBe(true);
+    tl.time(m.out.holds![1]!);
+    expect(off()).toBe(true);
+    tl.time(h0);                                   // back to hold 1
+    expect(on()).toBe(true);
+    tl.time(0);
+    expect(on()).toBe(true);
+  }
+});
+
+test("intro: without an icon the card holds the text column only; the fade ends by the next hold when that comes sooner", () => {
+  const marks = built([{ t: 0, hold: true }, { t: frame(5), hold: true }], ref140);
+  const m = mountVideo({ video: ref140, marks, frame: "bleed", intro: { title: "Add a task" } });
+  const card = m.root.querySelector(".deck-video-card")!;
+  expect(card.querySelector(".l-icon")).toBeNull();
+  expect([...card.querySelectorAll(".deck-video-card-text > *")].map((e) => e.className)).toEqual(["deck-video-title"]);
+  const overlay = m.root.querySelector<HTMLElement>(".deck-video-intro")!;
+  const [h0, h1] = m.out.holds!;
+  m.out.tl.time(h0!);
+  expect(overlay.style.opacity).toBe("1");
+  m.out.tl.time(h1!);
+  expect([overlay.style.opacity, overlay.style.visibility]).toEqual(["0", "hidden"]);
+  // a slide without intro has no overlay
+  expect(mountVideo(recorded()).root.querySelector(".deck-video-intro, .deck-video-scrim")).toBeNull();
+});
+
+test("intro: a settle sets the card to its target's state at once, before the seek lands (no card flash on a jump in)", async () => {
+  // the player shows the slide right after it asks for the settle; the timeline moves only when the clip has the frame
+  const m = mountVideo({ video: ref140, marks: introMarks(), frame: "bleed", intro: INTRO });
+  m.out.enter!();
+  const d = m.out.driver!;
+  const [h0, h1] = m.out.holds!;
+  const overlay = m.root.querySelector<HTMLElement>(".deck-video-intro")!;
+  const on = () => [overlay.style.opacity, overlay.style.visibility];
+  expect(on()).toEqual(["1", "inherit"]);          // as mounted: time 0
+  // to the end hold (a jump, a reload there, ← from the next slide): the card is off at once, the clock still at 0
+  const p = d.settle(h1!);
+  expect(on()).toEqual(["0", "hidden"]);
+  expect(m.out.tl.time()).toBe(0);
+  seeked(m.video);
+  present(m.video, Math.floor(h1! * 30) / 30);
+  await p;
+  expect(m.out.tl.time()).toBeCloseTo(h1!, 9);
+  expect(on()).toEqual(["0", "hidden"]);
+  // back to hold 1: on at once, before the seek lands
+  const q = d.settle(h0!);
+  expect(on()).toEqual(["1", "inherit"]);
+  expect(m.out.tl.time()).toBeCloseTo(h1!, 9);
+  // superseded by a settle to the end before it lands: that one's state wins, and the first never moves the clock
+  const r = d.settle(h1!);
+  expect(on()).toEqual(["0", "hidden"]);
+  expect(await settled(q)).toBe(true);
+  seeked(m.video);
+  present(m.video, Math.floor(h1! * 30) / 30);
+  await r;
+  expect(m.out.tl.time()).toBeCloseTo(h1!, 9);
+  expect(on()).toEqual(["0", "hidden"]);
+});
+
 test("a mount off the stage (the player's probe) loads nothing; the video layout is deterministic", () => {
   const probe = mountVideo(recorded(), { detached: true });
   expect(probe.video.getAttribute("src")).toBeNull();
@@ -638,6 +764,11 @@ test("a mount off the stage (the player's probe) loads nothing; the video layout
     const m = mountVideo(params, { detached: true });
     return { el: m.root, tl: m.out.tl };
   }, [0, 0.1, 0.3, frame(15), frame(16), 0.8, 2, 4.3, frame(139)]);
+  const intro = { video: ref140, marks: introMarks(), frame: "bleed", captionAt: "top", intro: INTRO };
+  expectDeterministic(() => {
+    const m = mountVideo(intro, { detached: true });
+    return { el: m.root, tl: m.out.tl };
+  }, [0, frame(0), 0.1, 0.2, 0.4, frame(30), 2, frame(139)]);
 });
 
 // ---- browserFrame -------------------------------------------------------------------------------------------------

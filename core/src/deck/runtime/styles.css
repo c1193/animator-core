@@ -1019,10 +1019,15 @@ html, body {
  * kit's browser frame (browser), or across the stage (bleed); video.ts places each one. The screen (.l-video-screen,
  * or the browser frame's own) clips the clip and the spotlight, which so dims the clip only. A caption is a sheet like
  * a figure's spot label, centred in .deck-video-note (never .caption): under the clip, its top at the note's top, or
- * for bleed over the clip, its bottom at the note's bottom. One line at --fs-deck-body: 70 px with padding and outline,
- * inside the note's 74 px (GEOMETRY.video.note - gap). A longer caption wraps and no check looks for the wrap: under a
- * 16:9 plain or browser clip the second line runs past the content box (text-overflow), over a bleed clip nothing
- * reports it.
+ * for bleed over the clip, its bottom at the note's bottom (.is-top, captionAt: top: its top at the note's top). One
+ * line at --fs-deck-body: 70 px with padding and outline, inside the note's 74 px (GEOMETRY.video.note - gap). A
+ * longer caption wraps and no check looks for the wrap: under a 16:9 plain or browser clip the second line runs past
+ * the content box (text-overflow), over a bleed clip nothing reports it.
+ * The intro (.deck-video-intro, in the screen over the clip and the spotlight) is the scrim, the deck ink at the
+ * spotlight's dim (video.ts sets its opacity), and the card centred on it: a paper sheet, the icon left of a text
+ * column. The kicker is a label (the highlighter's bar before it), the title the card's largest text, the sub soft
+ * ink. Each text has a height of its own lines at most (kicker one, title and sub two): a longer one runs out of its
+ * box, onto the text under it, where the check sees it (text-overflow, overlap); nothing cuts it off.
  */
 .layout-video > .l-video-plate, .layout-video > .l-video-screen, .layout-video > .deck-video-note {
   position: absolute;
@@ -1070,6 +1075,72 @@ html, body {
 .is-bleed .deck-video-line {
   top: auto;
   bottom: 0;
+}
+.is-bleed .deck-video-note.is-top > .deck-video-line {
+  top: 0;
+  bottom: auto;
+}
+.deck-video-intro {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.deck-video-scrim {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--deck-ink);
+}
+.deck-video-card {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  padding: 40px 56px 44px 44px;
+}
+.deck-video-card-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.deck-video-kicker {
+  max-height: calc(1em * var(--lh-deck-body));
+  font-size: var(--fs-deck-small);
+  font-weight: 500;
+  line-height: var(--lh-deck-body);
+  color: var(--deck-ink-soft);
+}
+.deck-video-kicker::before {
+  content: "";
+  display: inline-block;
+  width: 28px;
+  height: 10px;
+  margin-right: 14px;
+  border-radius: 5px;
+  background: var(--deck-marker);
+  vertical-align: middle;
+}
+.deck-video-title {
+  max-height: calc(2em * var(--lh-deck-display));
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: var(--fs-deck-lead);
+  font-weight: 600;
+  line-height: var(--lh-deck-display);
+  color: var(--deck-ink);
+}
+.deck-video-sub {
+  max-height: calc(2em * var(--lh-deck-body));
+  margin-top: 6px;
+  font-size: var(--fs-deck-sub);
+  font-weight: 400;
+  line-height: var(--lh-deck-body);
+  color: var(--deck-ink-soft);
 }
 
 /*

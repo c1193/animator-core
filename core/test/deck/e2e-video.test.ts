@@ -1,5 +1,6 @@
 // Video slides end to end, by reading the frame on screen. The video fixture (a `plain` video slide between two
-// statements, one more in the appendix) is copied into a temporary folder with an 8 s numbered clip beside it (every
+// statements, one more in the appendix, then a `bleed` one with an intro card and a caption at the top) is copied
+// into a temporary folder with an 8 s numbered clip beside it (every
 // frame shows its own index as a barcode, helpers-video.ts), built once and opened over http and from file:// in the
 // HyperFrames Chrome. A test screenshots the clip's box and reads which frame of the source is on screen: at a hold it
 // must be the hold's own frame, exactly, however the step ended (played to, pressed through, gone back to, jumped to,
@@ -14,9 +15,13 @@ import { checkDeck } from "../../src/deck/check.ts";
 import { loadDeck } from "../../src/deck/spec.ts";
 import type { Mark } from "../../src/deck/runtime/types.ts";
 import { launchBrowser, openDeck, type DeckMode, type OpenDeck } from "./e2e.ts";
-import { makeNumberedClip, readFrameIndex } from "./helpers-video.ts";
+import { decodePng, makeNumberedClip, readFrameIndex } from "./helpers-video.ts";
 
 const FIXTURE = resolve(import.meta.dir, "../fixtures/deck/video/deck.yaml");
+/** The `card` slide's intro icon, copied beside the fixture as case.svg. */
+const ICON = resolve(import.meta.dir, "../fixtures/deck/gallery/assets/icons/clipboard.svg");
+const CARD = '.seq[data-seq="card"]';
+const PAPER = [0xfb, 0xf7, 0xee];
 /** Per test: a page load and up to about 9 s of clip played in real time. */
 const T = 30_000;
 /** The demo slide's holds as frames of the clip: its two hold marks, then the clip's last frame (8 s × 30 − 1). */
@@ -47,6 +52,7 @@ beforeAll(async () => {
   deckPath = join(work, "deck", "deck.yaml");
   mkdirSync(dirname(deckPath));
   copyFileSync(FIXTURE, deckPath);
+  copyFileSync(ICON, join(work, "deck", "case.svg"));
   await makeNumberedClip(join(work, "deck", "clip.mp4"), { seconds: 8 });
   build = await buildDeck(deckPath, join(work, "out"));
   browser = await launchBrowser();
@@ -158,7 +164,7 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
 
   test("forward play stops on the hold's frame", () => withDeck("#before/1", async ({ page }) => {
     const holds = await page.evaluate(() => (window as unknown as W).__deck.slides.map((s) => `${s.id} ${s.holds}`));
-    expect(holds).toEqual(["before 1", "demo 3", "after 1", "far 1"]);
+    expect(holds).toEqual(["before 1", "demo 3", "after 1", "far 1", "card 2"]);
     await next(page);                 // into the demo slide: its clip plays from frame 0 to the first hold
     await expectHold(page, 0);
     await next(page);
@@ -318,6 +324,36 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     expect(counts.filter((n) => n > 1)).toEqual([]);
   }), T);
 
+  test("the intro card is on at hold 1, fades as the clip plays, and is back on going back and after a reload", () => withDeck("#card/1", async (d) => {
+    /** the card's opacity on screen, and the top of the caption sheet on screen (none: null) */
+    const look = () => d.page.evaluate((seq: string) => {
+      const intro = document.querySelector(`${seq} .deck-video-intro`)!;
+      const cs = getComputedStyle(intro);
+      const line = [...document.querySelectorAll(`${seq} .deck-video-line`)].find((l) => getComputedStyle(l).visibility === "visible");
+      return { card: cs.visibility === "visible" ? Number(cs.opacity) : 0, caption: line ? line.getBoundingClientRect().top : null };
+    }, CARD);
+    expect(await look()).toEqual({ card: 1, caption: null });
+    // the card fades out (VIDEO.fade, 0.3 s) while the 2 s clip plays on
+    await d.page.keyboard.press("ArrowRight");
+    await d.page.waitForFunction((seq: string) => getComputedStyle(document.querySelector(`${seq} .deck-video-intro`)!).visibility === "hidden",
+      { timeout: 2000, polling: "raf" }, CARD);
+    expect((await state(d.page)).playing).toBe(true);
+    await d.page.waitForFunction(() => !(window as unknown as W).__deck.state().playing, { timeout: 5000, polling: 50 });
+    // the end hold: no card; the caption at the top of the stage, GEOMETRY.video.top px down
+    expect(await state(d.page)).toEqual({ slide: 4, hold: 1, playing: false, id: "card" });
+    expect(await look()).toEqual({ card: 0, caption: 72 });
+    await prev(d.page);
+    expect(await look()).toEqual({ card: 1, caption: null });
+    await goto(d.page, "card", 1);
+    await d.page.reload({ waitUntil: "load" });
+    await d.ready();
+    expect((await look()).card).toBe(0);
+    await goto(d.page, "card", 0);
+    await d.page.reload({ waitUntil: "load" });
+    await d.ready();
+    expect(await look()).toEqual({ card: 1, caption: null });
+  }), T);
+
   test("leaving the slide pauses the video", () => withDeck("#demo/1", async ({ page }) => {
     // during play
     await page.keyboard.press("ArrowRight");
@@ -342,11 +378,17 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
 });
 
 test("anim deck check writes the same still twice for a video hold", async () => {
-  // the clip's box on the stage, read from the page once
+  // the clip's box on the stage and the intro card's, read from the page once
   const d = await openDeck(build, "http", { browser, suffix: "#demo/1" });
   let box: Box;
+  let card: Box;
   try {
     box = await clipBox(d.page);
+    await goto(d.page, "card", 0);
+    card = await d.page.evaluate((seq: string) => {
+      const r = document.querySelector(`${seq} .deck-video-card`)!.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    }, CARD);
   } finally {
     await d.close();
   }
@@ -360,4 +402,16 @@ test("anim deck check writes the same still twice for a video hold", async () =>
     expect(readFrameIndex(new Uint8Array(png), box)).toBe(HOLDS[h]!);
     expect(png.equals(readFileSync(join(work, "check-b", "stills", basename(still))))).toBe(true);
   }
+  // the intro card is in the first hold's still (the audit above took it as it is), not in the second's: a point of
+  // paper inside its padding
+  const cards = a.stills.filter((s) => basename(s).includes("-card-"));
+  expect(cards.map((s) => basename(s))).toEqual(["05-card-h1.png", "05-card-h2.png"]);
+  const at = { x: Math.round(card.x + 24), y: Math.round(card.y + 24) };
+  const rgb = (file: string) => {
+    const p = decodePng(new Uint8Array(readFileSync(file)));
+    const i = (at.y * p.w + at.x) * p.ch;
+    return [p.px[i]!, p.px[i + 1]!, p.px[i + 2]!];
+  };
+  const paper = (c: number[]) => c.every((v, k) => Math.abs(v - PAPER[k]!) <= 3);
+  expect([paper(rgb(cards[0]!)), paper(rgb(cards[1]!))]).toEqual([true, false]);
 }, 4 * T);

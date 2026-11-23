@@ -177,6 +177,30 @@ test("a recorder marks file is read as it is: release marks, spot null, the last
   expect([params.frame, params.url]).toEqual(["browser", "https://example.com/app"]);
 }, SLOW);
 
+test("captionAt and intro go through the build; the intro's icon becomes a picture like any other icon", async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>\n';
+  const fields = (icon: string) => slide(`    frame: bleed\n    captionAt: top\n    intro: { kicker: Demo 1 of 2, title: Add a task, sub: A team lead · Tasks, icon: ${icon} }\n`
+    + "    marks: [{ t: 0, hold: true }, { t: 1, caption: Typing }]\n");
+  const deck = await loadDeck(videoDeck("intro", fields("case.svg"), { "case.svg": svg }));
+  const params = (await resolveAssets(deck)).slides[0]!.params as Record<string, unknown>;
+  expect(Object.keys(params).sort()).toEqual(["captionAt", "frame", "intro", "marks", "video"]);
+  expect([params.frame, params.captionAt]).toEqual(["bleed", "top"]);
+  // an .svg icon is inlined (its markup), as on an agenda row
+  expect(params.intro).toEqual({ kicker: "Demo 1 of 2", title: "Add a task", sub: "A team lead · Tasks", icon: svg });
+  expect((params.marks as Mark[])[0]).toEqual({ t: 1 / 60, hold: true });
+  // a raster icon is copied to media/ and measured
+  const rasterPath = videoDeck("intro-png", fields("case.png"));
+  copyFileSync(resolve(import.meta.dir, "../fixtures/deck/basic/assets/pic.png"), join(dirname(rasterPath), "case.png"));
+  const raster = await resolveAssets(await loadDeck(rasterPath));
+  const icon = (raster.slides[0]!.params as { intro: { icon: { url: string; w: number; h: number } } }).intro.icon;
+  expect(icon).toEqual({ url: expect.stringMatching(/^\.\/media\/[0-9a-f]{8}-case\.png$/), w: expect.any(Number), h: expect.any(Number) });
+  expect(raster.copies.map((c) => c.to)).toContain(icon.url.slice(2));
+  // the intro's text is on-screen text; its icon path is not
+  const strings = await collectStrings(deck);
+  expect(strings).toEqual(expect.arrayContaining(["Demo 1 of 2", "Add a task", "A team lead · Tasks"]));
+  expect(strings.some((s) => s.endsWith("case.svg"))).toBe(false);
+}, SLOW);
+
 test("captions are on-screen text, from the yaml or from a marks file", async () => {
   const inline = await loadDeck(videoDeck("captions", slide("    marks: [{ t: 0, caption: Inline caption }, { t: 1, caption: null }]\n")));
   expect(await collectStrings(inline)).toEqual(["Demo", "Inline caption"]);

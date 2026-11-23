@@ -1,6 +1,6 @@
 # The video e2e (core/test/deck/e2e-video.test.ts) copies this file into a temporary folder and writes clip.mp4 beside
 # it: 8 s of 1920×1080 at 30 fps (frames 0..239), every frame showing its own index as a barcode (makeNumberedClip in
-# core/test/deck/helpers-video.ts). No clip is committed.
+# core/test/deck/helpers-video.ts). No clip is committed; the last slide's icon (case.svg) is copied there too.
 # The holds are on frames 61 and 152, then the clip's end, 239: none a multiple of 3, so k/30 is never an exact
 # decimal and a rounding slip between a mark, a seek and the frame shown would show as the wrong frame.
 # From hold 1 to hold 2: 0.97 s of clip at 1× and 2.07 s at 2×, about 2.0 s of wall time.
@@ -32,3 +32,21 @@ appendix:
   - id: far
     layout: statement
     text: A slide far from the demo.
+
+  # the intro card on the clip's first frame, then a caption at the top of a bleed clip. The e2e copies the gallery's
+  # clipboard icon beside this file as case.svg. Two holds: frame 0 (the card), then the end of the 2 s cut (frame 59).
+  - id: card
+    layout: video
+    title: A demo with an intro card
+    src: clip.mp4
+    to: 2
+    frame: bleed
+    captionAt: top
+    intro:
+      kicker: Demo 2 of 2 · Blocked
+      title: Close a task that is still open
+      sub: A team lead · Tasks app, the task's page
+      icon: case.svg
+    marks:
+      - { t: 0, hold: true }
+      - { t: 0.5, spot: { x: 400, y: 440, w: 1120, h: 260 }, caption: The number of the frame on screen }

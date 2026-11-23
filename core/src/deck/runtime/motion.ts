@@ -59,9 +59,10 @@ export const REST = { share: 0.4, layouts: ["bullets", "agenda", "columns", "tab
  *   padding above the value line; a card's icon stands `iconUp` px above the card's inner top edge at least, is
  *   raised until what it paints ends `iconClear` px above the ink of the value lines, and keeps `iconBite` px of
  *   itself in the card (stats.ts then moves the value lines down instead);
- * icon: the height of an item's icon in bullets (full size, compact), agenda rows, on a stat card, on a timeline phase;
- *   `wide`: in a bullet's pin column and beside a timeline block's number badge, an icon is at most that many
- *   times as wide as its height: a wider picture is drawn less tall (on a stat card it keeps to a square);
+ * icon: the height of an item's icon in bullets (full size, compact), agenda rows, on a stat card, on a timeline phase,
+ *   on a video slide's intro card; `wide`: in a bullet's pin column and beside a timeline block's number badge, an icon
+ *   is at most that many times as wide as its height: a wider picture is drawn less tall (on a stat card it keeps to a
+ *   square);
  * timeline: bar thickness, space between equal blocks, the most tick labels on a scale, the share of the sheet the
  *   phase labels take, the sheet's inner padding plus outline, the height of one tier of milestone flags, the
  *   ruler's height (styles.css draws it), how far under a block's top the arrows between blocks run (level with
@@ -72,16 +73,18 @@ export const REST = { share: 0.4, layouts: ["bullets", "agenda", "columns", "tab
  * table: the font step-down when a table would pass ctx.content (px per step, and the floor: the legibility rule);
  * video: the paper frame around a `plain` clip (padding plus outline), the room kept under a `plain` or `browser`
  *   clip for its caption when the slide has captions (`note`, of which `gap` is the space above the caption sheet;
- *   styles.css: one line at --fs-deck-body), how far above the stage's bottom edge a `bleed` clip's caption ends,
- *   and the spotlight's pad around a spot.
+ *   styles.css: one line at --fs-deck-body), how far above the stage's bottom edge a `bleed` clip's caption ends
+ *   (`bottom`) or under its top edge it starts (`top`, captionAt: top), the spotlight's pad around a spot, the
+ *   spotlight's dim (the ink's alpha outside the spot, which the intro card's scrim shares), and the intro card: the
+ *   widest it may be (`card`) and the least room it leaves to the clip's sides (`inset`).
  */
 export const GEOMETRY = {
   columns: { gap: 72, icon: 88 },
   arrow: { h: 48, inset: 8, stroke: 5 },
   stats: { size: 128, floor: 56, gap: 48, pad: 35, max: 600, top: 18, iconUp: 34, iconClear: 6, iconBite: 24 },
-  icon: { bullet: 56, bulletCompact: 44, agenda: 48, stat: 88, phase: 44, wide: 2 },
+  icon: { bullet: 56, bulletCompact: 44, agenda: 48, stat: 88, phase: 44, intro: 96, wide: 2 },
   timeline: { bar: 32, gap: 72, ticks: 8, labels: 0.26, pad: 27, flag: 62, ruler: 26, step: 75, iconClear: 106 },
   figure: { caption: 88, frame: 15, pad: 8, label: 480, gap: 28 },
   table: { step: 2, floor: 28 },
-  video: { frame: 15, note: 96, gap: 22, bottom: 72, pad: 8 },
+  video: { frame: 15, note: 96, gap: 22, bottom: 72, top: 72, pad: 8, dim: 0.55, card: 1180, inset: 48 },
 } as const;

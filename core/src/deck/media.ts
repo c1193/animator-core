@@ -267,8 +267,8 @@ const clipName = (file: string, src: string) =>
 /**
  * Replaces file-valued params: images → ImageRef (copied to media/<sha8>-<name>, size from ffprobe; an .svg's from
  * its root <svg>); an `icon` or `art.src` → its markup when it is an .svg, else an ImageRef. A video slide's params
- * become `{ video: VideoRef, marks, frame, url? }`: the clip encoded and copied, the marks checked against it, snapped
- * to frame centres and ended with a hold on the last frame.
+ * become `{ video: VideoRef, marks, frame, url?, captionAt?, intro? }`: the clip encoded and copied, the marks checked
+ * against it, snapped to frame centres and ended with a hold on the last frame; the intro's icon a picture as above.
  */
 export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
   const images = new Map<string, ImageRef>();
@@ -279,7 +279,9 @@ export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
   const cacheDir = join(deck.dir, "cache", "media");
 
   async function video(spec: SlideSpec): Promise<Record<string, unknown>> {
-    const p = spec.params as { src: string; marks: Mark[]; from?: number; to?: number; frame?: string; url?: string };
+    const p = spec.params as {
+      src: string; marks: Mark[]; from?: number; to?: number; frame?: string; url?: string; captionAt?: string; intro?: Record<string, unknown>;
+    };
     const where = `slide "${spec.id}"`;
     let clip: Awaited<ReturnType<typeof encodeClip>>;
     try {
@@ -303,7 +305,26 @@ export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
       const what = i < p.marks.length ? `mark #${i + 1} at ${secs(p.marks[i]!.t)} s` : `the end of the clip at ${secs(marks[i]!.t)} s`;
       warnings.push(`${spec.id}: ${what} holds on a moving picture`);
     }
-    return { video: { url: `./${to}`, ...ref }, marks, frame: p.frame ?? "plain", ...(p.url !== undefined ? { url: p.url } : {}) };
+    return {
+      video: { url: `./${to}`, ...ref }, marks, frame: p.frame ?? "plain",
+      ...(p.url !== undefined ? { url: p.url } : {}),
+      ...(p.captionAt !== undefined ? { captionAt: p.captionAt } : {}),
+      ...(p.intro !== undefined ? { intro: structuredClone(p.intro) } : {}),
+    };
+  }
+
+  /**
+   * The file fields of a slide's built params (LAYOUT_FILES): an `icon` becomes a picture (inline), any other field an
+   * image. A video slide's `src` is not among its built params (video() made it the VideoRef): only its other fields.
+   */
+  async function files(params: Record<string, unknown>, layout: NonNullable<SlideSpec["layout"]>, id: string): Promise<void> {
+    const fields: { holder: Record<string, unknown>; key: string; at: string }[] = [];
+    for (const path of LAYOUT_FILES[layout]) eachAt(params, path, "", (holder, key, at) => fields.push({ holder, key, at }));
+    for (const { holder, key, at } of fields) {
+      const file = holder[key] as string;
+      const where = `slide "${id}": ${at}`;
+      holder[key] = key === "icon" ? await inline(file, where) : await image(file, where);
+    }
   }
 
   /** `where` names the field in messages: `slide "fig": src`, `meta.brand.logo`. */
@@ -342,19 +363,13 @@ export async function resolveAssets(deck: LoadedDeck): Promise<ResolvedAssets> {
   for (const spec of deck.spec.slides) {
     const { scene: _scene, layout, params, art, ...common } = spec;
     if (layout === "video") {
-      slides.push({ ...common, layout, params: await video(spec) });
+      const built = await video(spec);
+      await files(built, layout, spec.id);
+      slides.push({ ...common, layout, params: built });
       continue;
     }
     const slide: SlideData = { ...common, layout: layout ?? "scene", params: structuredClone(params) };
-    const fields: { holder: Record<string, unknown>; key: string; at: string }[] = [];
-    for (const path of layout ? LAYOUT_FILES[layout] : []) {
-      eachAt(slide.params, path, "", (holder, key, at) => fields.push({ holder, key, at }));
-    }
-    for (const { holder, key, at } of fields) {
-      const file = holder[key] as string;
-      const where = `slide "${spec.id}": ${at}`;
-      holder[key] = key === "icon" ? await inline(file, where) : await image(file, where);
-    }
+    if (layout) await files(slide.params, layout, spec.id);
     if (art) {
       slide.art = art.src !== undefined
         ? { picture: await inline(art.src, `slide "${spec.id}": art.src`), side: art.side, size: art.size }

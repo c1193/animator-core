@@ -261,6 +261,65 @@ test("a video with frame: bleed has no page frame, whatever chrome says; a footn
   });
 });
 
+test("captionAt: bottom or top, on a video with frame: bleed only", async () => {
+  const video = (extra: string) => `${META}slides:\n  - { id: a, layout: video, src: clip.mp4, marks: [{ t: 1, caption: Hi }], ${extra} }\n`;
+  await inTemp({
+    "top.yaml": video("frame: bleed, captionAt: top"),
+    "bottom.yaml": video("frame: bleed, captionAt: bottom"),
+    "none.yaml": video("frame: bleed"),
+    "side.yaml": video("frame: bleed, captionAt: left"),
+    "plain.yaml": video("captionAt: top"),
+    "browser.yaml": video("frame: browser, captionAt: bottom"),
+    "clip.mp4": "stand-in bytes\n",
+  }, async (tmp) => {
+    const at = async (f: string) => (await loadDeck(join(tmp, f))).spec.slides[0].params.captionAt;
+    expect([await at("top.yaml"), await at("bottom.yaml"), await at("none.yaml")]).toEqual(["top", "bottom", undefined]);
+    await expect(loadDeck(join(tmp, "side.yaml"))).rejects.toThrow(/slide "a": captionAt must be bottom \| top, got "left"/);
+    // under a plain or browser clip the caption has its own room: captionAt has nothing to move
+    await expect(loadDeck(join(tmp, "plain.yaml"))).rejects.toThrow(/slide "a": captionAt is for frame: bleed, .*on frame: plain .*remove captionAt/);
+    await expect(loadDeck(join(tmp, "browser.yaml"))).rejects.toThrow(/slide "a": captionAt is for frame: bleed, .*on frame: browser /);
+  });
+});
+
+test("intro: a card with title (and kicker, sub, icon) that needs a hold on the clip's first frame", async () => {
+  const video = (intro: string, marks = "[{ t: 0, hold: true }, { t: 2, hold: true }]", frame = "bleed") =>
+    `${META}slides:\n  - { id: a, layout: video, src: clip.mp4, frame: ${frame}, marks: ${marks}, intro: ${intro} }\n`;
+  const full = "{ kicker: Demo 3 of 11 · Blocked, title: Renew a permit, sub: An officer · Permit register, icon: icons/case.svg }";
+  await inTemp({
+    "full.yaml": video(full),
+    "plain.yaml": video("{ title: Renew a permit }", "[{ t: 0, hold: true }]", "plain"),
+    // the recorder's first-frame hold is at the frame's centre; the marks file holds it too
+    "recorder.yaml": video("{ title: Renew a permit }", "clip.marks.json", "browser"),
+    "unknown.yaml": video("{ title: Renew a permit, colour: red }"),
+    "untitled.yaml": video("{ kicker: Demo 3 }"),
+    "scalar.yaml": video("Renew a permit"),
+    "nohold.yaml": video("{ title: Renew a permit }", "[{ t: 0 }, { t: 2, hold: true }]"),
+    "late.yaml": video("{ title: Renew a permit }", "[{ t: 0.034, hold: true }]"),
+    "nomarks.yaml": video("{ title: Renew a permit }", "[]"),
+    "noicon.yaml": video("{ title: Renew a permit, icon: icons/none.svg }"),
+    "txticon.yaml": video("{ title: Renew a permit, icon: clip.marks.json }"),
+    "clip.mp4": "stand-in bytes\n",
+    "clip.marks.json": '[{ "t": 0.016667, "hold": true }, { "t": 0.116667, "spot": { "x": 1, "y": 2, "w": 3, "h": 4 } }]',
+    "icons/case.svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>\n',
+  }, async (tmp) => {
+    const deck = await loadDeck(join(tmp, "full.yaml"));
+    // the icon is a file field: absolute after loading, never collected as text
+    expect(deck.spec.slides[0].params.intro).toEqual({ kicker: "Demo 3 of 11 · Blocked", title: "Renew a permit", sub: "An officer · Permit register", icon: join(tmp, "icons/case.svg") });
+    expect(await collectStrings(deck)).toEqual(expect.arrayContaining(["Demo 3 of 11 · Blocked", "Renew a permit", "An officer · Permit register"]));
+    expect((await collectStrings(deck)).some((s) => s.includes("case.svg"))).toBe(false);
+    expect((await loadDeck(join(tmp, "plain.yaml"))).spec.slides[0].params.intro).toEqual({ title: "Renew a permit" });
+    expect((await loadDeck(join(tmp, "recorder.yaml"))).spec.slides[0].params.intro).toEqual({ title: "Renew a permit" });
+    await expect(loadDeck(join(tmp, "unknown.yaml"))).rejects.toThrow(/slide "a": intro: unknown field "colour" \(allowed: title, kicker, sub, icon\)/);
+    await expect(loadDeck(join(tmp, "untitled.yaml"))).rejects.toThrow(/slide "a": intro\.title is required/);
+    await expect(loadDeck(join(tmp, "scalar.yaml"))).rejects.toThrow(/slide "a": intro must be a mapping with title, got "Renew a permit"/);
+    for (const f of ["nohold.yaml", "late.yaml", "nomarks.yaml"]) {
+      await expect(loadDeck(join(tmp, f))).rejects.toThrow(/slide "a": intro needs a hold on the clip's first frame \(a mark \{ t: 0, hold: true \}\)/);
+    }
+    await expect(loadDeck(join(tmp, "noicon.yaml"))).rejects.toThrow(/slide "a": intro\.icon: file not found: .*icons\/none\.svg/);
+    await expect(loadDeck(join(tmp, "txticon.yaml"))).rejects.toThrow(/slide "a": intro\.icon: must be a picture/);
+  });
+});
+
 test("a mark that is not in the text is a loader error", async () => {
   await inTemp({
     "ok.yaml": `${META}slides:

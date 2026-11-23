@@ -322,6 +322,26 @@ The same kind of slide with its marks written in the yaml, a cut and a fast stre
       - { t: 44, rate: 1, hold: true }
 ```
 
+A full-stage clip that opens on a card saying what is about to play, with its captions at the top:
+
+```yaml
+  - id: demo-close
+    layout: video
+    title: Close a task                 # not drawn on bleed; the overview and the presenter list it
+    src: media/add-task.mp4
+    frame: bleed
+    captionAt: top                      # bottom (default) | top; frame: bleed only
+    intro:
+      kicker: Demo 3 of 11 · Blocked
+      title: Close a task that is still open
+      sub: "A team lead · Tasks app, the task's page"
+      icon: assets/icons/clipboard.svg
+    marks:
+      - { t: 0, hold: true }            # the card is shown on this hold
+      - { t: 0.1, spot: { x: 32, y: 300, w: 1856, h: 268 }, caption: The open task and its two steps }
+      - { t: 4.9, hold: true, caption: The task stays open until both steps are done }
+```
+
 | Field | |
 |---|---|
 | `src` | the clip (required). Any size and length; it is cut and encoded at build (below) |
@@ -329,6 +349,25 @@ The same kind of slide with its marks written in the yaml, a cut and a fast stre
 | `from`, `to` | optional cut, in seconds of the source. `from` must come before `to`, and `to` may not pass the end |
 | `frame` | `plain`: the clip on a paper sheet under the title. `browser`: inside a browser window, `url` in its bar. `bleed`: across the whole stage, with no page frame (no title, no footer; a `footnote` is an error) |
 | `url` | the address shown in the `browser` frame's bar |
+| `captionAt` | `bottom` (default) or `top`: where a `bleed` clip's captions sit. On `plain` and `browser` it is an error |
+| `intro` | a card on the clip's first frame: `{ title, kicker?, sub?, icon? }`. Needs a hold on frame 0 |
+
+**Captions at the top.** On `bleed` a caption sits over the clip, 72 px above the stage's bottom edge, where it can
+cover what the spotlight points at. `captionAt: top` sets the same sheet 72 px below the stage's top edge instead
+(the sheet spans y 72 to 142 of the stage). Pick the edge the spots stay clear of, for the whole slide.
+
+**Intro card.** `intro` puts a paper card in the middle of the clip while the clip waits on its first frame, over the
+frame dimmed as the spotlight dims: the audience sees what is about to play and where it happens. `title` is
+required; `kicker` is a small label above it (for example `Demo 3 of 11 · Blocked`), `sub` a line under it (who, and
+which app and screen), `icon` a picture as an agenda item's icon (`.svg`, `.png`, `.webp`, `.jpg`, relative to the
+deck folder), drawn left of the text. No other key is accepted. The card is at most 1180 px wide, and 48 px clear of
+the clip's sides. The slide needs a hold mark on frame 0 (`{ t: 0, hold: true }`; any `t` below 1/30 s): the loader
+refuses `intro` without one. It adds no key press: the card is on at that hold, however the deck gets there (→ from the
+slide before, ← back, a jump, a reload; and in the check's still), and fades out over 0.3 s as the → press plays the
+clip on (by the next hold at the latest). At any later hold it is off from the first frame on screen, also after a
+jump or a reload there. A spot that starts right after frame 0 moves in while the card fades. The kicker is one line, the title and
+the sub at most two each: a longer one runs onto the text under it and `anim deck check` reports it (`text-overflow`,
+`overlap`) on every hold of the slide.
 
 ### Marks
 
@@ -342,7 +381,8 @@ accepted. Each setting lasts until a later mark changes it.
 - `spot: { x, y, w, h }`: the spotlight dims everything outside the box and outlines it. The box is in **pixels of
   the source clip** and must lie inside the source frame. `spot: null` takes the spotlight away; a mark without
   `spot` leaves it as it is.
-- `caption: "…"`: one line under the clip (over it on `bleed`), at 36 px on a paper sheet. `caption: null` takes it
+- `caption: "…"`: one line under the clip (over it on `bleed`, at the edge `captionAt` names), at 36 px on a paper
+  sheet. `caption: null` takes it
   away; a mark without `caption` leaves it as it is. Keep a caption to one line: a longer one wraps, and
   `anim deck check` does not look for the wrap. It catches one only as a side effect: a caption on screen at a hold,
   under a 16:9 clip on `plain` or `browser`, runs past the slide's content box with its second line
@@ -362,7 +402,8 @@ mark (earlier only when the next hold is too close) and never before the hold be
 spot and are closer than 0.45 s make the spotlight move faster on the whole slide.
 
 **Size on screen** of a 16:9 clip: `plain` 1141×642 (964×542 with captions), `browser` screen 1084×610 (913×514),
-`bleed` 1920×1080 (the caption sits over the clip, 72 px above the bottom). So a 1920×1080 recording on `plain` or
+`bleed` 1920×1080 (the caption sits over the clip, 72 px above the bottom, or 72 px below the top with
+`captionAt: top`). So a 1920×1080 recording on `plain` or
 `browser` shows its UI at about half to 0.6 of its size: use `bleed`, or record at a browser zoom of 125 to 150%.
 
 **Recording rules.** A window of 1920×1080 or larger, UI text large enough for the sizes above, and **stillness for
@@ -403,7 +444,8 @@ Each case gives `<case>.mp4` (lossless; the build re-encodes it) and `<case>.mar
 - The marks file carries a release mark, `{ "t": …, "spot": null }`, one frame after a hold that is followed by an
   action: the spotlight goes as the cursor starts to move.
 - A marks file cannot be combined with marks in the yaml. To add captions or rates, copy its marks into the yaml as a
-  list and add them there (a re-recording then needs the copy updated by hand).
+  list and add them there (a re-recording then needs the copy updated by hand). The same goes for an `intro`: its
+  hold on frame 0 is a mark the recorder does not write.
 
 ## Check
 

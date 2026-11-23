@@ -39,7 +39,7 @@ export interface LoadedDeck { spec: DeckSpec; path: string; dir: string }
 /** File-valued layout fields, as paths into params ("src", "items[].icon"). The loader makes them absolute. */
 export const LAYOUT_FILES: Record<LayoutName, string[]> = {
   title: [], statement: [], bullets: ["items[].icon"], table: [], columns: ["items[].icon"], stats: ["items[].icon"], figure: ["src"],
-  timeline: ["phases[].icon"], agenda: ["items[].icon"], end: [], video: ["src"],
+  timeline: ["phases[].icon"], agenda: ["items[].icon"], end: [], video: ["src", "intro.icon"],
 };
 /**
  * Layout fields that hold text which is never drawn by itself: a `mark` is a phrase of its item's text. The text
@@ -167,6 +167,11 @@ const marks: Check = (v, at, bad) => {
 export const MARK_RATE_MAX = 4;
 const MARK_KEYS = ["t", "hold", "spot", "caption", "rate"];
 const spotBox = obj({ x: nonNeg, y: nonNeg, w: positive, h: positive });
+/**
+ * The frame a mark's `t` lands on: the build encodes every clip at 30 fps and moves each mark to its frame,
+ * round(t × 30 − 0.5) (media.ts snapMarks). Frame 0 is every t below 1/30 s, the recorder's 0.016667 included.
+ */
+const markFrame = (t: number) => Math.round(t * 30 - 0.5);
 
 /**
  * The rules of a marks list that need no clip: each mark's shape, `t` >= 0 and in order (equal times are allowed),
@@ -298,9 +303,20 @@ const LAYOUTS: Record<LayoutName, LayoutDef> = {
   end: { req: {}, opt: { lines: list(text) } },
   video: {
     req: { src: text, marks },
-    opt: { from: nonNeg, to: positive, frame: oneOf("plain", "browser", "bleed"), url: text },
+    opt: {
+      from: nonNeg, to: positive, frame: oneOf("plain", "browser", "bleed"), url: text, captionAt: oneOf("bottom", "top"),
+      intro: obj({ title: text }, { kicker: text, sub: text, icon: text }),
+    },
     rules(p, bad) {
       if (p.from !== undefined && p.to !== undefined && !((p.from as number) < (p.to as number))) bad(`from must be before to, got from ${p.from}, to ${p.to}`);
+      const frame = (p.frame as string | undefined) ?? "plain";
+      if (p.captionAt !== undefined && frame !== "bleed") {
+        bad(`captionAt is for frame: bleed, where the caption sits over the clip; on frame: ${frame} it has its own room under the clip: remove captionAt`);
+      }
+      // the card is only ever seen while the clip waits on its first frame
+      if (p.intro !== undefined && !(p.marks as Mark[]).some((m) => m.hold === true && markFrame(m.t) <= 0)) {
+        bad("intro needs a hold on the clip's first frame (a mark { t: 0, hold: true }): the card is shown while the clip waits there");
+      }
     },
   },
 };
