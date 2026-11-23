@@ -75,6 +75,9 @@ export function launchChrome(executablePath: string): Promise<Browser> {
       "--disable-threaded-animation",
       "--disable-threaded-scrolling",
       "--disable-lcd-text",
+      // Linux: unhinted glyphs keep their fractional advances, as on macOS. With hinting every advance is rounded to
+      // a whole pixel, text runs wider and lines wrap where they do not on a Mac.
+      "--font-render-hinting=none",
     ],
   });
 }
