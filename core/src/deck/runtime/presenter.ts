@@ -211,6 +211,8 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
       nextText.classList.add("is-empty");
     }
     nextBox.scrollTop = 0;
+    // in a narrow window the column scrolls as a whole: back to the top, where the notes of the hold are
+    body.scrollTop = 0;
 
     // the whole slide: the paragraphs that are not a hold's (when the notes are split by hold), at every hold
     general.replaceChildren();
@@ -460,9 +462,14 @@ html.deck-presenter-doc, html.deck-presenter-doc body { margin: 0; height: 100%;
 #deck-presenter .p-index-num { flex: none; min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
 #deck-presenter .p-index-row.is-current .p-index-num { color: var(--accent); }
 #deck-presenter .p-index-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Narrow (a laptop screen shared with the deck window): one column that scrolls as a whole. The notes keep their
+   full height (they never shrink to make room for the side panel), and the typed number sits on the window's bottom
+   edge, since the side panel may be scrolled out of view. */
 @media (max-width: 900px) {
   #deck-presenter .p-body { flex-direction: column; overflow: auto; }
+  #deck-presenter .p-notes, #deck-presenter .p-now, #deck-presenter .p-next { flex: none; }
   #deck-presenter .p-side { max-width: none; min-width: 0; overflow: visible; }
   #deck-presenter .p-top { flex-wrap: wrap; }
+  #deck-presenter .p-goto { position: fixed; left: 24px; right: 24px; bottom: 20px; z-index: 1; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6); }
 }
 `;

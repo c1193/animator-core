@@ -483,7 +483,58 @@ describe.each(["http", "file"] as DeckMode[])("%s", (mode) => {
     }
   }), T);
 
-  test("b blanks the stage and navigation is ignored until b again", () => withDeck("#points/1", async ({ page }) => {
+  test("in a narrow presenter window the notes of the hold stay whole and in view", () => withDeck("#title/1", async ({ page }) => {
+    try {
+      const p = await pressP(page);
+      // an appendix of 24 rows, as a real talk has: the side panel is then taller than the window. The index is drawn
+      // once, at render, so the rows are added in place.
+      await p.page.evaluate(() => {
+        const list = document.querySelector("#deck-presenter .p-index-list")!;
+        for (let i = 0; i < 23; i++) list.append(list.lastElementChild!.cloneNode(true));
+      });
+      const now = () => p.page.evaluate(() => {
+        const box = document.querySelector("#deck-presenter .p-now")!.getBoundingClientRect();
+        const text = document.querySelector<HTMLElement>("#deck-presenter .p-now .p-text")!;
+        const r = text.getBoundingClientRect();
+        return { inBox: r.top >= box.top && r.bottom <= box.bottom + 0.5, inWindow: r.bottom <= innerHeight, px: parseFloat(getComputedStyle(text).fontSize) };
+      });
+      // a laptop screen shared with the deck window at 125-150 % scaling, a narrow one, and the wide layout
+      for (const [width, height] of [[640, 680], [760, 680], [860, 820], [1280, 820]] as const) {
+        await p.page.setViewport({ width, height, deviceScaleFactor: 1 });
+        expect({ width, ...(await now()) }).toEqual({ width, inBox: true, inWindow: true, px: 34 });
+      }
+      // narrow, the window scrolls as a whole: scrolled down, the next hold still starts at the top
+      await p.page.setViewport({ width: 760, height: 680, deviceScaleFactor: 1 });
+      const scrolled = () => p.page.evaluate(() => document.querySelector("#deck-presenter .p-body")!.scrollTop);
+      await p.page.evaluate(() => {
+        const body = document.querySelector("#deck-presenter .p-body")!;
+        body.scrollTop = body.scrollHeight;
+      });
+      expect(await scrolled()).toBeGreaterThan(100);
+      await p.page.keyboard.press("ArrowRight");
+      await notPlaying(page);
+      await until(async () => (await ptext(p, ".p-num")) === "2 / 5", "the presenter on slide 2");
+      expect(await scrolled()).toBe(0);
+      expect(await now()).toEqual({ inBox: true, inWindow: true, px: 34 });
+      // and a typed slide number shows in the window wherever it is scrolled to
+      await p.page.evaluate(() => {
+        const body = document.querySelector("#deck-presenter .p-body")!;
+        body.scrollTop = body.scrollHeight;
+      });
+      await p.page.keyboard.press("4");
+      await until(async () => (await ptext(p, ".p-goto-num")) === "Go to 4, then Enter", "the typed number");
+      const box = await p.page.evaluate(() => {
+        const r = document.querySelector("#deck-presenter .p-goto")!.getBoundingClientRect();
+        return { inWindow: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight };
+      });
+      expect(box).toEqual({ inWindow: true });
+      expect(p.errors).toEqual([]);
+    } finally {
+      await closeAll(page);
+    }
+  }), T);
+
+  test("b blanks the stage and navigation is ignored until b again",() => withDeck("#points/1", async ({ page }) => {
     const blank = () => page.evaluate(() => getComputedStyle(document.querySelector(".deck-blank")!).display);
     expect(await blank()).toBe("none");
     await page.keyboard.press("b");
