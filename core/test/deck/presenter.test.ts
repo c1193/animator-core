@@ -2,7 +2,7 @@
 // window's document; most tests pass the test window itself, the focus test a second happy-dom window.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { Window as HappyWindow } from "happy-dom";
-import { noteMarks, notesWarnings, splitNotes } from "../../src/deck/runtime/notes.ts";
+import { noteMarks, notesWarnings, splitNotes, withoutTags } from "../../src/deck/runtime/notes.ts";
 import { createOverview, overviewGrid, type Overview } from "../../src/deck/runtime/overview.ts";
 import { startDeck, type DeckHandle, type DeckOptions } from "../../src/deck/runtime/player.ts";
 import { clockText, nextSlideIndex, planDelta, renderPresenter, type PresenterView } from "../../src/deck/runtime/presenter.ts";
@@ -84,9 +84,13 @@ function bilingual(): DeckData {
   data.slides[2]!.notesAlt = { th: "Hold 1: [plain] ขอบคุณครับ" };
   return data;
 }
-/** The nodes of the first match of `sel`: text as it is, an element as <its class>its text. */
-const nodes = (sel: string, doc: Document = document) => [...(doc.querySelector(`#deck-presenter ${sel}`)?.childNodes ?? [])]
+/** An element's nodes: text as it is, an element as <its class>its text. */
+const parts = (e: Element | null | undefined) => [...(e?.childNodes ?? [])]
   .map((n) => (n.nodeType === 3 ? n.textContent : `<${(n as Element).className}>${n.textContent}`));
+/** The nodes of the first match of `sel` (parts). */
+const nodes = (sel: string, doc: Document = document) => parts(doc.querySelector(`#deck-presenter ${sel}`));
+/** Each whole-slide paragraph: its class, then its nodes (parts). */
+const generalParts = () => [...document.querySelectorAll("#deck-presenter .p-general .p-para")].map((p) => [p.className, ...parts(p)]);
 
 test("noteMarks: a [tag], a stage line in round brackets and a cue line (▸ …); the rest is said, and nothing is lost", () => {
   const line = "[calm] ปั๊มที่ร้อนเกินคือสัญญาณแรก [plain] ไม่มีใครต้องคอยดูเอง";
@@ -110,6 +114,16 @@ test("noteMarks: a [tag], a stage line in round brackets and a cue line (▸ …
     expect(noteMarks(s)).toEqual([{ kind: "say", text: s }]);
   }
   expect(noteMarks("")).toEqual([]);
+});
+
+test("withoutTags: each [tag] goes with the spaces after it, in a stage or cue line too; a line with none is as written", () => {
+  expect(withoutTags("[calm] สวัสดี [plain] ครับ\n  (พูดชื่อ [calm] ให้ชัด)\n(▸ [plain] The hour)\n[calm]\n  as is  ")).toBe(
+    "สวัสดี ครับ\n(พูดชื่อ ให้ชัด)\n(▸ The hour)\n  as is  ");
+  const plain = "See [A], [2] and [ทดสอบ].\n(a) one\n ห้ามพูด: ราคา ";
+  expect(withoutTags(plain)).toBe(plain);
+  // a tag that the removal of another one makes goes too
+  expect(withoutTags("[[calm]x] ok")).toBe("ok");
+  expect(withoutTags("")).toBe("");
 });
 
 test("splitNotes: Hold N paragraphs are the holds' notes, every other paragraph is the whole slide's", () => {
@@ -401,6 +415,47 @@ test("notes in a second language: L's choice fills every notes box, tags never r
   expect(root()).not.toMatch(/\[[a-z]/);
 });
 
+test("a [tag] never reaches the page: in a stage or cue line, before \"Do not say\" or a lead, in either language", async () => {
+  const data = bilingual();
+  data.slides[0]!.notesAlt = {
+    th: [
+      "Hold 1: [calm] สวัสดีตอนเช้า\n(พูดชื่อ [calm] ให้ชัด)",
+      "Hold 2 (agenda): นี่คือหนึ่งชั่วโมงของเรา\n  (▸ [plain] The hour)\n[calm]\nเริ่มกันเลย",
+      "[plain] ห้ามพูด: ราคา",
+      "ถ้าถูกถาม [calm] \"พร้อมใช้ไหม\": [plain] พร้อมแล้ว",
+    ].join("\n\n"),
+  };
+  // notes not split by hold that open with a cue line: the line is dimmed whole, and its colon makes no lead
+  data.slides[1]!.notesAlt = { th: "(▸ Pump 2: 71 °C)\n[calm] ส่งข้อความถึงคนดูแล" };
+  // the first language: a tag only in a stage line (which stays plain text there), and one before "Do not say"
+  data.slides[2]!.notes = "Hold 1: Thank you.\n(Wait [calm] for the room.)\n\n[plain] Do not say: the price.";
+  const deck = await start(data, fakes(data, { open: [1, 2] }));
+  const v = present(deck, data);
+  const root = () => document.getElementById("deck-presenter")!.textContent!;
+
+  v.cycleLang();
+  expect(nodes(".p-now .p-para")).toEqual(["สวัสดีตอนเช้า", "<p-mark is-stage>(พูดชื่อ ให้ชัด)"]);
+  expect(nodes(".p-next .p-para")).toEqual(["นี่คือหนึ่งชั่วโมงของเรา", "<p-mark is-cue>(▸ The hour)", "เริ่มกันเลย"]);
+  expect(generalParts()).toEqual([
+    ["p-para is-dont", "<p-lead>ห้ามพูด:", " ราคา"],
+    ["p-para", "<p-lead>ถ้าถูกถาม \"พร้อมใช้ไหม\":", " พร้อมแล้ว"],
+  ]);
+  expect(root()).not.toMatch(/\[[a-z]/);
+  await deck.goto("plan");
+  v.update();
+  expect(nodes(".p-now .p-para")).toEqual(["<p-mark is-cue>(▸ Pump 2: 71 °C)", "ส่งข้อความถึงคนดูแล"]);
+  expect(document.querySelector("#deck-presenter .p-lead")).toBeNull();
+  expect(root()).not.toMatch(/\[[a-z]/);
+
+  await deck.goto("close");
+  v.update();
+  v.cycleLang();
+  expect(txt(".p-flag.is-lang")).toBe("English notes (L)");
+  expect(nodes(".p-now .p-para")).toEqual(["Thank you.\n(Wait for the room.)"]);
+  expect(generalParts()).toEqual([["p-para is-dont", "<p-lead>Do not say:", " the price."]]);
+  expect(root()).not.toMatch(/\[[a-z]/);
+});
+
 test("the notes language is kept on the popup's document: a render into it again shows the same one", async () => {
   const data = bilingual();
   const deck = await start(data, fakes(data, { open: [1, 2] }));
@@ -428,6 +483,18 @@ test("a deck without notes in a second language has no language chip, and cycleL
   expect(document.getElementById("deck-presenter")!.innerHTML).toBe(before);
   expect(document.documentElement.dataset.notesLang).toBeUndefined();
   expect(document.querySelector("#deck-presenter [lang]")).toBeNull();
+});
+
+test("a deck without notes in a second language shows its notes as written: a [tag] stays, and a lead is read before it", async () => {
+  const data = talk();
+  data.slides[0]!.notes = "Hold 1: [calm] Good morning.\n(Pause [calm] here)\n\n[plain] Do not say: the price.\n\n(▸ Cue: one) then more";
+  const deck = await start(data, fakes(data, { open: [1, 2] }));
+  present(deck, data);
+  expect(nodes(".p-now .p-para")).toEqual(["[calm] Good morning.\n(Pause [calm] here)"]);
+  expect(generalParts()).toEqual([
+    ["p-para", "<p-lead>[plain] Do not say:", " the price."],
+    ["p-para", "<p-lead>(▸ Cue:", " one) then more"],
+  ]);
 });
 
 test("overview lists main slides then the appendix and jumps on Enter", async () => {

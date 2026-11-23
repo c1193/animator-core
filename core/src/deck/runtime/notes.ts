@@ -76,6 +76,8 @@ export interface NoteMark { kind: "say" | "tag" | "stage" | "cue"; text: string 
 
 /** A delivery direction for a voice, in lower-case English: never shown, never spoken. */
 const TAG = /(\[[a-z][a-z ,'-]*\])/;
+/** Each tag with the spaces after it (global: for replace only, never for test). */
+const TAGS = new RegExp(`${TAG.source}[ \\t]*`, "g");
 /** A line wholly in round brackets: a stage direction for the speaker, never spoken. */
 const STAGE = /^\(.*\)$/;
 /** A line "(▸ caption)": on a video slide, the lines after it are spoken while the clip waits on that caption. */
@@ -103,4 +105,20 @@ export function noteMarks(text: string): NoteMark[] {
     if (i < lines.length - 1) push("say", "\n");
   });
   return out;
+}
+
+/**
+ * A notes text as the speaker sees it: every `[tag]` left out with the spaces after it, wherever it stands (in a stage
+ * or cue line too). A line that held one is trimmed, and dropped when nothing is left of it; every other line is as
+ * written, so a text with no tag comes back as it is.
+ */
+export function withoutTags(text: string): string {
+  return text.split("\n").flatMap((line) => {
+    if (!TAG.test(line)) return [line];
+    let s = line;
+    // until none is left: "[[calm]x]" is "[x]" once "[calm]" is out
+    while (TAG.test(s)) s = s.replace(TAGS, "");
+    s = s.trim();
+    return s ? [s] : [];
+  }).join("\n");
 }

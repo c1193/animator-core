@@ -6,7 +6,7 @@
 // banner whenever neither window has the keyboard. Every key typed in it goes to the deck's own key handler. A deck
 // with notes in a second language (meta.notes) gets a chip for the language shown, which L switches.
 // Browser code: it may use timers and the wall clock.
-import { noteMarks, splitNotes, type SlideNotes } from "./notes.ts";
+import { noteMarks, splitNotes, withoutTags, type SlideNotes } from "./notes.ts";
 import type { DeckHandle } from "./player.ts";
 import type { DeckData } from "./types.ts";
 
@@ -176,33 +176,33 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
 
   const name = (i: number) => data.slides[i]!.title ?? data.slides[i]!.id;
   const label = (i: number) => (data.slides[i]!.appendix ? `Appendix ${i + 1}` : `${i + 1} / ${main}`);
+  /** A stage or cue line as noteMarks reads it (the line as written, tags and all): its mark, else null. */
+  const asideOf = (line: string) => {
+    const m = noteMarks(line);
+    return m.length === 1 && (m[0]!.kind === "stage" || m[0]!.kind === "cue") ? m[0]! : null;
+  };
   /**
    * A paragraph's words. In a deck with notes in a second language they are a script: a tag is left out with the
-   * spaces after it, and in a second language (`alt`) a stage or cue line is a dimmed line of its own. A paragraph
-   * with none of that is its text as it is.
+   * spaces after it, wherever it stands (withoutTags), and in a second language (`alt`) a stage or cue line is a
+   * dimmed line of its own. A paragraph with none of that is its text as it is.
    */
   const words = (text: string, alt: boolean): (Node | string)[] => {
-    if (!script || !noteMarks(text).some((m) => m.kind === "tag" || (alt && m.kind !== "say"))) return [text];
+    if (!script || (withoutTags(text) === text && !(alt && noteMarks(text).some((m) => m.kind !== "say")))) return [text];
     const out: (Node | string)[] = [];
     let run: string[] = [];
     const flush = () => {
-      if (run.length) out.push(run.join("\n"));
+      const said = withoutTags(run.join("\n"));
+      if (said) out.push(said);
       run = [];
     };
     for (const line of text.split("\n")) {
-      const m = noteMarks(line);
-      const aside = alt && m.length === 1 && (m[0]!.kind === "stage" || m[0]!.kind === "cue") ? m[0]! : null;
+      const aside = alt ? asideOf(line) : null;
       if (aside) {
         flush();
-        out.push(el("span", `p-mark is-${aside.kind}`, line.trim()));
+        out.push(el("span", `p-mark is-${aside.kind}`, withoutTags(line).trim()));
         continue;
       }
-      if (!m.some((x) => x.kind === "tag")) {
-        run.push(line);
-        continue;
-      }
-      const said = m.map((x, k) => (x.kind === "tag" ? "" : k > 0 && m[k - 1]!.kind === "tag" ? x.text.replace(/^[ \t]+/, "") : x.text)).join("").trim();
-      if (said) run.push(said);
+      run.push(line);
     }
     flush();
     return out;
@@ -212,9 +212,13 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
    * and a paragraph that opens with "Do not say", "Don't say" or "ห้ามพูด" stands out. `alt`: in a second language.
    */
   const paragraphs = (box: HTMLElement, list: string[], leads = false, alt = false) => {
-    box.replaceChildren(...list.map((p) => {
+    box.replaceChildren(...list.map((written) => {
+      // In a script, a paragraph with leads (about the whole slide) loses its tags before it is read, so a tag never
+      // hides "ห้ามพูด" or a lead, nor shows inside one; a hold's paragraph keeps them for words, which reads each line
+      // as written. In a second language a stage or cue line is dimmed whole: a colon in it makes no lead.
+      const p = script && leads ? withoutTags(written) : written;
       const e = el("p", leads && DONT.test(p) ? "p-para is-dont" : "p-para");
-      const lead = leads ? /^([^:\n]{1,48}):\s/.exec(p) : null;
+      const lead = leads && !(alt && asideOf(p.split("\n", 1)[0]!)) ? /^([^:\n]{1,48}):\s/.exec(p) : null;
       if (lead) e.append(el("strong", "p-lead", `${lead[1]}:`), ...words(p.slice(lead[1]!.length + 1), alt));
       else e.append(...words(p, alt));
       return e;
