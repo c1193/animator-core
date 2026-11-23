@@ -1,6 +1,293 @@
-# animtool: live decks (manual to come)
+# animtool: live decks
 
-The rest of this manual (layouts, scenes, keys, check) is still to be written. This section covers video slides.
+A deck is a talk presented live from Chrome, one key press per hold: classic slides written as data in `deck.yaml`,
+scene slides written as TypeScript on the Explainer Kit, and recorded demo clips that stop on exact frames. Use it
+when a person presents and the audience must see the same illustrated world as the videos. For a narrated MP4, use
+`video.yaml` and SKILL.md instead.
+
+Truth lives in code; when this file and the code disagree, the code wins:
+- loader (every field, every error message): `core/src/deck/spec.ts`
+- slide contract (SlideCtx, SlideModule): `core/src/deck/runtime/types.ts`
+- CLI: `core/src/deck/cli.ts` (`anim deck build --help` prints the same text)
+- reference deck, every layout and illustration field, checks clean: `core/test/fixtures/deck/gallery/deck.yaml`
+
+## Commands
+
+Run from the animationTool root. `anim deck build` is short for `bun core/src/cli/anim.ts deck build`.
+
+```
+bun core/src/cli/anim.ts deck build project/<name>/deck.yaml [--out <dir>]
+bun core/src/cli/anim.ts deck serve project/<name>/deck.yaml [--port N] [--no-watch]
+bun core/src/cli/anim.ts deck check project/<name>/deck.yaml [--out <dir>] [--slide <id>]
+```
+
+| command | does |
+|---|---|
+| `anim deck build` | one static folder (default `<deck dir>/out/deck`): index.html, bundle.js, fonts, css, media/. Opens from `file://`; nothing is fetched at run time. Replaces a folder only when it is empty or an earlier deck build |
+| `anim deck serve` | for editing: builds into `<deck dir>/out/deck`, serves it on 127.0.0.1 and prints the URL. A change in the deck folder rebuilds and reloads the page on the same slide; a failed rebuild keeps the last good build and shows the error over it. `--no-watch`: build once, serve, no reload |
+| `anim deck check` | builds into a temp folder, opens it in Chrome, writes a still and audits the frame at every hold of every slide (below) |
+
+Exit codes: 0 ok, 1 check found issues, 2 error (a loader error names the slide and the field). Clip lines and
+warnings go to stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck with
+video slides needs ffmpeg.
+
+## The deck folder
+
+```
+project/<name>/
+├─ deck.yaml        meta, slides, appendix
+├─ theme.css        optional token overrides (meta.theme)
+├─ scenes/          scene modules and art scenes (.ts)
+├─ assets/          icons, pictures, the logo (svg, png, webp, jpg)
+├─ media/           recorded clips and their marks files
+├─ cache/media/     clip encodes, ignored by git
+└─ out/             deck/ (the build), check/ (stills, contact.png, deck.pdf)
+```
+
+## deck.yaml
+
+```yaml
+meta:
+  title: Pump watch for Harbour Court    # the browser tab and the presenter window
+  aspect: "16:9"                         # the only stage: 1920×1080
+  lang: en                               # the page's lang
+  theme: theme.css                       # optional, see "Look and type"
+  brand:
+    logo: assets/brand-mark.svg          # footer right; top left on title and end
+    footer: Brimble pump watch | Proposal for Harbour Court
+slides:
+  - id: title
+    layout: title
+    title: Know before the water stops
+    kicker: Brimble pump watch
+    subtitle: A proposal for Harbour Court
+    art: { scene: scenes/vignette.ts, size: 0.5 }
+    budget: 1
+  - id: flow
+    scene: scenes/flow.ts                # a scene slide, see "Scenes"
+    tag: How it works
+    title: The pump tells the caretaker by itself
+    budget: 3
+    notes: |
+      Hold 1: A pump that runs hot is the first sign.
+
+      Hold 2: Nobody has to look: the caretaker gets one message.
+
+      Do not say: that it never fails.
+appendix:
+  - id: faq
+    layout: statement
+    title: If the network is down
+    text: Each sensor keeps a week of readings and sends them when it is back.
+```
+
+Every slide takes: `id` (lowercase letters, digits and `-`; unique; the URL is `#<id>/<hold>`), `layout` or
+`scene` (one of them), and:
+
+| field | |
+|---|---|
+| `title`, `tag` | drawn by the page frame: the tag as a chip above, the title in a slot that holds two lines (a third is reported). Required on `title` and `end`, which draw their own |
+| `notes` | speaker notes, see "Present" |
+| `footnote` | one line above the footer, at most 140 characters. It takes 68 px off the content height, and needs the page frame |
+| `transition` | `swap` (default) or `cut`. **The incoming slide's** decides how → plays into it: `swap` fades the old slide out over 0.25 s, then the new one appears and plays its build; `cut` shows the new one at once (a scene that continues the picture of the slide before). Jumps never animate |
+| `budget` | minutes for this slide; the presenter shows the slide and the talk against it |
+| `chrome` | the page frame (tag, title, footnote, footer, page number). Default true; false on `title`, `end` and `frame: bleed` videos |
+
+`appendix:` slides come after the main ones. → stops at the last main slide; an appendix slide is reached by its
+number or the overview, and shows no page number.
+
+## Layouts
+
+All copied from the gallery. Holds: one per slide unless the table says otherwise.
+
+```yaml
+  - id: problem
+    layout: statement                     # one sentence on a sheet; sub = a sticky note
+    tag: The problem
+    title: A pump warns you for weeks before it stops
+    text: Every pump that failed last year had been running hot for three weeks. Nobody was listening.
+    mark: Nobody was listening            # the highlighter on an exact phrase of text (case included)
+    sub: 14 breakdowns in a year, 9 of them at night
+    art: { src: assets/running-hot.svg, size: 0.3 }
+  - id: how
+    layout: bullets                       # 1 to 8 items: text, or { text, sub, icon, mark }
+    title: Three things happen before anyone climbs down to the pump room
+    build: each                           # all (default) | each: one item per press
+    items:
+      - text: A sensor on each pump reads heat and vibration
+        icon: assets/icons/satellite-antenna.svg
+        sub: ["Every ten minutes, on its own battery"]    # quoted: a flow list splits on commas
+      - text: Brimble learns what normal sounds like for that pump
+        icon: assets/icons/control-knobs.svg
+        mark: what normal sounds like
+      - text: The caretaker on duty gets one message
+        icon: assets/icons/bell.svg
+  - id: agenda
+    layout: agenda                        # 2 to 12 rows: { label, tag, minutes, icon }
+    title: What we will cover
+    current: 2                            # optional: marks row 2 (a section divider)
+    items:
+      - { label: What goes wrong today, icon: assets/icons/magnifying-glass-tilted-left.svg, minutes: 4 }
+      - { label: How Brimble listens to a pump, icon: assets/icons/control-knobs.svg, tag: Live demo, minutes: 10 }
+      - { label: Your questions, icon: assets/icons/speech-balloon.svg, minutes: 3 }
+  - id: end
+    layout: end                           # the headline, then each line as a pill
+    title: Thank you
+    lines: [We welcome your questions, hello@brimble.example]
+    art: { src: assets/icons/handshake.svg, size: 0.3 }
+```
+
+```yaml
+  - id: change
+    layout: columns                       # 2 to 4 columns: { heading, text, points, icon }
+    title: From a logbook to a pump that reports itself
+    arrows: true                          # an ink arrow in each gap
+    build: each                           # all | each: one column per press
+    items:
+      - { heading: Today, icon: assets/icons/clipboard.svg, text: A caretaker walks to every pump room, points: ["Once a week, by hand"] }
+      - { heading: With Brimble, icon: assets/icons/mobile-phone.svg, text: Each pump reports every ten minutes, points: [One message per fault] }
+  - id: pilot
+    layout: stats                         # 1 to 4 cards: { value, label, prefix, suffix, decimals, note, icon }
+    title: Six months in two buildings
+    items:                                # a number rolls up from 0; a text value rises as it is
+      - { value: 21, suffix: " days", label: Warning before a breakdown, note: Median of five alerts, icon: assets/icons/alarm-clock.svg }
+      - { value: 38, suffix: "%", label: Lower repair cost, icon: assets/icons/wrench.svg }
+      - { value: 24/7, label: On watch }
+  - id: plans
+    layout: table                         # 2 to 6 columns; "" is an empty cell
+    title: One price per pump, and the sensor is included
+    build: rows                           # all | rows: the header and row 1, then one row per press
+    emphasis: 2                           # tints that column (0-based)
+    widths: [1.3, 1, 1, 1]                # relative
+    footnote: Prices are per pump and month, in an invented currency.
+    columns: [What you get, Watch, Watch and repair, Full care]
+    rows:
+      - [Sensor and alerts, Included, Included, Included]
+      - [Yearly pump check, "", Included, Included]
+      - [Price per pump, "40", "65", "110"]
+  - id: rollout
+    layout: timeline                      # 2 to 8 phases: { label, from, to, note, icon }
+    title: Twelve weeks from the first sensor to all six buildings
+    total: 12                             # with from/to: a chart on a scale of total (then every phase needs both)
+    unit: W                               # tick labels W1, W4, …
+    build: each                           # all | each: one phase per press, a milestone with its phase
+    phases:
+      - { label: Survey, from: 0, to: 2, note: Every pump room, icon: assets/icons/magnifying-glass-tilted-left.svg }
+      - { label: Install, from: 2, to: 8, note: One building a week, icon: assets/icons/toolbox.svg }
+      - { label: Hand over, from: 8, to: 12, note: Your caretakers take over, icon: assets/icons/chequered-flag.svg }
+    milestones:
+      - { label: First alert live, at: 4 }
+  - id: alert-path
+    layout: timeline                      # without from/to: numbered blocks joined by arrows
+    title: How an alert travels
+    phases:
+      - { label: Sense, note: Heat and vibration, icon: assets/icons/satellite-antenna.svg }
+      - { label: Alert, note: One message to the phone, icon: assets/icons/bell.svg }
+  - id: screen
+    layout: figure                        # a picture in a paper frame; spots in the picture's own pixels
+    title: One screen for the caretaker on duty
+    src: assets/screen.svg
+    caption: The pump list, with the pump that needs attention first at the top
+    spots:                                # hold 1 = the whole picture, then one press per spot
+      - { x: 328, y: 226, w: 844, h: 102, label: The pump that runs hot }
+      - { x: 1216, y: 688, w: 328, h: 108, label: One tap sends the repair order }
+```
+
+| layout | holds | fits (measured in Chrome, one-line items; longer text wraps and costs rows) |
+|---|---|---|
+| bullets | 1, or one per item | 6 plain items at 40 px, 7 to 8 compact (36 px). With one sub line each: 3 full, 4 to 5 compact, 6 to 7 tight (30 px); 8 is reported |
+| agenda | 1 | 7 rows on one sheet; 8 to 12 split onto two sheets at 36 px |
+| table | 1, or one per row | 8 rows plus header at 36 px, 9 at 32, 10 at 28 (the floor); 11 is reported. With a footnote one row fewer at each size |
+| timeline | 1, or one per phase | chart: 7 phases full size, 8 compact (with a footnote 6 and 7 to 8). Blocks: 2 to 8 |
+| columns, stats | 1, or one per item | columns 2 to 4 (three points each fit); stats 1 to 4, the number steps from 128 px down to 56 px to fit |
+| figure | 1 + one per spot | a long spot label is set so it never reaches the caption |
+
+The steps (compact, tight, split, table sizes) are taken on their own. What still does not fit is reported by
+`anim deck check` as `text-overflow … runs past the slide's content box`: cut the text, never shrink it by theme.
+
+## Illustration on classic slides
+
+- `icon:` on bullets items (object form), columns items, stats items, agenda items and timeline phases. An `.svg` is
+  inlined and drawn in its own colours as a sticker; a `.png`, `.webp` or `.jpg` is shown on a paper tile.
+- `art:` an illustration column beside the text, on `title`, `statement`, `bullets`, `stats`, `agenda`, `end`.
+  `{ src: <picture> }` or `{ scene: <module> }`, `side: right | left` (default right), `size` 0.25 to 0.5 of the
+  content width (default 0.36). An art scene is a scene module (below) whose `ctx.content` is the art box: it lays
+  itself out from that box, its whole timeline plays inside the slide's first step and adds no hold, and it exports
+  `texts`. Example: `core/test/fixtures/deck/gallery/scenes/vignette.ts`.
+- `mark:` on `statement` and on bullets items: the exact phrase (case included), widened to whole words, swiped by
+  the highlighter as the text lands. A phrase not in the text is a loader error.
+- Stat values are meant to be numbers. A Thai text value on a card with an icon pushes every card's value lower on
+  that slide.
+
+## Look and type
+
+The deck lives in the Explainer Kit's illustrated world (`core/kit/STYLE.md`; its type section is the video path's):
+1. The stage is a cool table (`--deck-bg`). Words sit on paper (`--deck-plate`) with a 3 px ink outline and a hard offset shadow. No gradients, blur, glow or soft shadows.
+2. Colour means something: blue (`--deck-accent`) is the system and the one accent, amber (`--deck-marker`) is the highlighter; the kit's status colours (ok, warn, bad) mean status only.
+3. A solid ink path is what a person did, a dashed amber path what the system did by itself. An ink outline marks an actor; iso ground has none.
+4. One icon set per deck: Fluent Emoji flat, recoloured to the palette. Copy its licence file into the project; never mix sets or put emoji in text.
+5. Things build, never just appear: text rises (fade + 24 px, 0.45 s, 0.08 s apart), paths draw, blocks extrude, characters pop. No bounce, spin or full-frame crossfade; one hero action per step.
+
+The face is **Kanit** (400 to 700, Thai and Latin in one tone), bundled in `core/fonts/` (licence
+`core/fonts/OFL-Kanit.txt`, row in `core/LICENSES.md`). `core/tokens/deck.css` sets `--font-display` and
+`--font-body` to it and both deck line-heights to 1.5 (Kanit's glyph box is 1.495 em: never go below). Sizes there:
+title 60 px, body 36, lead 40, sub 30, statement 68, hero 112, small and chip 28. Floors: no text below 28 px, no rule
+below 2 px. Only bundled faces; no web fonts, no network. A theme overrides deck tokens with plain literals under the
+same selector, or the loader refuses it:
+
+```css
+:root[data-aspect="16:9"] {
+  --deck-accent: #2e6db4;
+  --deck-marker: #e3a92b;
+}
+```
+
+## Scenes
+
+A scene slide (`scene: scenes/<file>.ts`, optional `params:` mapping) is a module that builds the whole slide from
+`ctx`. With the page frame (the default) `ctx.content` is the box under the title, 1728×672 at (96, 288); with
+`chrome: false` it is the safe area, 1728×972 at (96, 54).
+
+```ts
+// project/<name>/scenes/flow.ts: one step per key press, everything laid out from ctx.content.
+import { arrow, label, place, steps, svgLayer, type SlideCtx } from "../../../core/src/deck/index.ts";
+
+const T = { hot: "A pump runs hot", told: "The caretaker knows" };
+export const texts = Object.values(T); // every string the scene draws
+
+export function mount(root: HTMLElement, ctx: SlideCtx) {
+  const B = ctx.content;
+  const y = B.y + B.h / 2;
+  const a = { x: B.x + B.w * 0.25, y };
+  const b = { x: B.x + B.w * 0.75, y };
+  const paths = svgLayer(root, ctx.size, "k-layer flow-paths");
+  const hot = label(ctx, T.hot, { ...a, variant: "pill", tone: "warn", enter: { at: 0.1 } });
+  const told = label(ctx, T.told, { ...b, variant: "pill", tone: "system", enter: { at: 0.6 } });
+  const link = arrow({ x: a.x + 230, y }, { x: b.x - 250, y }, { dashed: true, color: "--auto", bend: 0 });
+  paths.append(link.el);
+  root.append(hot.el, told.el);
+
+  const s = steps();
+  s.step("hot", (tl) => place(tl, hot, 0));
+  s.step("told", (tl) => {
+    link.draw(tl, 0, 0.6); // amber dashes: the system told the caretaker by itself
+    place(tl, told, 0);
+  });
+  return s.done(); // { tl, holds }: a hold at the end of each step
+}
+```
+
+- **Imports:** only `core/src/deck/index.ts` (the whole kit, the slide types, `MOTION`, `FRAME`), by relative path.
+  gsap comes from `ctx.gsap` or the kit, never from `"gsap"`. Pictures: `import bell from "../assets/icons/bell.svg"`
+  gives the markup; a `.png`, `.webp` or `.jpg` import gives a URL, copied beside the bundle.
+- **Pure:** the DOM is a function of timeline time. No `onUpdate`, timers, `requestAnimationFrame`, `Date` or
+  `Math.random` (use the kit's `rng(seed)`), no DOM work at module top level (the build imports the module to read
+  `texts`), no measuring the DOM: positions come from `ctx.content` and the kit's maths.
+- **Steps:** every step needs a tween. A step starts exactly at the hold before it, so a `tl.set` at step time 0
+  already shows during that hold: reveal with a tween. Returning a bare paused timeline gives one hold at its end.
+- **Text:** every string goes through the kit (`label`) or `ctx.text.th`. Every Thai string must be in `texts` (an
+  array, or a function of `params`), or the deck fails to start with `text not pre-segmented`; list Latin ones too.
+- Read `core/kit/STYLE.md` before designing a scene; build worlds from the kit's iso parts and characters.
 
 ## Video slides (`layout: video`)
 
@@ -18,7 +305,7 @@ the clip's time.
     url: https://app.example/tasks      # the text in the browser bar (frame: browser only)
 ```
 
-The same slide with its marks written in the yaml, a cut and a fast stretch:
+The same kind of slide with its marks written in the yaml, a cut and a fast stretch:
 
 ```yaml
   - id: demo-report
@@ -43,21 +330,18 @@ The same slide with its marks written in the yaml, a cut and a fast stretch:
 | `frame` | `plain`: the clip on a paper sheet under the title. `browser`: inside a browser window, `url` in its bar. `bleed`: across the whole stage, with no page frame (no title, no footer; a `footnote` is an error) |
 | `url` | the address shown in the `browser` frame's bar |
 
-The fields every slide takes (`title`, `tag`, `notes`, `footnote`, `transition`, `budget`, `chrome`) work as usual,
-except that `frame: bleed` always has no page frame.
-
 ### Marks
 
 Each mark is `{ t, hold?, spot?, caption?, rate? }`, in order of `t` (equal times are allowed). No other key is
-accepted.
+accepted. Each setting lasts until a later mark changes it.
 
 - `t`: seconds of the clip, **counted from `from`** (from the clip's start when there is no `from`). It may be at
   most one frame past the clip's end.
 - `hold: true`: the deck stops on this frame and waits for a key. The build moves every mark to the centre of its
   frame, `(round(t × 30 − 0.5) + 0.5) / 30`, so a hold is always on one exact frame. One hold per frame.
 - `spot: { x, y, w, h }`: the spotlight dims everything outside the box and outlines it. The box is in **pixels of
-  the source clip** (the deck maps it to the clip's box on screen) and must lie inside the source frame.
-  `spot: null` takes the spotlight away; a mark without `spot` leaves it as it is.
+  the source clip** and must lie inside the source frame. `spot: null` takes the spotlight away; a mark without
+  `spot` leaves it as it is.
 - `caption: "…"`: one line under the clip (over it on `bleed`), at 36 px on a paper sheet. `caption: null` takes it
   away; a mark without `caption` leaves it as it is. Keep a caption to one line: a longer one wraps, and
   `anim deck check` does not look for the wrap. It catches one only as a side effect: a caption on screen at a hold,
@@ -65,56 +349,30 @@ accepted.
   (`text-overflow`). On `bleed` nothing reports it, so look at the hold's still.
 - `rate`: the playback speed from this mark on, above 0 and at most 4 (`rate: 1` goes back to real time).
 
-Each setting lasts until a later mark changes it.
-
 **Holds and key presses.** The slide's holds are its hold marks in order, then the clip's end: the last frame is
 always a hold. When no hold is on the last frame, the build adds one there (a last mark on that frame becomes the
-hold, keeping its spot and caption), so a clip that ends on its last hold mark gets no extra key press.
-
-- → plays the clip, at the rates of its marks, to the next hold and stops on that hold's frame.
-- A press while it plays lands on the next hold's frame at once. ← goes back to the hold before (during play: the
-  hold the step started from). A slide number, a link with `#<slide id>/<hold>` and a reload all show the hold's
-  frame, paused.
-- K pauses the clip mid-step; K again resumes it to the same hold.
-- Leaving the slide pauses the clip.
+hold, keeping its spot and caption), so a clip that ends on its last hold mark gets no extra key press. → plays the
+clip, at its rates, to the next hold's frame; a press while it plays lands there at once; ← goes back to the hold
+before; a slide number, a `#<slide id>/<hold>` link and a reload show the hold's frame, paused; K pauses and resumes;
+leaving the slide pauses the clip.
 
 **Callouts land by their hold.** A spot or a caption set on a hold mark is complete on that hold's frame: the
-spotlight moves in over the 0.45 s before it, a caption changes over 0.3 s (the old one fades out in the first half,
-the new one in during the second). A change between two holds starts at its mark (earlier only when the next hold
-is too close) and never before the hold before it. Two holds that change the spot and are closer than 0.45 s make
-the spotlight move faster on the whole slide. Setting the same spot or caption again is no change.
+spotlight moves in over the 0.45 s before it, a caption changes over 0.3 s. A change between two holds starts at its
+mark (earlier only when the next hold is too close) and never before the hold before it. Two holds that change the
+spot and are closer than 0.45 s make the spotlight move faster on the whole slide.
 
-### Size on screen
-
-The clip is drawn as large as it fits. A 16:9 clip appears at about:
-
-| `frame` | without captions | with captions |
-|---|---|---|
-| `plain` | 1141×642 | 964×542 |
-| `browser` (the screen inside it) | 1084×610 | 913×514 |
-| `bleed` | 1920×1080 | 1920×1080 (the caption sits over the clip, 72 px above the bottom) |
-
-Any caption on a `plain` or `browser` slide keeps 96 px under the clip for it. So a 1920×1080 recording on `plain` or
+**Size on screen** of a 16:9 clip: `plain` 1141×642 (964×542 with captions), `browser` screen 1084×610 (913×514),
+`bleed` 1920×1080 (the caption sits over the clip, 72 px above the bottom). So a 1920×1080 recording on `plain` or
 `browser` shows its UI at about half to 0.6 of its size: use `bleed`, or record at a browser zoom of 125 to 150%.
 
-### Recording rules
+**Recording rules.** A window of 1920×1080 or larger, UI text large enough for the sizes above, and **stillness for
+at least half a second wherever the deck is to stop**: if the frames 0.3 s before and after a hold differ, the build
+warns.
 
-Nobody needs to set an encoder. A recording only needs:
-
-- a window of 1920×1080 or larger;
-- UI text large enough to read at the sizes above (browser zoom 125 to 150%);
-- **stillness for at least half a second wherever the deck is to stop.** The deck checks every hold: if the frames
-  0.3 s before and after it differ (the clip stops in the middle of a movement), the build warns.
-
-### Build
-
-At build each video slide's clip is cut (`from`/`to`) and encoded for the browser: H.264 High, 30 fps, a keyframe
-every 0.5 s, at most 2560×1440, no sound. The encode is cached in `<deck dir>/cache/media/`, keyed by the source's
-bytes, the encoder settings and the cut, so a rebuild, a moved deck folder or an identical re-recording reuses it.
-The first encode takes a few seconds to tens of seconds per minute of 1080p. The built folder holds the clip as
-`media/<key>-<source name>.mp4`.
-
-`anim deck build`, `serve` and `check` print on stderr one line per clip and any warnings:
+**Build.** Each clip is cut (`from`/`to`) and encoded for the browser: H.264 High, 30 fps, a keyframe every 0.5 s, at
+most 2560×1440, no sound. The encode is cached in `<deck dir>/cache/media/`, keyed by the source's bytes, the encoder
+settings and the cut, so a rebuild, a moved deck folder or an identical re-recording reuses it. The first encode takes
+seconds to tens of seconds per minute of 1080p. `anim deck build`, `serve` and `check` print on stderr:
 
 ```
 anim deck build: demo-add: 0.3 MB, 0.6 Mbps, 4.7 s
@@ -123,37 +381,89 @@ anim deck build: warning: demo-add: the clip is 182.0 MB, above 150 MB: cut it s
 ```
 
 A mark is numbered from 1 as written; a hold the build added is named `the end of the clip at <t> s`.
-`anim deck check` writes one still per hold: on a video slide, the hold's own frame, the same picture on every run.
 
 ### Clips from the demo recorder
 
-`tools/demo-recorder` records an HTML prototype case by case (its README has the cases format). Record straight into
-the deck folder:
+`tools/demo-recorder` records an HTML prototype case by case (its `tools/demo-recorder/README.md` has the cases
+format). Record straight into the deck folder:
 
 ```sh
 bun tools/demo-recorder/src/cli.ts record --cases <demo-cases.json> --base <prototype folder> \
   --out <deck dir>/media --now <the prototype's today, e.g. 2026-03-03T09:00:00+07:00> --tz <its time zone>
 ```
 
-Each case gives `<case>.mp4` (lossless; browsers cannot play it, the build re-encodes it) and `<case>.marks.json`
-(only `t`, `hold` and `spot`), plus one `summary.json` for the run. One slide per case:
+Each case gives `<case>.mp4` (lossless; the build re-encodes it) and `<case>.marks.json` (only `t`, `hold` and
+`spot`), plus one `summary.json` for the run. One slide per case, as `demo-add` above.
 
-```yaml
-  - id: demo-add
-    layout: video
-    title: Add a task
-    src: media/add-task.mp4
-    marks: media/add-task.marks.json
-    frame: browser
-    url: https://app.example/tasks
-```
-
-- Use a recorder clip whole: no `from`/`to`. Its marks count seconds from the clip's frame 0, so a cut would need
-  every `t` shifted by `-from`. Slow or speed a stretch with `rate` instead.
-- Hold N of the slide is the Nth entry of the case's `holds` in `summary.json` (the names of the stops are there,
-  not in the marks file). A case whose last step is a hold ends on that frame, and that is the slide's last hold; any
-  other case ends after half a second of stillness, and the build adds the end hold there.
+- Use a recorder clip whole: no `from`/`to`. Its marks count from the clip's frame 0, so a cut would need every `t`
+  shifted by `-from`. Slow or speed a stretch with `rate` instead.
+- Hold N of the slide is the Nth entry of the case's `holds` in `summary.json` (the stop names are only there). A case
+  whose last step is a hold ends on that frame; any other case ends after half a second of stillness, and the build
+  adds the end hold there. Speaker notes need one `Hold N:` paragraph per hold, that end hold included.
 - The marks file carries a release mark, `{ "t": …, "spot": null }`, one frame after a hold that is followed by an
   action: the spotlight goes as the cursor starts to move.
-- A marks file cannot be combined with marks in the yaml. To add captions or rates to a recorder clip, copy its marks
-  into the yaml and add them there (a re-recording then needs the copy updated by hand).
+- A marks file cannot be combined with marks in the yaml. To add captions or rates, copy its marks into the yaml as a
+  list and add them there (a re-recording then needs the copy updated by hand).
+
+## Check
+
+`anim deck check` writes `<out>/stills/<NN>-<id>-h<k>.png` for every hold (NN the slide's number, k the hold), then
+`contact.png` (the last hold of each slide, 5 per row) and `deck.pdf` (one page per slide). Default `<out>` is
+`<deck dir>/out/check`. Each issue is one line on stdout, `<slide id> h<k> <kind>: <detail>`:
+
+- `text-overflow`: text past its box, or a classic layout's text past the slide's content box (scenes and art scenes
+  are not held to the content box);
+- `overflow-stage`: past the stage; `text-too-small`: below 28 px on screen; `line-too-thin`: a border or stroke below
+  2 px; `overlap`: text on text, the page frame included; `font-not-loaded`, `thai-word-broken`.
+
+Opt-outs for scene parts that mean it: `data-audit="small-ok"` (a picture's own pixels: size and stroke rules),
+`"overlap-ok"`, `"clip-ok"` (an intentional clip window). Warnings (stderr, not issues): clip sizes, a hold on a moving
+picture, and notes that do not match the holds (`<id>: notes have Hold 7, but the slide has 6 holds`, `<id>: notes
+have no Hold 2 paragraph`).
+
+The loop: check, read `contact.png`, open the stills of the slides you changed, fix, `--slide <id>` to re-check one
+slide (its stills only; the sheet and the PDF stay from the last full run). A deck is done when check exits 0 and the
+stills look right: check cannot see a picture that is merely ugly. A video slide's first hold waits 1.5 s more.
+
+## Present
+
+Build, then open `<deck dir>/out/deck/index.html` in Chrome (`file://` works: everything is in the folder), or run
+`anim deck serve <deck.yaml> --no-watch` and open its URL. **From a second machine** (the one that presents): either
+copy the built folder there and open its `index.html` (it needs Chrome only), or have the repo there and run
+`anim deck serve <deck.yaml> --no-watch` on it (it rebuilds first, so it needs bun, uv for Thai, ffmpeg for clips; the
+clip cache is not in git, so the first build there encodes again). serve listens on 127.0.0.1 only: never point
+another machine at it.
+
+The deck window goes on the shared screen; **P** opens the presenter popup (allow pop-ups for the page). Press P
+before F, never let the presenter cover the deck window, and share the deck window, never the one titled
+`Presenter (do not share)`. Keys work the same typed in either window:
+
+| key | does |
+|---|---|
+| → Space PgDn | next hold, played. A press during the play lands on the hold at once. From a slide's last hold it plays into the next slide (that slide's `transition`). Presses under 0.4 s apart jump hold to hold and never leave the slide |
+| Enter | as →; after typed digits, goes to that slide (main slides 1 to n, the appendix numbered on; digits expire after 2 s) |
+| ← PgUp | previous hold at once; from a slide's first hold, the last hold of the slide before; during a play, back to where it started |
+| Shift+→ / Shift+← | next slide's first hold / previous slide's last hold, at once |
+| Home / End | first slide / last main slide's last hold |
+| Backspace | back to where the last jump by number or overview came from |
+| O | overview in the deck window (the audience sees it): arrows, PgUp/PgDn, Home/End move, Enter goes, Esc or O closes, a click goes |
+| B or . | black screen; again to return. Navigation is ignored while it is black (the presenter says so) |
+| K | pause or resume a playing video step |
+| F | fullscreen (deck window only) |
+| P | open the presenter, or bring it to the front (deck window only) |
+
+F5 and Ctrl/Cmd+R are blocked; a reload shows the same hold (the URL hash). After a reload, P reconnects the
+presenter (over http the same popup; from `file://` a fresh one replaces it). The presenter is set in the system UI
+face, not the deck's; under 900 px wide it is one column that scrolls, so a 640 to 770 px window beside the deck still
+shows the hold's notes in full. `?click=1` on the URL makes a click on the right half go next and on the left half back.
+
+**Notes.** Paragraphs are separated by a blank line. One that starts `Hold N:` or `Hold N (label):` is what to say at
+hold N (1-based, as in the URL); any other paragraph is about the whole slide and shows at every hold in a "Whole
+slide" box (`Do not say: …` in red, the bold lead of `If asked "…": …`). Notes without any `Hold N` paragraph show
+whole at every hold. The presenter shows the hold's notes large, the next hold's below, the next slide's title, the
+wall clock, the time since the first next press, the time on this slide against its `budget`, the talk ahead or behind the
+summed budgets, a typed number's target, and a red banner when neither window has the keyboard.
+
+**Rehearse on the presenting machine:** every slide once at full speed; P and F there; a share of the deck window in
+the real call; and after a demo slide, open the next slide by link, reload, press ← and confirm the demo's last hold
+frame shows, not the clip's first frame.

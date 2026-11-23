@@ -1,6 +1,6 @@
 ---
 name: animtool
-description: Use when making a narrated explainer video or an animated scene with the animationTool core - writing video.yaml and GSAP sequence modules, Thai TTS narration and captions, and building, checking or rendering 16:9 / 9:16 MP4s with the anim CLI. Covers the project layout, the spec schema, the sequence contract and determinism rules, Thai text, camera, the self-check loop, asset licensing and known gotchas.
+description: Use when making a narrated explainer video or an animated scene with the animationTool core - writing video.yaml and GSAP sequence modules, Thai TTS narration and captions, and building, checking or rendering 16:9 / 9:16 MP4s with the anim CLI. Covers the project layout, the spec schema, the sequence contract and determinism rules, Thai text, camera, the self-check loop, asset licensing and known gotchas. Also live decks presented from Chrome (deck.yaml, scene slides, recorded demo clips, anim deck build, serve and check), documented in DECK.md beside this file.
 ---
 
 # animtool: narrated explainer videos with the animationTool core
@@ -18,7 +18,7 @@ Examples:
 - `project/slice/sequences/s01-slice.ts`: small, plain DOM, no kit.
 - `project/kit-demo/`: Explainer Kit usage. It does **not** pass `check` as shipped: about 10 real `overflow-stage` hits where the camera framing cuts labels and cards at the frame edge (around 16.9, 19.75 and 21.5 s).
 
-Live decks: `anim deck build`, `anim deck serve`, `anim deck check`; see `core/skills/animtool/DECK.md`
+Live decks (a talk presented from Chrome, one key press per hold: `anim deck build`, `anim deck serve`, `anim deck check`) have their own manual, `core/skills/animtool/DECK.md`: deck.yaml and its layouts, scenes, video slides, check and how to present. Read it instead of this file for deck work; the kit and `core/kit/STYLE.md` are shared.
 
 ## 1. Consumer project layout
 
