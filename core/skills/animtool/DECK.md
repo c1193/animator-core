@@ -593,10 +593,11 @@ goes missing.
 **The script check.** `anim deck script-check` holds the script to the deck and prints one line per finding, then
 the totals (the script's Hold paragraphs, clips, minutes of speech, characters to the voice) and the owner-rewrite
 line; `--times` adds a table per slide, and `--slide` checks only the slides named. It needs `meta.narration` and
-exits 2 without it, so a deck that its presenter speaks, with no voice, turns narration on with the fake voice for the
-check alone: its spoken lines then carry tags like any script's, and the presenter hides them. Presented from its
-built folder, such a deck asks for no clip: n or a only shows a note (see "In the deck" below), and every load starts
-in MANUAL.
+exits 2 without it, so a deck that its presenter speaks, with no voice, turns narration on with the fake voice and
+keeps it on to the end, though the check is its only use: the deck's spoken lines then carry tags like any script's,
+and with no `meta.notes` the presenter hides them only while `meta.narration` is set. The build carries the narration
+too: the presenter popup shows the control room, every load starts in MANUAL, and from its built folder the deck
+asks for no clip, so n or a only shows a note (see "In the deck" below).
 `anim deck narrate` runs the same check before every run, `--dry-run` included: an error stops it, a warning is
 printed and stops nothing. A narrate run treats one error as a warning: a slide with no script yet that the run
 leaves out has no clips to make.
