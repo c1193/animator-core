@@ -315,6 +315,8 @@ The loop, per sequence:
    - Watch the clip for sync.
 6. **Render the full video** with `--quality delivery` once every sequence passes.
 
+**A new presentation** (a live deck) starts from its template: `bun core/src/cli/anim.ts new presentation <name> [--title <text>] [--lang <code>] [--speech <code>]` writes `project/<name>/` from `core/templates/presentation/scaffold/`, and its method, gate by gate, is `core/templates/presentation/PLAYBOOK.md`.
+
 ## 7. Assets and licences (spec §6.6)
 
 Fetch icons and emoji with `addAssets(projectDir, ids)` from `core/src/assets/index.ts`. It has no CLI command: call it from a small script in the project, like `project/<name>/fetch-assets.ts`.

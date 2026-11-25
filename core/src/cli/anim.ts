@@ -4,6 +4,8 @@
 //   check  : build + in-browser DOM audit and stills at every cue and beat start
 //   render : build + narration mix (+ music bed, + sound effects) + HyperFrames render + mux -> <slug>.mp4 / .srt / report.json
 //   deck   : live decks (deck.yaml), parsed by core/src/deck/cli.ts before the video commands' parser
+//   new    : a production project from a template (core/templates/<template>/scaffold/ -> project/<name>/),
+//            parsed by core/src/cli/new.ts, also before that parser
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -17,6 +19,7 @@ import { chunkCaptions, DEFAULT_MAX_GRAPHEMES, type CaptionCue, type ChunkOption
 import { toSrt } from "../captions/srt.ts";
 import { runChecks, type Issue } from "../check/run.ts";
 import { deckMain } from "../deck/cli.ts";
+import { newMain } from "./new.ts";
 import { renderHyperFrames, hyperframesVersion, type RenderOpts } from "../render/hyperframes.ts";
 import { buildCompositionPlan } from "../render/plan.ts";
 import { writeComposition, type CompositionBuild } from "../render/write.ts";
@@ -42,6 +45,7 @@ Usage:
   anim check  <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]]
   anim render <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]] [--quality draft|looks|delivery] [--workers N]
   anim deck   build|serve|check <deck.yaml> …  (live decks: see anim deck --help)
+  anim new    <template> <name> [--title <text>] [--lang <code>] [--speech <code>]
 
 Commands:
   build   TTS (cached in <video dir>/cache/tts) -> Thai segments -> timing -> captions -> composition.
@@ -52,6 +56,8 @@ Commands:
           sound effects from the beats' sfx: lists if any) -> silent HyperFrames render -> mux.
           Writes <out>/<title-slug>.mp4, .srt and report.json. Sound effects come from <video dir>/sfx.yaml
           (or meta.sfx.library); generated ones (ElevenLabs) are cached in <video dir>/cache/sfx.
+  new     A production project from a template: core/templates/<template>/scaffold/ -> project/<name>/, its
+          placeholders filled in. Refuses a project folder that is not empty. Details: anim new --help.
 
 Options:
   --out <dir>      output directory (default: <video dir>/out)
@@ -356,6 +362,7 @@ function parseCli(argv: string[]) {
 
 export async function main(argv: string[]): Promise<number> {
   if (argv[0] === "deck") return deckMain(argv.slice(1));
+  if (argv[0] === "new") return newMain(argv.slice(1));
   let args;
   try {
     args = parseCli(argv);

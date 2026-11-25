@@ -14,7 +14,9 @@ A project is its own private git repo at `project/<name>/`, nested in the animat
 depth is fixed: scenes import core through the project's `scenes/core.ts`, a one-line re-export of
 `../../../core/src/deck/index.ts`, so `./core.ts` is the only import a scene needs and moving a deck changes that one
 line. Run every `bun core/src/cli/anim.ts …` command from the repo root; below, `anim deck check` is short for
-`bun core/src/cli/anim.ts deck check`.
+`bun core/src/cli/anim.ts deck check`. A project starts with `anim new presentation <name>` (`--title <text>`,
+`--lang <code>` for the slides, `--speech <code>` when the speech language differs): it writes the project from
+this template's scaffold and never runs git, so make the folder a private repo of its own.
 
 | File | What it holds |
 |---|---|

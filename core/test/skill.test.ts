@@ -65,16 +65,16 @@ test("SKILL.md exists with frontmatter name: animtool and a non-empty descriptio
 
 test("every `anim <cmd>` in SKILL.md is a subcommand listed by `anim --help`", () => {
   const real = helpCommands();
-  expect([...real].sort()).toEqual(["build", "check", "deck", "render"]); // parsed the help, not nothing
+  expect([...real].sort()).toEqual(["build", "check", "deck", "new", "render"]); // parsed the help, not nothing
   const md = skill();
   const cited = new Set([...md.matchAll(ANIM_CMD)].map((m) => m[1]!));
-  for (const c of ["build", "check", "deck", "render"]) expect(cited.has(c)).toBe(true); // documents all of them
+  for (const c of ["build", "check", "deck", "new", "render"]) expect(cited.has(c)).toBe(true); // documents all of them
   const unknown = [...cited].filter((c) => !real.has(c));
   expect(unknown).toEqual([]);
 });
 
 test("every --flag on an anim command line in SKILL.md is an option listed by `anim --help`", () => {
-  const lines = skill().split("\n").filter((l) => /\banim(?:\.ts)?[ \t]+(build|check|render)\b/.test(l));
+  const lines = skill().split("\n").filter((l) => /\banim(?:\.ts)?[ \t]+(build|check|new|render)\b/.test(l));
   expect(lines.length).toBeGreaterThan(0);
   const flags = new Set(lines.flatMap((l) => [...l.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map((m) => `--${m[1]}`)));
   const unknown = [...flags].filter((f) => !new RegExp(`(?<![\\w-])${f}(?![\\w-])`).test(help));

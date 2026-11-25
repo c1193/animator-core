@@ -45,6 +45,20 @@ test("--help lists the commands", async () => {
   const r = await anim("--help");
   expectOk(r);
   for (const c of ["build", "check", "render", "--out", "--quality", "--workers", "--sequence", "seq-<id>"]) expect(r.stdout).toContain(c);
+  expect(r.stdout).toMatch(/^ +anim new +<template> <name> \[--title <text>\] \[--lang <code>\] \[--speech <code>\]$/m);
+});
+
+test("anim new: no arguments exit 2 with its usage; --help exits 0", async () => {
+  // nothing here writes: a run that would write a project is in core/test/new.test.ts, in a temporary root
+  const none = await anim("new");
+  expect(none.code).toBe(2);
+  expect(none.stderr).toContain("anim new: missing <template>");
+  expect(none.stderr).toContain("anim new <template> <name>");
+  expect((await anim("new", "presentation")).code).toBe(2); // no name
+  const help = await anim("new", "--help");
+  expectOk(help);
+  expect(help.stdout).toContain("anim new <template> <name> [--title <text>] [--lang <code>] [--speech <code>]");
+  expect(help.stdout).toMatch(/^Templates: presentation\b/m);
 });
 
 test("usage errors exit non-zero", async () => {

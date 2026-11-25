@@ -1,0 +1,281 @@
+// `anim new <template> <name>` (core/src/cli/new.ts): a project written from a template's scaffold. Every run here
+// goes into a temporary root that holds a `core` symlink to this core, so the project lands at <tmp>/project/<name>/
+// and its scenes reach core at the real ../../../ depth. The real project/ folder is never written.
+// Checked: the placeholders are gone and filled in (a title with quotes, "#", ": " and Thai survives the yaml), the
+// neutral names are renamed, the project's CLAUDE.md points at exactly one PLAYBOOK.md, scenes/core.ts resolves to
+// the deck entry, the decks load, the starter scene mounts with one hold per step, the second-language notes file
+// comes only with a second speech language, and every refusal (Review Focus 3: a folder that is not empty, `../x`, a
+// name with spaces; and an unknown, reserved or shared template) exits 2 with nothing written.
+import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { DEFAULT_LANG, listTemplates, newMain, scaffold } from "../src/cli/new.ts";
+import { loadDeck } from "../src/deck/spec.ts";
+import { FRAME } from "../src/deck/runtime/motion.ts";
+import type { SlideCtx, SlideResult } from "../src/deck/runtime/types.ts";
+import { gsap } from "../src/kit/util.ts";
+import { createCamera } from "../src/runtime/camera.ts";
+import { SAFE_AREA } from "../src/runtime/safe-area.ts";
+import { host, textCtx } from "./kit/helpers.ts";
+
+const CORE = resolve(import.meta.dir, "..");
+const SCAFFOLD = join(CORE, "templates/presentation/scaffold");
+const PLAYBOOK = join(CORE, "templates/presentation/PLAYBOOK.md");
+const DATE = "2026-01-02";
+
+/** Holds every temporary root, so a write that escapes a root (`../x`) still lands where the test can see it. */
+let base: string;
+beforeAll(() => { base = mkdtempSync(join(tmpdir(), "anim-new-")); });
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+/** A fresh animationTool root: an empty folder with `core` linked to this core. */
+function makeRoot(): string {
+  const root = mkdtempSync(join(base, "root-"));
+  symlinkSync(CORE, join(root, "core"));
+  return root;
+}
+
+/** Every path under `dir` (symlinks listed, not followed), relative, sorted: a picture of what is on disk. */
+function tree(dir: string, under = ""): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(join(dir, under)).sort()) {
+    const rel = under ? `${under}/${name}` : name;
+    out.push(rel);
+    if (lstatSync(join(dir, rel)).isDirectory()) out.push(...tree(dir, rel));
+  }
+  return out;
+}
+
+/** The project files a scaffold should give: its files under their live names, the notes file only with a second
+ *  speech language (as notes.<speech>.yaml). */
+function expectedFiles(speech: string | null): string[] {
+  const live: Record<string, string> = { "project-CLAUDE.md": "CLAUDE.md", gitignore: ".gitignore" };
+  const all = tree(SCAFFOLD).filter((p) => lstatSync(join(SCAFFOLD, p)).isFile());
+  return all.flatMap((p) => {
+    if (p === "notes.speech.yaml") return speech ? [`notes.${speech}.yaml`] : [];
+    return [live[p] ?? p];
+  }).sort();
+}
+
+/** Runs newMain with its output captured: exit code, stdout and stderr. */
+async function runNew(argv: string[], root: string): Promise<{ code: number; out: string; err: string }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const o = spyOn(process.stdout, "write").mockImplementation((s: string | Uint8Array) => (out.push(String(s)), true));
+  const e = spyOn(console, "error").mockImplementation((...a: unknown[]) => { err.push(a.join(" ")); });
+  try {
+    const code = await newMain(argv, root);
+    return { code, out: out.join(""), err: err.join("\n") };
+  } finally {
+    o.mockRestore();
+    e.mockRestore();
+  }
+}
+
+// ---- templates ------------------------------------------------------------------------------------------------------
+
+test("listTemplates: folders with PLAYBOOK.md and scaffold/, never the shared stages", () => {
+  expect(listTemplates(CORE)).toEqual(["presentation"]);
+  const core = mkdtempSync(join(base, "core-"));
+  for (const d of ["templates/good/scaffold", "templates/no-scaffold", "templates/stages/scaffold", "templates/no-playbook/scaffold"]) {
+    mkdirSync(join(core, d), { recursive: true });
+  }
+  for (const f of ["templates/good/PLAYBOOK.md", "templates/no-scaffold/PLAYBOOK.md", "templates/stages/PLAYBOOK.md"]) writeFileSync(join(core, f), "");
+  writeFileSync(join(core, "templates/README.md"), "");
+  expect(listTemplates(core)).toEqual(["good"]);
+  expect(listTemplates(join(base, "no-such-core"))).toEqual([]);
+});
+
+// ---- a scaffolded project -------------------------------------------------------------------------------------------
+
+test("scaffold writes every scaffold file under its live name, placeholders filled in, and no second notes file", async () => {
+  const root = makeRoot();
+  const r = await scaffold({ template: "presentation", name: "trial", root, date: DATE });
+  expect(r.dir).toBe(join(root, "project", "trial"));
+  expect(r.files).toEqual(expectedFiles(null));
+  expect(tree(r.dir).filter((p) => lstatSync(join(r.dir, p)).isFile())).toEqual(r.files);
+  // renamed on copy: no neutral name is left, the live ones are there
+  for (const f of ["CLAUDE.md", ".gitignore", "deck.yaml", "scenes/core.ts", "scenes/example.ts"]) expect(r.files).toContain(f);
+  for (const f of ["project-CLAUDE.md", "gitignore", "notes.speech.yaml"]) expect(r.files).not.toContain(f);
+  expect(r.files.some((f) => f.startsWith("notes."))).toBe(false); // speech = lang: the slides' notes are the script
+  // no placeholder or brace pair is left anywhere; the values are in
+  for (const f of r.files) expect([f, /\{\{|\}\}/.test(readFileSync(join(r.dir, f), "utf8"))]).toEqual([f, false]);
+  const claude = readFileSync(join(r.dir, "CLAUDE.md"), "utf8");
+  expect(claude).toStartWith("# trial\n"); // the title defaults to the name
+  expect(claude).toContain("presentation");
+  expect(claude).toContain(DATE);
+  expect(claude).toContain(`Slides in \`${DEFAULT_LANG}\`, speech in \`${DEFAULT_LANG}\``);
+  expect(readFileSync(join(r.dir, ".gitignore"), "utf8")).toStartWith("# trial: ");
+  // the meta.notes line stays a comment
+  const deck = readFileSync(join(r.dir, "deck.yaml"), "utf8");
+  expect(deck).toContain(`  # notes: { ${DEFAULT_LANG}: notes.${DEFAULT_LANG}.yaml }`);
+  // the decks load as the deck tools load them
+  const loaded = await loadDeck(join(r.dir, "deck.yaml"));
+  expect(loaded.spec.meta).toMatchObject({ title: "trial", lang: DEFAULT_LANG });
+  expect(loaded.spec.meta.notes).toBeUndefined();
+  expect(loaded.spec.slides.map((s) => s.id)).toEqual(["title", "agenda", "example", "end"]);
+  for (const dev of ["dev-example.yaml", "dev-look.yaml"]) {
+    const d = await loadDeck(join(r.dir, dev));
+    expect(d.spec.meta.lang).toBe(DEFAULT_LANG);
+    expect(d.spec.slides.length).toBeGreaterThan(0);
+  }
+  expect((await loadDeck(join(r.dir, "dev-example.yaml"))).spec.slides.map((s) => s.scene)).toEqual([join(r.dir, "scenes/example.ts")]);
+});
+
+test("the date defaults to today by the local clock", async () => {
+  const root = makeRoot();
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const r = await scaffold({ template: "presentation", name: "dated", root });
+  expect(readFileSync(join(r.dir, "CLAUDE.md"), "utf8")).toContain(`Scaffolded on ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.`);
+});
+
+test("a second speech language writes notes.<speech>.yaml and switches deck.yaml's meta.notes on", async () => {
+  const root = makeRoot();
+  const r = await scaffold({ template: "presentation", name: "two-lang", root, lang: "en", speech: "th", date: DATE });
+  expect(r.files).toEqual(expectedFiles("th"));
+  const deck = readFileSync(join(r.dir, "deck.yaml"), "utf8");
+  expect(deck).toContain("\n  notes: { th: notes.th.yaml }\n");
+  expect(deck).not.toContain("# notes: {");
+  const loaded = await loadDeck(join(r.dir, "deck.yaml"));
+  expect(loaded.spec.meta.lang).toBe("en");
+  expect(loaded.spec.meta.notes).toEqual({ th: join(r.dir, "notes.th.yaml") });
+  for (const s of loaded.spec.slides) expect([s.id, typeof s.notesAlt?.th]).toEqual([s.id, "string"]);
+  expect(readFileSync(join(r.dir, "notes.th.yaml"), "utf8")).toStartWith("# The th notes of deck.yaml");
+  // the dev decks carry no notes line: the notes file names every slide of the deck
+  expect((await loadDeck(join(r.dir, "dev-example.yaml"))).spec.meta.notes).toBeUndefined();
+  // a language code with a region works as a yaml key and a file name
+  const zh = await scaffold({ template: "presentation", name: "zh", root, lang: "en", speech: "zh-Hant", date: DATE });
+  expect(zh.files).toContain("notes.zh-Hant.yaml");
+  expect((await loadDeck(join(zh.dir, "deck.yaml"))).spec.meta.notes).toEqual({ "zh-Hant": join(zh.dir, "notes.zh-Hant.yaml") });
+});
+
+test("a title with quotes, a backslash, '#', ': ', '$&' and Thai reaches the decks as it was typed", async () => {
+  const root = makeRoot();
+  const title = 'Plan "B": Q1 #2 \\ $& ภาพรวม';
+  const r = await scaffold({ template: "presentation", name: "titled", root, title, date: DATE });
+  expect((await loadDeck(join(r.dir, "deck.yaml"))).spec.meta.title).toBe(title);
+  expect((await loadDeck(join(r.dir, "dev-example.yaml"))).spec.meta.title).toBe(`${title}, example scene`);
+  expect((await loadDeck(join(r.dir, "dev-look.yaml"))).spec.meta.title).toBe(`${title}, look reference`);
+  expect(readFileSync(join(r.dir, "CLAUDE.md"), "utf8")).toStartWith(`# ${title}\n`); // markdown: as typed
+  // the yaml escape is safe because the scaffold writes {{title}} in yaml only inside "…" or in a comment
+  for (const f of tree(SCAFFOLD).filter((p) => /\.ya?ml$/.test(p))) {
+    const lines = readFileSync(join(SCAFFOLD, f), "utf8").split("\n").filter((l) => l.includes("{{title}}"));
+    for (const l of lines) expect([f, l.trimStart().startsWith("#") || /"[^"]*\{\{title\}\}[^"]*"/.test(l)]).toEqual([f, true]);
+  }
+});
+
+test("the project's CLAUDE.md points at exactly one PLAYBOOK.md, the template's, and it exists", async () => {
+  const root = makeRoot();
+  const r = await scaffold({ template: "presentation", name: "pointer", root, date: DATE });
+  const text = readFileSync(join(r.dir, "CLAUDE.md"), "utf8");
+  const named = [...new Set([...text.matchAll(/[\w./-]*PLAYBOOK\.md/g)].map((m) => resolve(r.dir, m[0])))];
+  expect(named).toEqual([join(root, "core/templates/presentation/PLAYBOOK.md")]);
+  expect(realpathSync(named[0]!)).toBe(realpathSync(PLAYBOOK));
+});
+
+test("scenes/core.ts is there and resolves to the deck entry; the starter scene mounts with one hold per step", async () => {
+  const root = makeRoot();
+  const r = await scaffold({ template: "presentation", name: "scene", root, date: DATE });
+  const shim = readFileSync(join(r.dir, "scenes/core.ts"), "utf8");
+  const spec = /from\s+"([^"]+)"/.exec(shim)![1]!;
+  const entry = resolve(join(r.dir, "scenes"), spec);
+  expect(entry).toBe(join(root, "core/src/deck/index.ts"));
+  expect(existsSync(entry)).toBe(true);
+  expect(realpathSync(entry)).toBe(realpathSync(join(CORE, "src/deck/index.ts")));
+
+  // imported from the project, through ./core.ts and the core symlink, as the deck build imports it
+  const file = join(r.dir, "scenes/example.ts");
+  const src = readFileSync(file, "utf8");
+  const mod = (await import(pathToFileURL(file).href)) as { texts: string[]; mount(root: HTMLElement, ctx: SlideCtx): SlideResult };
+  expect(Array.isArray(mod.texts)).toBe(true);
+  const el = host();
+  // textCtx throws on any string that is not listed: so every string the scene draws is in its texts
+  const ctx: SlideCtx = {
+    size: { w: 1920, h: 1080 }, aspect: "16:9", safe: { ...SAFE_AREA["16:9"] }, content: { ...FRAME.content },
+    text: textCtx(mod.texts).text, camera: createCamera(el, { w: 1920, h: 1080 }), gsap, params: {}, slide: { id: "example" },
+  };
+  const out = mod.mount(el, ctx);
+  expect(out.tl.paused()).toBe(true);
+  const steps = (src.match(/\.step\(/g) ?? []).length;
+  expect(steps).toBe(2); // the deck.yaml notes have a Hold 1 and a Hold 2 for this slide
+  expect(out.holds).toHaveLength(steps);
+  expect(out.holds!.at(-1)).toBeCloseTo(out.tl.duration(), 6);
+});
+
+// ---- refusals: exit 2, nothing written --------------------------------------------------------------------------------
+
+test("refusals exit 2 with the reason, and leave the disk as it was", async () => {
+  const root = makeRoot();
+  // an existing project folder with a file in it
+  mkdirSync(join(root, "project", "taken"), { recursive: true });
+  writeFileSync(join(root, "project", "taken", "keep.md"), "mine\n");
+  const cases: [string[], RegExp][] = [
+    [["presentation", "taken"], /exists and is not an empty folder/],
+    [["presentation", "../x"], /not a plain folder name/],
+    [["presentation", "../../x"], /not a plain folder name/],
+    [["presentation", "my deck"], /not a plain folder name/],
+    [["presentation", "Trial"], /not a plain folder name/],
+    [["presentation", "-x"], /not a plain folder name/],
+    [["explainer", "x"], /template "explainer" is reserved, not built yet \(available: presentation\)/],
+    [["story-clip", "x"], /template "story-clip" is reserved, not built yet/],
+    [["nope", "x"], /unknown template "nope" \(available: presentation\)/],
+    [["stages", "x"], /"stages" holds the stage docs the templates share; it is not a template/],
+    [["../core/templates/presentation", "x"], /unknown template/],
+    [["presentation", "x", "--lang", "Thai"], /--lang "Thai" is not a language code/],
+    [["presentation", "x", "--speech", "../th"], /--speech "\.\.\/th" is not a language code/],
+    [["presentation", "x", "--title", "two\nlines"], /--title must be one line/],
+    [["presentation", "x", "--title", " "], /--title must be one line/],
+    [["presentation"], /missing <name>/],
+    [[], /missing <template>/],
+    [["presentation", "x", "extra"], /unexpected arguments: extra/],
+    [["presentation", "x", "--out", "y"], /--out/],
+  ];
+  const before = tree(base);
+  for (const [argv, why] of cases) {
+    const r = await runNew(argv, root);
+    expect([argv.join(" "), r.code]).toEqual([argv.join(" "), 2]);
+    expect(r.err).toMatch(why);
+    expect(r.out).toBe("");
+  }
+  expect(tree(base)).toEqual(before); // nothing written, inside the root or next to it
+  expect(readFileSync(join(root, "project", "taken", "keep.md"), "utf8")).toBe("mine\n");
+});
+
+test("scaffold() refuses the same way, with nothing written: the project/ folder is not even created", async () => {
+  const root = makeRoot();
+  await expect(scaffold({ template: "presentation", name: "../x", root })).rejects.toThrow(/not a plain folder name/);
+  await expect(scaffold({ template: "explainer", name: "x", root })).rejects.toThrow(/reserved, not built yet/);
+  await expect(scaffold({ template: "stages", name: "x", root })).rejects.toThrow(/not a template/);
+  await expect(scaffold({ template: "presentation", name: "x", root, date: "02/01/2026" })).rejects.toThrow(/not YYYY-MM-DD/);
+  expect(readdirSync(root)).toEqual(["core"]);
+});
+
+test("an existing empty project folder is filled in", async () => {
+  const root = makeRoot();
+  mkdirSync(join(root, "project", "empty"), { recursive: true });
+  const r = await scaffold({ template: "presentation", name: "empty", root, date: DATE });
+  expect(r.files).toEqual(expectedFiles(null));
+});
+
+test("newMain: exit 0, the next steps on stdout, and no git run", async () => {
+  const root = makeRoot();
+  const r = await runNew(["presentation", "steps", "--title", "Steps", "--lang", "en", "--speech", "th"], root);
+  expect(r.code).toBe(0);
+  const dir = join(root, "project", "steps");
+  expect(r.out).toContain(dir); // the root is not under the working folder here: the full path
+  expect(r.out).toContain("git init");
+  expect(r.out).toContain(join(dir, "CLAUDE.md"));
+  expect(r.out).toContain("the brief");
+  expect(existsSync(join(dir, ".git"))).toBe(false);
+  expect(existsSync(join(dir, "notes.th.yaml"))).toBe(true);
+  expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toStartWith("# Steps\n");
+  // --help: exit 0, the usage and the templates there are
+  const h = await runNew(["--help"], root);
+  expect(h.code).toBe(0);
+  expect(h.out).toContain("anim new <template> <name> [--title <text>] [--lang <code>] [--speech <code>]");
+  expect(h.out).toContain("Templates: presentation (reserved, not built yet: explainer, story-clip)");
+  expect(dirname(dir)).toBe(join(root, "project"));
+});
