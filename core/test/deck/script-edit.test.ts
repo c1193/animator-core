@@ -70,10 +70,39 @@ ${pad}[calm] Our 40 plots share one tap.
 `;
 };
 function deckOwn(indent?: number) {
+  return deckOf(ownDeck(indent));
+}
+/** A deck written from `text` into a folder of its own. */
+function deckOf(text: string) {
   const dir = join(work, `own-${++copies}`);
   mkdirSync(dir);
   const deck = join(dir, "deck.yaml");
-  writeFileSync(deck, ownDeck(indent));
+  writeFileSync(deck, text);
+  return { dir, deck };
+}
+
+/** The meta of a one-language narrated deck, for the small decks below. */
+const ONE_LANGUAGE = `meta:
+  title: Script in deck.yaml
+  aspect: "16:9"
+  lang: en
+  narration: { lang: en, voice: { provider: fake, model: fake-tone, voice: tone } }
+`;
+
+/**
+ * A copy of the presentation scaffold with its placeholders filled and narration on in the slides' own language, so
+ * its deck.yaml is the script: four `notes: |` blocks, comment lines between the slides, the last notes ending the file.
+ */
+function deckScaffold() {
+  const dir = join(work, `scaffold-${++copies}`);
+  cpSync(join(ROOT, "core/templates/presentation/scaffold"), dir, { recursive: true });
+  const deck = join(dir, "deck.yaml");
+  const values: Record<string, string> = { title: "Starter", name: "starter", lang: "en", speech: "en" };
+  const filled = read(deck).replace(/\{\{(\w+)\}\}/g, (all, k: string) => values[k] ?? all);
+  const on = filled.replace('\n  lang: "en"\n', '\n  lang: "en"\n  narration: { lang: en, voice: { provider: fake, model: fake-tone, voice: tone } }\n');
+  expect(on).not.toBe(filled);
+  expect(on).not.toContain("{{");
+  writeFileSync(deck, on);
   return { dir, deck };
 }
 
@@ -435,6 +464,181 @@ test("an entry the page would not write back as laid out is read-only; such a fi
     expect(rw.status).toBe(422);
     expect(rw.body.error).toContain(`add the line "# owner-rewrite: <YYYY-MM-DD>" to the header of ${c.deck} by hand`);
     expect(read(c.deck)).toBe(original);
+  });
+});
+
+/** Every way the box can hold the file's text unchanged: as it is, without or with extra line breaks at its end, CRLF. */
+const unchanged = (text: string) => [text, text.trimEnd(), `${text}\n\n`, text.replace(/\n/g, "\r\n")];
+
+test("the scaffold's deck.yaml as the script (`notes: |`): no change writes nothing; an edit and its reverse give the file back byte for byte, `|` kept", async () => {
+  const c = deckScaffold();
+  const original = read(c.deck);
+  expect(original.match(/^ {4}notes: \|$/gm)).toHaveLength(4);
+  expect(original).toEndWith("your questions.\n");
+  await withPage(c.deck, async (p) => {
+    const d = await p.data();
+    expect(d.rows.map((r) => [r.id, r.editable])).toEqual([["title", true], ["agenda", true], ["example", true], ["end", true]]);
+    expect(d.rewriteRefused).toBeUndefined();
+    for (const r of d.rows) {
+      expect(r.text).toEndWith(".\n"); // a `|` block's value keeps its last line break
+      for (const after of unchanged(r.text)) {
+        const s = await p.post("save", { slide: r.id, before: r.text, after });
+        expect([r.id, s.status, s.body.saved]).toEqual([r.id, 200, false]);
+        expect(read(c.deck)).toBe(original);
+      }
+    }
+    expect(p.logs).toEqual([]);
+
+    // a slide in the middle with three paragraphs, and the last slide, whose notes end the file
+    for (const [id, from, to] of [
+      ["example", "where one change takes them", "where a single change takes them"],
+      ["end", "I am happy to take", "I will gladly take"],
+    ] as const) {
+      const row = d.rows.find((r) => r.id === id)!;
+      const edited = row.text.replace(from, to);
+      expect(edited).not.toBe(row.text);
+      const r = await p.post("save", { slide: id, before: row.text, after: edited });
+      expect([id, r.status, r.body.saved]).toEqual([id, 200, true]);
+      expect((r.body.row as { text: string }).text).toBe(edited);
+      const now = read(c.deck);
+      const g = region(original, now);
+      const line = original.split("\n").slice(g.from, g.toA);
+      expect(line).toHaveLength(1); // one line of the entry, its `notes: |` header and the file's end as they were
+      expect(now.split("\n").slice(g.from, g.toB)).toEqual([line[0]!.replace(from, to)]);
+      expect(deckNotes(c.deck)[id]).toBe(edited);
+
+      const back = await p.post("save", { slide: id, before: edited, after: row.text });
+      expect([id, back.status, back.body.saved]).toEqual([id, 200, true]);
+      expect(read(c.deck)).toBe(original);
+    }
+
+    // Rewrite done adds one header line and touches nothing else
+    const rw = await p.post("rewrite-done", { seen: Object.fromEntries(d.rows.map((x) => [x.id, x.text])) });
+    expect(rw.status).toBe(200);
+    expect(ownerRewrite(c.deck).date).toBe(TODAY);
+    const lines = read(c.deck).split("\n");
+    expect(lines.filter((l) => l !== `# owner-rewrite: ${TODAY}`)).toEqual(original.split("\n"));
+  });
+});
+
+test("a notes file with `|` and `|+` blocks: no change writes nothing; an edit and its reverse give the file back byte for byte, each header kept", async () => {
+  const c = copy();
+  const plain = read(c.notes);
+  writeFileSync(c.notes, plain.replace("\nrota: |-\n", "\nrota: |\n").replace("\nbooking: |-\n", "\nbooking: |+\n"));
+  const original = read(c.notes);
+  expect(original.length).toBe(plain.length - 1);
+  await withPage(c.deck, async (p) => {
+    const d = await p.data();
+    expect(d.rows.every((r) => r.editable)).toBe(true);
+    expect(d.rewriteRefused).toBeUndefined();
+    const rota = d.rows.find((r) => r.id === "rota")!;
+    const booking = d.rows.find((r) => r.id === "booking")!;
+    expect(rota.text).toEndWith("ชื่อคนที่ขอให้เปลี่ยน\n");
+    expect(booking.text).toEndWith("ราคาของแอป\n\n"); // keep: the blank line before the next entry is the value's
+    for (const r of [rota, booking]) {
+      for (const after of unchanged(r.text)) {
+        const s = await p.post("save", { slide: r.id, before: r.text, after });
+        expect([r.id, s.status, s.body.saved]).toEqual([r.id, 200, false]);
+        expect(read(c.notes)).toBe(original);
+      }
+    }
+    for (const [row, from, to] of [[rota, "ช่วงเวลาเลื่อนทุกสัปดาห์", "ทุกสัปดาห์ช่วงเวลาขยับไปหนึ่งช่อง"], [booking, "เลือกช่วงที่ว่าง", "เลือกช่วงที่ยังว่าง"]] as const) {
+      const edited = row.text.replace(from, to);
+      expect(edited).not.toBe(row.text);
+      const r = await p.post("save", { slide: row.id, before: row.text, after: edited });
+      expect([row.id, r.status, r.body.saved]).toEqual([row.id, 200, true]);
+      const now = read(c.notes);
+      const g = region(original, now);
+      const line = original.split("\n").slice(g.from, g.toA);
+      expect(line).toHaveLength(1);
+      expect(now.split("\n").slice(g.from, g.toB)).toEqual([line[0]!.replace(from, to)]);
+      expect(entries(c.notes)[row.id]).toBe(edited);
+      const back = await p.post("save", { slide: row.id, before: edited, after: row.text });
+      expect([row.id, back.status, back.body.saved]).toEqual([row.id, 200, true]);
+      expect(read(c.notes)).toBe(original);
+    }
+  });
+});
+
+test("a script file with no newline at its end: its last entry is read-only and says so; the others still save", async () => {
+  const c = copy();
+  writeFileSync(c.notes, read(c.notes).replace(/\n$/, ""));
+  const original = read(c.notes);
+  expect(original).not.toEndWith("\n");
+  await withPage(c.deck, async (p) => {
+    const d = await p.data();
+    const pump = d.rows.find((r) => r.id === "pump")!; // the file's last entry
+    expect([pump.present, pump.editable]).toEqual([true, false]);
+    expect(pump.why).toContain(`its entry in ${c.notes} ends the file, and the file does not end with a newline`);
+    expect(pump.why).not.toContain("indentation or quoting");
+    expect(d.rows.filter((r) => r.id !== "pump").every((r) => r.editable)).toBe(true);
+    expect(d.rewriteRefused).toContain("the entry of pump ends the file, and the file does not end with a newline");
+    const r = await p.post("save", { slide: "pump", before: pump.text, after: `${pump.text}\n\nอ้างอิง: อีกหนึ่งบรรทัด` });
+    expect(r.status).toBe(422);
+    expect(read(c.notes)).toBe(original);
+    const rota = d.rows.find((x) => x.id === "rota")!;
+    const ok = await p.post("save", { slide: "rota", before: rota.text, after: rota.text.replace("[plain] ช่วงเวลา", "[plain] เวลา") });
+    expect([ok.status, ok.body.saved]).toEqual([200, true]);
+    expect(read(c.notes)).toEndWith(original.slice(-40)); // still no newline at the end
+  });
+});
+
+test("a write that would not read back as the new text, or that would change another slide too, is refused with nothing written", async () => {
+  // a list indented four spaces with one-line notes: each passes as written back, but a printer's two-line block, or
+  // its folded long line, lands at the printer's indentation, which is not deeper than this file's key
+  const indented = deckOf(`${ONE_LANGUAGE}
+slides:
+    - id: welcome
+      layout: statement
+      text: One tap for 40 plots
+      notes: Welcome to the garden.
+    - id: thanks
+      layout: end
+      title: Thank you
+      lines: [Questions are welcome]
+      notes: Thank you for listening.
+`);
+  const first = read(indented.deck);
+  await withPage(indented.deck, async (p) => {
+    const welcome = (await p.data()).rows.find((r) => r.id === "welcome")!;
+    expect(welcome.editable).toBe(true);
+    // read back, its two lines are two keys of the slide and its notes are empty
+    const two = await p.post("save", { slide: "welcome", before: welcome.text, after: "Hold 1: Welcome to the garden.\nHold 2: Our 40 plots share one tap." });
+    expect(two.status).toBe(422);
+    expect(two.body.error).toContain("the result would not hold the new text exactly");
+    const long = await p.post("save", { slide: "welcome", before: welcome.text, after: `Welcome to the garden, ${"where every plot shares one tap and one rota ".repeat(3)}` });
+    expect(long.status).toBe(422);
+    expect(long.body.error).toContain("the result would not be valid YAML");
+    expect(read(indented.deck)).toBe(first);
+    // a one-line edit lands
+    const one = await p.post("save", { slide: "welcome", before: welcome.text, after: "Welcome to our garden." });
+    expect([one.status, one.body.saved]).toEqual([200, true]);
+    expect(read(indented.deck)).toBe(first.replace("notes: Welcome to the garden.", "notes: Welcome to our garden."));
+  });
+
+  // an entry with an anchor that another slide's notes repeat: writing it would change that slide's script as well
+  const shared = deckOf(`${ONE_LANGUAGE}
+slides:
+  - id: welcome
+    layout: statement
+    text: One tap for 40 plots
+    notes: &shared |-
+      Hold 1: [warm] Welcome to the garden.
+  - id: thanks
+    layout: end
+    title: Thank you
+    lines: [Questions are welcome]
+    notes: *shared
+`);
+  const second = read(shared.deck);
+  await withPage(shared.deck, async (p) => {
+    const rows = (await p.data()).rows;
+    expect(rows.map((r) => [r.id, r.editable])).toEqual([["welcome", true], ["thanks", false]]);
+    const welcome = rows[0]!;
+    const r = await p.post("save", { slide: "welcome", before: welcome.text, after: "Hold 1: [warm] Welcome, everyone." });
+    expect(r.status).toBe(422);
+    expect(r.body.error).toContain("the result would change more than this slide's entry");
+    expect(read(shared.deck)).toBe(second);
   });
 });
 

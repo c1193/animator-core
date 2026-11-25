@@ -14,8 +14,14 @@
 // but not always the layout (flow collections, line wrapping), so the rest of the printout is never used. An entry is
 // written back only when the printer reproduces its current text exactly, so that the new text lands at the same
 // indentation; any other entry is read-only on the page, as is a slide with no entry yet (its first draft goes into
-// the file). Before anything is written, the result is parsed again and must hold the new text and the same data
-// everywhere else.
+// the file). Before anything is written, the result is parsed again: it must hold the new text, and its data must be
+// the file's data with that one entry changed (an anchored entry that another slide's notes repeat is refused, as
+// writing it would change both).
+//
+// A save takes the box's text with LF line ends and its outer white space trimmed. When that is the entry's text
+// trimmed the same way, nothing is written; else the entry keeps the line breaks its value ends with (a `notes: |`
+// block ends with one), so the block keeps its header and the file its layout, and an edit undone gives the file back
+// byte for byte.
 //
 // Two writers. The AI and the owner both edit the script file. Each save carries the text the page showed
 // (`before`): when the file's text for that slide differs, the save is refused (409) with the file's text, and the
@@ -116,7 +122,14 @@ class ScriptFile {
     if (this.problem) return { value, present: true, editable: false, why: `${this.file} cannot be written here: ${this.problem}`, reason: this.problem };
     const again = locate(this.printed!, id, this.inDeck);
     const [a, b] = spanOf(node);
-    if (again === undefined || again === "other" || this.printout!.slice(...spanOf(again)) !== this.src.slice(a, b)) {
+    const mine = this.src.slice(a, b);
+    const printed = again === undefined || again === "other" ? undefined : this.printout!.slice(...spanOf(again));
+    if (printed !== mine) {
+      // a block that ends the file with no line break after it prints with one
+      if (b === this.src.length && !this.src.endsWith("\n") && printed === `${mine}\n`) {
+        const reason = "ends the file, and the file does not end with a newline";
+        return { value, present: true, editable: false, why: `its entry in ${this.file} ${reason}: add one at its end, then reload the page`, reason };
+      }
       const reason = "has an indentation or quoting of its own, which the page would not write back as it is";
       return { value, present: true, editable: false, why: `its entry in ${this.file} ${reason}: edit it in the file by hand`, reason };
     }
@@ -124,24 +137,51 @@ class ScriptFile {
   }
 
   /**
-   * The file's text with the slide's entry set to `after`, everything else as it was; or why that cannot be done.
+   * The file's text with the slide's entry set to `value`, everything else as it was; or why that cannot be done.
    * Call only for an editable entry.
    */
-  withEntry(id: string, after: string): { text: string } | { why: string } {
+  withEntry(id: string, value: string): { text: string } | { why: string } {
     const node = locate(this.doc, id, this.inDeck) as Scalar;
     const [a, b] = spanOf(node);
-    node.value = after; // the node keeps its style (a |- block stays one)
-    const out = this.doc.toString();
+    const want = withData(this.doc.toJS(), id, this.inDeck, value);
+    const was = node.value;
+    let out: string;
+    try {
+      node.value = value; // the node keeps its style (a |- block stays one; a value with a final line break prints as |)
+      out = this.doc.toString();
+    } finally {
+      node.value = was;
+    }
     const again = locate(parseDocument(out), id, this.inDeck);
     if (again === undefined || again === "other") return { why: "the printed file lost the entry" };
     const text = this.src.slice(0, a) + out.slice(...spanOf(again)) + this.src.slice(b);
     const check = parseDocument(text);
     if (check.errors.length) return { why: `the result would not be valid YAML (${check.errors[0]!.message.split("\n")[0]})` };
     const got = locate(check, id, this.inDeck);
-    if (got === undefined || got === "other" || got.value !== after) return { why: "the result would not hold the new text exactly" };
-    if (!Bun.deepEquals(check.toJS(), this.doc.toJS(), true)) return { why: "the result would change more than this slide's entry" };
+    if (got === undefined || got === "other" || got.value !== value) return { why: "the result would not hold the new text exactly" };
+    if (!Bun.deepEquals(check.toJS(), want, true)) return { why: "the result would change more than this slide's entry" };
     return { text };
   }
+}
+
+/** A script file's data (as toJS gives it) with the slide's entry set to `value`: all that a write may change. */
+function withData(data: unknown, id: string, inDeck: boolean, value: string): unknown {
+  const out = structuredClone(data) as Record<string, unknown>;
+  if (!inDeck) {
+    out[id] = value;
+    return out;
+  }
+  for (const section of ["slides", "appendix"]) {
+    const list = out[section];
+    if (!Array.isArray(list)) continue;
+    for (const item of list as Record<string, unknown>[]) {
+      if (item && typeof item === "object" && item.id === id) {
+        item.notes = value;
+        return out;
+      }
+    }
+  }
+  return out;
 }
 
 /** Every editable entry: the page can write the file (what the "Rewrite done" action asks before it touches the header). */
@@ -437,16 +477,18 @@ export async function scriptEdit(deckPath: string, o: ScriptEditOptions = {}): P
       throw new HttpError(409, `${id}: its script changed in ${n.scriptFile} since the page read it, and nothing was written`, { current: e.value });
     }
     if (!e.editable) throw new HttpError(422, `${id}: ${e.why}`);
+    // the box's text with the line breaks the entry's value ends with (a `notes: |` block ends with one)
+    const value = after + /\n*$/.exec(e.value)![0];
     let saved = false;
-    if (after !== e.value) {
-      const w = sf.withEntry(id, after);
+    if (after !== e.value.replace(/\r\n?/g, "\n").trim()) {
+      const w = sf.withEntry(id, value);
       if ("why" in w) throw new HttpError(422, `${id}: not written, ${w.why}: edit that entry in ${n.scriptFile} by hand`);
       writeFileSync(n.scriptFile, w.text);
       saved = true;
       log(`saved ${id} into ${n.scriptFile}`);
     }
     const old = clipsOf(slide, e.value, n);
-    const now = clipsOf(slide, after, n);
+    const now = clipsOf(slide, value, n);
     const words = (cs?: Clip[]) => JSON.stringify(cs?.map((c) => [c.key, c.tts]));
     const changed = saved && words(old) !== words(now);
     const fresh = await loaded();

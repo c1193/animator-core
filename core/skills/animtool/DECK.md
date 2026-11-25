@@ -659,16 +659,19 @@ bun core/src/cli/anim.ts deck script-edit project/<name>/deck.yaml
   script is a language of `meta.notes` (the facts to carry); under it, the slide's clips once narrate has made them,
   and what the script check finds on the slide.
 - **Save** writes that slide's text into the script file at once (the `meta.notes` file, or the slide's `notes` in
-  deck.yaml when the script is the slides' own notes), changes no other byte of the file, its comments included, and
-  checks the slide again. When the save changed words the voice says, the page says in one line that the slide's
-  clips are stale: voice that slide again (narrate with `--slide`), then restart present if it is running. A box
-  not saved yet stays as a draft in the browser.
+  deck.yaml when the script is the slides' own notes), changes no other byte of the file, its comments and the
+  entry's `|` or `|-` header included, and checks the slide again. A save that changes nothing writes nothing. When
+  the save changed words the voice says, the page says in one line that the slide's clips are stale: voice that
+  slide again (narrate with `--slide`), then restart present if it is running. A box not saved yet stays as a draft
+  in the browser.
 - **Two writers.** A save carries the text the page showed. When the file's text for the slide has changed since
   (the AI edited it), nothing is written: the page shows the file's text beside the box, which keeps the owner's,
   and offers to put the file's text in the box or to keep the owner's text for the next save.
-- **Read-only boxes.** A slide with no entry in the script file yet (its first draft goes into the file), and an
-  entry the page would not write back exactly as it is laid out (indented other than two spaces per level, for
-  instance), are shown but not saved: edit them in the file.
+- **Read-only boxes.** A slide with no entry in the script file yet (its first draft goes into the file), an entry
+  the page would not write back exactly as it is laid out (indented other than two spaces per level, for instance),
+  and the last entry of a file that does not end with a newline are shown but not saved: edit them in the file, or
+  add the newline and reload. A save that would change another slide's script too (an anchored entry that another
+  slide's notes repeat) is refused, and nothing is written.
 - **Rewrite done.** No save writes the owner-rewrite line. The page's Rewrite done button, once every box is saved,
   records today's date in the script file's header, and only while the script on disk is the one the page shows.
   When the page cannot write some entry of the file, it refuses this as well: add the line by hand.
