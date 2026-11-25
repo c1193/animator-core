@@ -20,20 +20,22 @@ bun core/src/cli/anim.ts deck build project/<name>/deck.yaml [--out <dir>]
 bun core/src/cli/anim.ts deck serve project/<name>/deck.yaml [--port N] [--no-watch]
 bun core/src/cli/anim.ts deck check project/<name>/deck.yaml [--out <dir>] [--slide <id>]
 bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml [--dry-run] [--slide <id>,<id>... | --all] [--quota]
+bun core/src/cli/anim.ts deck present project/<name>/deck.yaml [--port N] [--no-build]
 ```
 
 | command | does |
 |---|---|
 | `anim deck build` | one static folder (default `<deck dir>/out/deck`): index.html, bundle.js, fonts, css, media/. Opens from `file://`; nothing is fetched at run time. Replaces a folder only when it is empty or an earlier deck build |
-| `anim deck serve` | for editing: builds into `<deck dir>/out/deck`, serves it on 127.0.0.1 and prints the URL. A change in the deck folder rebuilds and reloads the page on the same slide; a failed rebuild keeps the last good build and shows the error over it. `--no-watch`: build once, serve, no reload |
+| `anim deck serve` | for editing: builds into `<deck dir>/out/deck`, serves it on 127.0.0.1 and prints the URL. A change in the deck folder rebuilds and reloads the page on the same slide; a failed rebuild keeps the last good build and shows the error over it. `--no-watch`: build once, serve, no reload. A narrated deck's audio folder is served at `voice/` too (see "Narration") |
 | `anim deck check` | builds into a temp folder, opens it in Chrome, writes a still and audits the frame at every hold of every slide (below) |
 | `anim deck narrate` | voices the narration script of a deck with `meta.narration` into clips, a manifest and a listen page (see "Narration") |
+| `anim deck present` | for the talk: builds into `<deck dir>/out/deck` and serves it on 127.0.0.1 with a narrated deck's clips at `voice/`, then prints `http://localhost:<port>/` (see "Narration") |
 
 Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, clips failed their checks, or an mp3 with
 no manifest entry could not be read), 2 error (a loader error names the slide and the field; narrate: also an unknown
-slide, a manifest that is not a JSON object, a missing key, a run stopped by the voice). Build, serve and check print
-their video clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout, and its notices,
-warnings and errors on stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck
+slide, a manifest that is not a JSON object, a missing key, a run stopped by the voice; present: a port in use, or
+`--no-build` with no build). Build, serve, check and present print their video clip lines and warnings on stderr;
+narrate prints its report, one line per clip, on stdout, and its notices, warnings and errors on stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck
 with video slides, or narration, needs ffmpeg.
 
 ## The deck folder
@@ -480,11 +482,12 @@ stills look right: check cannot see a picture that is merely ugly. A video slide
 ## Present
 
 Present from the built folder: build, then open `<deck dir>/out/deck/index.html` in Chrome (`file://` works:
-everything is in the folder). `anim deck serve` is for editing, not for presenting. **From a second machine** (the one
-that presents): either copy the built folder there and open its `index.html` (it needs Chrome only), or have the repo
-there and run `anim deck build <deck.yaml>` on it (that needs bun, uv for Thai, ffmpeg for clips; the clip cache is
-not in git, so the first build there encodes again). serve listens on 127.0.0.1 only: never point another machine at
-it.
+everything is in the folder). A narrated deck is presented with `anim deck present` instead, as its clips play only
+over http (see "Presenting a narrated deck" under [Narration](#narration)). `anim deck serve` is for editing, not for
+presenting. **From a second machine** (the one that presents): either copy the built folder there and open its
+`index.html` (it needs Chrome only), or have the repo there and run `anim deck build <deck.yaml>` on it (that needs
+bun, uv for Thai, ffmpeg for clips; the clip cache is not in git, so the first build there encodes again). serve and
+present listen on 127.0.0.1 only: never point another machine at them.
 
 The deck window goes on the shared screen; **P** opens the presenter popup (allow pop-ups for the page). Press P
 before F, never let the presenter cover the deck window, and share the deck window, never the one titled
@@ -566,7 +569,7 @@ slides:
 | `audio` | the clips' folder (default `narration/<lang>`). It belongs to `anim deck narrate` alone: any mp3 in it named like a clip (ending in `-` and 8 hex digits) that the manifest does not name is moved to `<deck dir>/cache/narration-old/` |
 | `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames every clip, so each is made again when its slide is voiced (sent to the voice again when the speech cache no longer has it) |
 | `charsPerSec` | speech rate for timing a script before any audio exists (default: the language's estimate; measure the deck's voice and set it) |
-| `port` | the port for presenting the narrated deck (default 4173) |
+| `port` | the port `anim deck present` listens on (default 4173; its `--port` wins) |
 
 **The script** is the notes format of "Present": a `Hold N` paragraph is what the voice says at hold N. Every spoken
 line starts with a `[tag]`, which is sent to the voice; the presenter hides tags in a deck with `meta.notes` or
@@ -624,10 +627,31 @@ itself, back to NARRATE on the last main slide, an appendix slide or a press of 
 MANUAL, the voice stops and the sentence it was in is marked) and r (resume from that sentence); n or a again speaks
 the hold on screen. The presenter popup gets a control room above the whole-slide notes: the modes, a line for what
 needs attention, the volume, and the sentences of the clip being said. Clips play only in a page served over http
-with the audio folder at `voice/` beside it: opened from a folder, or by `anim deck check`, the deck asks for
-nothing, and n or a only shows a note. The build gives the page a hash of each clip's text in the script as built,
-so an mp3 voiced from older words is never played: its hold stays silent, marked stale in the control room, until it
-is voiced again. A slide whose script does not parse is built without clips, with a warning.
+with the audio folder at `voice/` beside it, as `anim deck present` and `anim deck serve` serve it: opened from a
+folder, or by `anim deck check`, the deck asks for nothing, and n or a only shows a note. The build gives the page a
+hash of each clip's text in the script as built, so an mp3 voiced from older words is never played: its hold stays
+silent, marked stale in the control room, until it is voiced again. A slide whose script does not parse is built without clips, with a warning.
+
+**Presenting a narrated deck.** Run the line below and open the URL it prints, `http://localhost:<port>/`, in Chrome
+on the same machine:
+
+```
+bun core/src/cli/anim.ts deck present project/<name>/deck.yaml
+```
+
+It builds the deck into `<deck dir>/out/deck` first, every time, so the page carries the script as it stands now, then
+serves the build with the audio folder at `voice/`. The port is `--port`, else `meta.narration.port`, else 4173.
+`--no-build` serves the last build as it is (an error when there is none). There is no live reload. It reads no key and
+sends nothing to a voice: the clips are narrate's, and a deck with none yet is presented silent (stderr says so). A
+narrate run while it serves needs no restart of present: `voice/manifest.json` is never cached, and the page reads it
+at the first n or a that finds one and keeps it, so after a run reload the deck page (it comes back on the same hold)
+to hear the new clips. Only `localhost` or `127.0.0.1` at its own port is answered as the Host, so a page of another
+site cannot read the deck through a name pointed at this machine; and only GET and HEAD. A deck without
+`meta.narration` is served the same way, with nothing at `voice/`.
+
+`anim deck serve` serves the audio folder at `voice/` too, so the narration can be tried while editing. It mounts the
+folder `meta.narration` named when serve started: restart serve after adding `meta.narration` or moving `audio`. What
+narrate writes there rebuilds nothing, except that the run that first creates the folder may set off one rebuild.
 
 ## A deck's own code (`meta.runtime`)
 

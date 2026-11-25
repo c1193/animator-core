@@ -371,7 +371,7 @@ test("a rebuild reads an edited scene's texts afresh", async () => {
     expect(/"Pulse one": ?\["Pulse", ?" ", ?"one"\]/.test(readFileSync(bundle, "utf8"))).toBe(true);
     const scene = join(dirname(deck), "scenes", "pulse.ts");
     writeFileSync(scene, readFileSync(scene, "utf8").replace('"Pulse one"', '"Pulse fresh"'));
-    await until("the rebuild", () => builds.length >= 2, 3000);
+    await until("the rebuild", () => builds.length >= 2, 10000); // a fresh bun process per build: slow under load
     expect(isBuild(builds[1])).toBe(true);
     // the segments come from the scene's `texts` as the build imports it: a cached module would still say "Pulse one"
     const text = readFileSync(bundle, "utf8");
@@ -424,6 +424,44 @@ test("a deck that does not build is an error, and nothing is served", async () =
   expect(builds).toEqual([]);
 }, 20000);
 
+test("serve gives a narrated deck its audio folder at voice/; what narrate writes there rebuilds nothing; any Host is answered", async () => {
+  const dir = join(work, "voice");
+  const audio = join(dir, "narration", "en");
+  mkdirSync(audio, { recursive: true }); // a folder made after serve started would count as a change, once
+  const deck = join(dir, "deck.yaml");
+  writeFileSync(deck, 'meta:\n  title: Voiced deck\n  aspect: "16:9"\n  lang: en\n  narration: { lang: en }\nslides:\n' +
+    "  - id: one\n    layout: statement\n    text: One\n    notes: |-\n      Hold 1: [calm] The first words.\n");
+  const builds: (DeckBuild | Error)[] = [];
+  const s = await serveDeck(deck, { onBuild: (r) => builds.push(r) });
+  try {
+    const none = await get(`${s.server.url}voice/manifest.json`);
+    expect(none.status).toBe(404);
+    await none.text();
+    // what a narrate run writes: a clip, the manifest and the listen page
+    writeFileSync(join(audio, "one-h1-0a1b2c3d.mp3"), bytes);
+    writeFileSync(join(audio, "manifest.json"), JSON.stringify({ "one/1": { file: "one-h1-0a1b2c3d.mp3" } }));
+    writeFileSync(join(audio, "listen.html"), "<!doctype html><title>listen</title>");
+    const m = await get(`${s.server.url}voice/manifest.json`);
+    expect(m.status).toBe(200);
+    expect(m.headers.get("cache-control")).toBe("no-store");
+    expect(await m.json()).toEqual({ "one/1": { file: "one-h1-0a1b2c3d.mp3" } });
+    const clip = await get(`${s.server.url}voice/one-h1-0a1b2c3d.mp3`, "bytes=0-9");
+    expect(clip.status).toBe(206);
+    expect(clip.headers.get("content-type")).toBe("audio/mpeg");
+    expect(new Uint8Array(await clip.arrayBuffer())).toEqual(bytes.slice(0, 10));
+    expect(await quiet(builds, 2000)).toBe(1);
+    // the editing server checks no Host and takes any method, as before
+    expect((await fetch(s.server.url, { headers: { Host: "evil.example" } })).status).toBe(200);
+    expect((await fetch(s.server.url, { method: "POST" })).status).toBe(200);
+    // an edit of the deck still rebuilds
+    writeFileSync(deck, readFileSync(deck, "utf8").replace("text: One", "text: Two"));
+    await until("the rebuild", () => builds.length >= 2, 10000);
+    expect(builds.every(isBuild)).toBe(true);
+  } finally {
+    await s.stop();
+  }
+}, 30000);
+
 /** `bun core/src/cli/anim.ts deck serve …` from the animationTool root; resolves with the first stdout line. */
 async function startServe(...args: string[]) {
   const p = Bun.spawn([process.execPath, "core/src/cli/anim.ts", "deck", "serve", ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
@@ -468,7 +506,8 @@ test("anim deck serve prints the URL, serves the deck and exits 0 on SIGINT", as
     expect(r.stderr).toContain("--port must be an integer from 0 to 65535");
   }
   expect((await usage("serve", deck, "--out", join(work, "x"))).stderr).toContain("--out is for build");
-  expect((await usage("build", deck, "--port", "1")).stderr).toContain("--port and --no-watch are for serve");
+  expect((await usage("build", deck, "--port", "1")).stderr).toContain("--port is for serve and present");
+  expect((await usage("build", deck, "--no-watch")).stderr).toContain("--no-watch is for serve");
   const help = await Bun.spawn([process.execPath, "core/src/cli/anim.ts", "deck", "--help"], { cwd: ROOT, stdout: "pipe" });
   expect(await new Response(help.stdout).text()).toContain("anim deck serve <deck.yaml> [--port N] [--no-watch]");
 }, 30000);

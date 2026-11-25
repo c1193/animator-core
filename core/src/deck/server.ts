@@ -1,14 +1,35 @@
-// The deck's own static server: one folder on 127.0.0.1, with byte ranges (a <video> seeks through them) and,
-// for `anim deck serve`, a live mode that pushes reload and error events to the open page.
+// The deck's own static server: one folder on 127.0.0.1, with byte ranges (a <video> or <audio> seeks through them),
+// more folders under URL prefixes (a narrated deck's clips at /voice/), for `anim deck serve` a live mode that pushes
+// reload and error events to the open page, and for `anim deck present` a Host check.
 // Node code. Bun.serve answering `new Response(Bun.file(path))` ignores Range (200 and the whole file, measured on
 // Bun 1.3.11), so every file goes through respond(), which slices it.
 import { join, resolve, sep } from "node:path";
 
 export interface DirServer { port: number; url: string; stop(): Promise<void>; broadcast(event: "reload" | "error", data?: string): void }
 
+export interface ServeOptions {
+  /** 0 or absent: any free port */
+  port?: number;
+  /** the reload client in index.html and the event stream it listens to (`anim deck serve`) */
+  live?: boolean;
+  /**
+   * More folders, each served under its URL prefix, which starts and ends with "/" ({ "/voice/": <audio folder> }),
+   * with the same inside-the-folder check as the main one. A folder that does not exist (yet) answers 404. The
+   * manifest.json at a mounted folder's top is served no-store: narrate rewrites it while a page is open.
+   */
+  mounts?: Record<string, string>;
+  /**
+   * For presenting: a request is answered only when its Host header names this server, localhost:<port> or
+   * 127.0.0.1:<port> (else 403), and only for GET and HEAD (else 405). A site that re-points its own name at
+   * 127.0.0.1 (DNS rebinding) gets requests the browser counts as same-origin, sent with no Origin header; their
+   * Host is still that site's name, and that is how they are refused.
+   */
+  hostCheck?: boolean;
+}
+
 const EVENTS = "/__deck/events";
 /** Set explicitly so a clip is never served with a guessed type. */
-const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".webm": "video/webm" };
+const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg" };
 
 /**
  * Appended to index.html in live mode. `reload` reloads the page (the player puts it back on the same slide and hold
@@ -62,8 +83,8 @@ function parseRange(header: string | null, size: number): { start: number; end: 
 }
 
 /** `body` (a file or the live index.html) as 200, 206 or 416, by the request's Range. */
-function respond(req: Request, body: Blob, type: string): Response {
-  const headers: Record<string, string> = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": "no-cache" };
+function respond(req: Request, body: Blob, type: string, cache = "no-cache"): Response {
+  const headers: Record<string, string> = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": cache };
   const range = parseRange(req.headers.get("range"), body.size);
   if (range === undefined) return new Response(body, { headers });
   if (range === "unsatisfiable") return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${body.size}` } });
@@ -74,12 +95,21 @@ function respond(req: Request, body: Blob, type: string): Response {
   });
 }
 
-export function serveDir(dir: string, o: { port?: number; live?: boolean } = {}): DirServer {
+const text = (status: number, body: string) => new Response(body, { status });
+
+export function serveDir(dir: string, o: ServeOptions = {}): DirServer {
   const root = resolve(dir);
   const index = join(root, "index.html");
   const live = o.live === true;
   const enc = new TextEncoder();
   const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  const mounts = Object.entries(o.mounts ?? {}).map(([prefix, folder]) => {
+    if (!/^\/[^/].*\/$/.test(prefix)) throw new Error(`serveDir: a mount's URL prefix starts and ends with "/", got "${prefix}"`);
+    const top = resolve(folder);
+    return { prefix, root: top, manifest: join(top, "manifest.json") };
+  });
+  /** Hosts a request may name under hostCheck: filled in once the port is known (port 0 picks one). */
+  const hosts = new Set<string>();
 
   /** One server-sent event stream per open page; `retry` makes a page whose server restarted reconnect within a second. */
   const openEvents = (req: Request): Response => {
@@ -102,23 +132,32 @@ export function serveDir(dir: string, o: { port?: number; live?: boolean } = {})
     hostname: "127.0.0.1",
     port: o.port ?? 0,
     async fetch(req) {
+      if (o.hostCheck) {
+        if (!hosts.has(req.headers.get("host") ?? "")) return text(403, "forbidden");
+        if (req.method !== "GET" && req.method !== "HEAD") return text(405, "only GET and HEAD");
+      }
       let path: string;
       try {
         path = decodeURIComponent(new URL(req.url).pathname);
       } catch {
-        return new Response("bad request", { status: 400 });
+        return text(400, "bad request");
       }
+      // a NUL makes Bun.file throw (a 500 whose page names the folder)
+      if (path.includes("\0")) return text(400, "bad request");
       if (live && path === EVENTS) return openEvents(req);
-      // the check of core/src/check/run.ts: the resolved file must lie inside the folder
-      const file = resolve(root, `.${path.endsWith("/") ? `${path}index.html` : path}`);
-      if (!file.startsWith(root + sep)) return new Response("forbidden", { status: 403 });
+      const mount = mounts.find((m) => path.startsWith(m.prefix));
+      const [top, rel] = mount ? [mount.root, path.slice(mount.prefix.length - 1)] : [root, path];
+      // the check of core/src/check/run.ts: the resolved file must lie inside its folder
+      const file = resolve(top, `.${rel.endsWith("/") ? `${rel}index.html` : rel}`);
+      if (!file.startsWith(top + sep)) return text(403, "forbidden");
       const f = Bun.file(file);
-      if (!(await f.exists())) return new Response("not found", { status: 404 }); // a folder does not "exist" either
+      if (!(await f.exists())) return text(404, "not found"); // a folder does not "exist" either
       const type = TYPES[file.slice(file.lastIndexOf(".")).toLowerCase()] ?? f.type;
       if (live && file === index) return respond(req, new Blob([withLiveClient(await f.text())]), type);
-      return respond(req, f, type);
+      return respond(req, f, type, file === mount?.manifest ? "no-store" : "no-cache");
     },
   });
+  for (const h of ["localhost", "127.0.0.1"]) hosts.add(`${h}:${server.port}`);
 
   return {
     port: server.port!,

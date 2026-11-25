@@ -1,12 +1,13 @@
 // `anim deck …`: the live deck commands. core/src/cli/anim.ts hands everything after "deck" to deckMain before its
 // own parser runs, so the video commands are untouched. Exit codes: 0 ok; 1 the deck has something to fix (check's
 // frame issues, or narrate's script and clip failures); 2 an error. DECK_HELP lists the cases.
-import { dirname, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildDeck, type DeckBuild } from "./build.ts";
 import { checkDeck } from "./check.ts";
 import { narrate } from "./narration/narrate.ts";
-import { serveDeck } from "./serve.ts";
+import { presentDeck, serveDeck } from "./serve.ts";
 
 export const DECK_HELP = `anim deck: build a live deck from deck.yaml
 
@@ -15,6 +16,7 @@ Usage:
   anim deck serve <deck.yaml> [--port N] [--no-watch]
   anim deck check <deck.yaml> [--out <dir>] [--slide <id>]
   anim deck narrate <deck.yaml> [--dry-run] [--slide <id>,<id>... | --all] [--quota]
+  anim deck present <deck.yaml> [--port N] [--no-build]
 
 Commands:
   build   deck.yaml + scenes -> one static folder: index.html, bundle.js, fonts, css, media/.
@@ -24,8 +26,11 @@ Commands:
           line per clip (size, bitrate, length) and a warning for a clip above 150 MB or a hold on a moving picture.
   serve   For editing: builds into <deck dir>/out/deck and serves it on 127.0.0.1 (Range for video seeks).
           A change in the deck folder (out/ and cache/ aside) rebuilds and reloads the open page on the same
-          slide; a failed rebuild keeps the last good build and shows the error over it.
-          Prints the URL and runs until Ctrl+C. Present from the build folder, not from serve.
+          slide; a failed rebuild keeps the last good build and shows the error over it. A deck with
+          meta.narration also gets its audio folder at voice/ (as meta.narration stood when serve started), so
+          the narration can be tried while editing. narrate's writes there rebuild nothing, except that the run
+          that first creates the folder may set off one rebuild.
+          Prints the URL and runs until Ctrl+C. Present with present or from the build folder, not from serve.
   check   Builds the deck into a temporary folder, opens it in Chrome and, at every hold of every slide, writes
           <out>/stills/<NN>-<id>-h<k>.png and audits the frame: text that overflows its box or the stage, text
           below 28 px or rules below 2 px on screen, text on text (the page frame included), fonts not loaded.
@@ -43,6 +48,11 @@ Commands:
           mp3s the manifest no longer names move to <deck dir>/cache/narration-old/. A voice other than fake
           reads its key (credential/ or ANIMTOOL_CREDENTIAL_DIR) only when there is something to send, and for
           --quota.
+  present For the talk: builds into <deck dir>/out/deck and serves it on 127.0.0.1 with, for a deck with
+          meta.narration, its audio folder at voice/, so n and a in the deck play narrate's clips. No reload
+          client; only localhost or 127.0.0.1 at its own port is answered as Host. Reads no key and sends nothing:
+          a deck with no clips yet is presented silent. Prints http://localhost:<port>/ to open in Chrome on this
+          machine, and runs until Ctrl+C.
 
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)
@@ -55,17 +65,20 @@ Options:
                 rebuilt, and the totals; nothing is written and nothing is sent
   --quota       narrate: the characters used this period on the ElevenLabs account (an elevenlabs voice only)
   --port N      serve: port on 127.0.0.1 (default: any free port)
+                present: port on 127.0.0.1 (default: meta.narration.port, else 4173)
   --no-watch    serve: no rebuild and no reload client, only the static server
+  --no-build    present: serve the last build in <deck dir>/out/deck as it is (an error when there is none)
   -h, --help    show this help
 
 Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, clips failed their checks, or an
 mp3 with no manifest entry could not be read), 2 error (narrate: also an unknown slide, a manifest that is not a
-JSON object, a missing key, or a run stopped by an error from the voice).
+JSON object, a missing key, or a run stopped by an error from the voice; present: also a port in use, or
+--no-build with no build).
 `;
 
 class UsageError extends Error {}
 
-const COMMANDS = ["build", "serve", "check", "narrate"] as const;
+const COMMANDS = ["build", "serve", "check", "narrate", "present"] as const;
 type Command = (typeof COMMANDS)[number];
 
 function parse(argv: string[]) {
@@ -79,6 +92,7 @@ function parse(argv: string[]) {
         out: { type: "string" },
         port: { type: "string" },
         "no-watch": { type: "boolean" },
+        "no-build": { type: "boolean" },
         slide: { type: "string" },
         "dry-run": { type: "boolean" },
         all: { type: "boolean" },
@@ -96,8 +110,12 @@ function parse(argv: string[]) {
   if (!COMMANDS.includes(command as Command)) throw new UsageError(`unknown command "${command}"`);
   if (!deck) throw new UsageError(`${command}: missing <deck.yaml>`);
   if (rest.length) throw new UsageError(`unexpected arguments: ${rest.join(" ")}`);
-  if (command !== "serve" && (values.port !== undefined || values["no-watch"])) throw new UsageError("--port and --no-watch are for serve");
-  if (command === "serve" && values.out !== undefined) throw new UsageError("--out is for build and check (serve builds into <deck dir>/out/deck)");
+  if (command !== "serve" && command !== "present" && values.port !== undefined) throw new UsageError("--port is for serve and present");
+  if (command !== "serve" && values["no-watch"]) throw new UsageError("--no-watch is for serve");
+  if (command !== "present" && values["no-build"]) throw new UsageError("--no-build is for present");
+  if ((command === "serve" || command === "present") && values.out !== undefined) {
+    throw new UsageError(`--out is for build and check (${command} builds into <deck dir>/out/deck)`);
+  }
   if (command !== "check" && command !== "narrate" && values.slide !== undefined) throw new UsageError("--slide is for check and narrate");
   if (command === "narrate" && values.out !== undefined) throw new UsageError("--out is for build and check (narrate writes into meta.narration.audio)");
   if (command !== "narrate" && (values["dry-run"] || values.all || values.quota)) throw new UsageError("--dry-run, --all and --quota are for narrate");
@@ -115,8 +133,8 @@ function parse(argv: string[]) {
   }
   return {
     help: false as const, command: command as Command, deck: resolve(deck),
-    out: values.out === undefined ? undefined : resolve(values.out), port, watch: !values["no-watch"], slide: values.slide,
-    slides, all: !!values.all, dryRun: !!values["dry-run"], quota: !!values.quota,
+    out: values.out === undefined ? undefined : resolve(values.out), port, watch: !values["no-watch"], build: !values["no-build"],
+    slide: values.slide, slides, all: !!values.all, dryRun: !!values["dry-run"], quota: !!values.quota,
   };
 }
 
@@ -182,6 +200,25 @@ export async function deckMain(argv: string[]): Promise<number> {
       process.stdout.write(`${s.server.url}\n`);
       await interrupted();
       await s.stop();
+      return 0;
+    }
+    if (args.command === "present") {
+      const p = await presentDeck(args.deck, {
+        port: args.port,
+        build: args.build,
+        onBuild: (b) => {
+          report("present", b);
+          console.error(`anim deck present: ${summary(b)}`);
+        },
+      });
+      if (p.voice !== undefined) {
+        console.error(existsSync(join(p.voice, "manifest.json"))
+          ? `anim deck present: voice/ is ${p.voice}`
+          : `anim deck present: no manifest.json in ${p.voice} yet: the narration stays silent until anim deck narrate has made clips`);
+      }
+      process.stdout.write(`${p.url}\n`);
+      await interrupted();
+      await p.stop();
       return 0;
     }
     const b = await buildDeck(args.deck, args.out);
