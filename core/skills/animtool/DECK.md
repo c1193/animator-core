@@ -35,8 +35,9 @@ Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, clip
 no manifest entry could not be read), 2 error (a loader error names the slide and the field; narrate: also an unknown
 slide, a manifest that is not a JSON object, a missing key, a run stopped by the voice; present: a port in use, or
 `--no-build` with no build). Build, serve, check and present print their video clip lines and warnings on stderr;
-narrate prints its report, one line per clip, on stdout, and its notices, warnings and errors on stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck
-with video slides, or narration, needs ffmpeg.
+narrate prints its report, one line per clip, on stdout, and its notices, warnings and errors on stderr. A deck with
+Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck with video slides, or narration, needs
+ffmpeg.
 
 ## The deck folder
 
@@ -629,8 +630,11 @@ the hold on screen. The presenter popup gets a control room above the whole-slid
 needs attention, the volume, and the sentences of the clip being said. Clips play only in a page served over http
 with the audio folder at `voice/` beside it, as `anim deck present` and `anim deck serve` serve it: opened from a
 folder, or by `anim deck check`, the deck asks for nothing, and n or a only shows a note. The build gives the page a
-hash of each clip's text in the script as built, so an mp3 voiced from older words is never played: its hold stays
-silent, marked stale in the control room, until it is voiced again. A slide whose script does not parse is built without clips, with a warning.
+hash of each clip's words in the script as built (the narration lexicon applied), and a clip plays only when its
+manifest entry was voiced from those same words. So an mp3 voiced from older words is never played, nor one voiced
+from words newer than the build: its hold stays silent, marked stale in the control room, until the two agree again
+(voice the slide again, or build the deck again). A slide whose script does not parse is built without clips, with a
+warning.
 
 **Presenting a narrated deck.** Run the line below and open the URL it prints, `http://localhost:<port>/`, in Chrome
 on the same machine:
@@ -639,19 +643,33 @@ on the same machine:
 bun core/src/cli/anim.ts deck present project/<name>/deck.yaml
 ```
 
-It builds the deck into `<deck dir>/out/deck` first, every time, so the page carries the script as it stands now, then
-serves the build with the audio folder at `voice/`. The port is `--port`, else `meta.narration.port`, else 4173.
-`--no-build` serves the last build as it is (an error when there is none). There is no live reload. It reads no key and
-sends nothing to a voice: the clips are narrate's, and a deck with none yet is presented silent (stderr says so). A
-narrate run while it serves needs no restart of present: `voice/manifest.json` is never cached, and the page reads it
-at the first n or a that finds one and keeps it, so after a run reload the deck page (it comes back on the same hold)
-to hear the new clips. Only `localhost` or `127.0.0.1` at its own port is answered as the Host, so a page of another
-site cannot read the deck through a name pointed at this machine; and only GET and HEAD. A deck without
-`meta.narration` is served the same way, with nothing at `voice/`.
+It builds the deck into `<deck dir>/out/deck` first, each time it starts, so the page carries the script as it stands
+then, and serves the build with the audio folder at `voice/`. The port is `--port`, else `meta.narration.port`, else
+4173. `--no-build` serves the last build as it is (an error when there is none). There is no live reload. It reads no
+key and sends nothing to a voice: the clips are narrate's, and a deck with none yet is presented silent (stderr says
+so).
+
+**After a narrate run while it serves.** `voice/manifest.json` is never cached, but an open page keeps the manifest it
+read at the first n or a that found one, and the words it plays clips for are those of the build present made when it
+started. So:
+
+- **The run voiced changed words** (the script or the narration lexicon was edited since present started): stop
+  `anim deck present` and start it again, without `--no-build`, so the page is built with the new script. A reload
+  alone leaves those holds silent and marked stale.
+- **The run changed no words** (first clips, a missing clip, a new voice or new processing): reload the deck page. It
+  comes back on the same hold, with the new clips.
+
+Only `localhost` or `127.0.0.1` at its own port is answered as the Host, so a page of another site cannot read the deck
+through a name pointed at this machine; and only GET and HEAD. A deck without `meta.narration` is served the same way,
+with nothing at `voice/`.
 
 `anim deck serve` serves the audio folder at `voice/` too, so the narration can be tried while editing. It mounts the
 folder `meta.narration` named when serve started: restart serve after adding `meta.narration` or moving `audio`. What
-narrate writes there rebuilds nothing, except that the run that first creates the folder may set off one rebuild.
+narrate writes there rebuilds nothing, except that the run that first creates the folder may set off one rebuild. An
+edit of the script or the lexicon in the deck folder rebuilds and reloads the page like any other edit, so the page
+has the new words before narrate voices them; but a page that has read the manifest (n or a since it last loaded)
+keeps it, so reload the deck page after a narrate run to hear the new clips. Under `--no-watch` nothing is rebuilt:
+after changed words, restart serve, as for present.
 
 ## A deck's own code (`meta.runtime`)
 

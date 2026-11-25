@@ -30,7 +30,7 @@ Commands:
           meta.narration also gets its audio folder at voice/ (as meta.narration stood when serve started), so
           the narration can be tried while editing. narrate's writes there rebuild nothing, except that the run
           that first creates the folder may set off one rebuild.
-          Prints the URL and runs until Ctrl+C. Present with present or from the build folder, not from serve.
+          Prints the URL and runs until Ctrl+C. For the talk, use present or the build folder, not serve.
   check   Builds the deck into a temporary folder, opens it in Chrome and, at every hold of every slide, writes
           <out>/stills/<NN>-<id>-h<k>.png and audits the frame: text that overflows its box or the stage, text
           below 28 px or rules below 2 px on screen, text on text (the page frame included), fonts not loaded.

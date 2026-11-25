@@ -204,6 +204,14 @@ test("the port: the one given, else meta.narration.port; a port in use is an err
     const taken = await presentDeck(join(own, "deck.yaml"), { build: false }).then(() => "listened", (e: Error) => e.message);
     expect(taken).toStartWith(`cannot listen on 127.0.0.1:${port} `);
     expect(taken).toContain("Give another --port");
+    // the port given beats meta.narration.port: had the deck's own port won, this would try the taken one and throw
+    const given = await presentDeck(join(own, "deck.yaml"), { port: 0, build: false });
+    try {
+      expect(given.server.port).toBeGreaterThan(0);
+      expect(given.server.port).not.toBe(port);
+    } finally {
+      await given.stop();
+    }
   } finally {
     await p.stop();
   }
@@ -237,52 +245,53 @@ function spawnAnim(args: string[], keys: string) {
 
 test("anim deck present builds the narrated fixture, serves it silent before narrate and its clips after, one stdout line, exit 0 on SIGINT", async () => {
   const staged = await stageNarrated();
-  const keys = join(staged.dir, "no-keys"); // empty: nothing in this test may need a key
-  mkdirSync(keys);
-  const p = spawnAnim(["present", staged.deck, "--port", "0"], keys);
-  const reader = p.stdout.getReader();
-  const dec = new TextDecoder();
-  let stdout = "";
+  let p: ReturnType<typeof spawnAnim> | undefined;
   try {
-    while (!stdout.includes("\n")) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      stdout += dec.decode(value, { stream: true });
+    const keys = join(staged.dir, "no-keys"); // empty: nothing in this test may need a key
+    mkdirSync(keys);
+    p = spawnAnim(["present", staged.deck, "--port", "0"], keys);
+    const reader = p.stdout.getReader();
+    const dec = new TextDecoder();
+    let stdout = "";
+    try {
+      while (!stdout.includes("\n")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        stdout += dec.decode(value, { stream: true });
+      }
+      const url = stdout.split("\n")[0]!;
+      expect(url).toMatch(/^http:\/\/localhost:\d+\/$/);
+      const base = url.replace("localhost", "127.0.0.1");
+      const port = Number(new URL(url).port);
+
+      // built afresh into out/deck, with the narration runtime; no audio folder was made, and nothing was asked of a voice
+      const html = await (await fetch(base)).text();
+      expect(html).toContain("<title>Narrated fixture</title>");
+      expect(readFileSync(join(staged.dir, "out", "deck", "bundle.js"), "utf8")).toContain("deck-narration-style");
+      expect(existsSync(join(staged.dir, "narration"))).toBe(false);
+      const none = await fetch(`${base}voice/manifest.json`);
+      expect(none.status).toBe(404);
+      await none.text();
+      expect((await fetch(base, { headers: { Host: `evil.example:${port}` } })).status).toBe(403);
+
+      // narrate while the deck is presented (fake voice): the next manifest request gets the new one, and its clips play
+      const lines: string[] = [];
+      const noFetch = (async () => { throw new Error("no request may leave this test"); }) as unknown as typeof fetch;
+      const code = await narrate(staged.deck, {}, { out: (l) => lines.push(l), err: (l) => lines.push(l), provider: createFakeProvider(), credentialDir: keys, fetch: noFetch });
+      if (code !== 0) console.log(lines.join("\n"));
+      expect(code).toBe(0);
+      const m = await fetch(`${base}voice/manifest.json`);
+      expect(m.status).toBe(200);
+      expect(m.headers.get("cache-control")).toBe("no-store");
+      const manifest = (await m.json()) as Manifest;
+      expect(Object.keys(manifest)).toContain("welcome/1");
+      const mp3 = await fetch(`${base}voice/${manifest["welcome/1"]!.file}`, { headers: { Range: "bytes=0-1" } });
+      expect(mp3.status).toBe(206);
+      expect(mp3.headers.get("content-type")).toBe("audio/mpeg");
+      await mp3.arrayBuffer();
+    } finally {
+      p.kill("SIGINT");
     }
-    const url = stdout.split("\n")[0]!;
-    expect(url).toMatch(/^http:\/\/localhost:\d+\/$/);
-    const base = url.replace("localhost", "127.0.0.1");
-    const port = Number(new URL(url).port);
-
-    // built afresh into out/deck, with the narration runtime; no audio folder was made, and nothing was asked of a voice
-    const html = await (await fetch(base)).text();
-    expect(html).toContain("<title>Narrated fixture</title>");
-    expect(readFileSync(join(staged.dir, "out", "deck", "bundle.js"), "utf8")).toContain("deck-narration-style");
-    expect(existsSync(join(staged.dir, "narration"))).toBe(false);
-    const none = await fetch(`${base}voice/manifest.json`);
-    expect(none.status).toBe(404);
-    await none.text();
-    expect((await fetch(base, { headers: { Host: `evil.example:${port}` } })).status).toBe(403);
-
-    // narrate while the deck is presented (fake voice): the next manifest request gets the new one, and its clips play
-    const lines: string[] = [];
-    const noFetch = (async () => { throw new Error("no request may leave this test"); }) as unknown as typeof fetch;
-    const code = await narrate(staged.deck, {}, { out: (l) => lines.push(l), err: (l) => lines.push(l), provider: createFakeProvider(), credentialDir: keys, fetch: noFetch });
-    if (code !== 0) console.log(lines.join("\n"));
-    expect(code).toBe(0);
-    const m = await fetch(`${base}voice/manifest.json`);
-    expect(m.status).toBe(200);
-    expect(m.headers.get("cache-control")).toBe("no-store");
-    const manifest = (await m.json()) as Manifest;
-    expect(Object.keys(manifest)).toContain("welcome/1");
-    const mp3 = await fetch(`${base}voice/${manifest["welcome/1"]!.file}`, { headers: { Range: "bytes=0-1" } });
-    expect(mp3.status).toBe(206);
-    expect(mp3.headers.get("content-type")).toBe("audio/mpeg");
-    await mp3.arrayBuffer();
-  } finally {
-    p.kill("SIGINT");
-  }
-  try {
     expect(await p.exited).toBe(0);
     for (;;) {
       const { value, done } = await reader.read();
@@ -294,6 +303,9 @@ test("anim deck present builds the narrated fixture, serves it silent before nar
     expect(stderr).toContain("anim deck present: 4 slides + 1 in the appendix");
     expect(stderr).toContain(`anim deck present: no manifest.json in ${join(staged.dir, "narration", "th")} yet`);
   } finally {
+    // whichever assertion failed: present has stopped before its folder goes
+    if (p && p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
+    await p?.exited;
     staged.dispose();
   }
 }, 120_000);
