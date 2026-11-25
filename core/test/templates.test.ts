@@ -23,7 +23,12 @@
 // - every relative link in a scaffold doc resolves when read from project/<name>/: to a scaffold file under the name
 //   it gets on copy (project-CLAUDE.md lands as CLAUDE.md, gitignore as .gitignore), or into core/ or tools/, its
 //   #anchor included. No project folder is created: links are resolved by path alone;
-// - the project's CLAUDE.md points at exactly one PLAYBOOK.md, its own template's, and that file exists.
+// - the project's CLAUDE.md points at exactly one PLAYBOOK.md, its own template's, and that file exists;
+// - every file the presentation stage table names as an output (a backticked name in its Output column; prose such
+//   as "voice settings" or "clips" describes, and is skipped) is in the scaffold, under its scaffold name, or is
+//   written later by the deck tools (out/check/contact.png, out/check/deck.pdf, media/);
+// - scenes reach core only through scenes/core.ts, one line that re-exports core/src/deck/index.ts from
+//   project/<name>/scenes/, so moving a deck changes that line alone.
 // The help spawn is the one of core/test/skill.test.ts. The command regexes are its ones widened to a line wrap; when
 // A7 moves them into core/test/helpers/, this version is the one to keep.
 import { test, expect, beforeAll } from "bun:test";
@@ -528,6 +533,58 @@ test("the project's CLAUDE.md, read from project/<name>/, points at exactly one 
   const p = "../../core/templates/presentation/PLAYBOOK.md";
   expect(playbooksNamed(`[the playbook](${p}#2-working-rules), \`${p}\``, "project-CLAUDE.md")).toEqual([join(TEMPLATES, "presentation/PLAYBOOK.md")]);
   expect(playbooksNamed(`[the playbook](${p}); see PLAYBOOK.md`, "project-CLAUDE.md")).toHaveLength(2);
+});
+
+/** Stage-table outputs the scaffold cannot hold: what `anim deck check` and the demo recorder write in the project. */
+const GENERATED = new Set(["out/check/contact.png", "out/check/deck.pdf", "media/"]);
+/** Stage-table outputs stored in the scaffold under another name: the speech language is filled in on copy. */
+const SCAFFOLD_NAME = new Map([["notes.<speech>.yaml", "notes.speech.yaml"]]);
+/** The project files a cell of the stage table's Output column names: its backticked names. */
+const outputsIn = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
+/** What is wrong with an output the stage table names, for the scaffold folder `scaffold`, or null when the scaffold
+ *  holds it (a file, or a folder for a name ending in "/") or the deck tools write it. */
+function missingOutput(scaffold: string, name: string): string | null {
+  if (GENERATED.has(name)) return null;
+  const file = SCAFFOLD_NAME.get(name) ?? name;
+  return existsSync(join(scaffold, file)) ? null : `${name}: not in scaffold/${file === name ? "" : ` (as ${file})`}`;
+}
+
+test("every file the presentation stage table names as an output is in the scaffold, or is written by the deck tools", () => {
+  const md = readFileSync(join(ROOT, PLAYBOOK), "utf8");
+  const { head, rows } = table(md, /^\|\s*#\s*\|\s*Stage\s*\|/);
+  const col = head.indexOf("Output");
+  expect(col).toBeGreaterThan(1);
+  const named = [...new Set(rows.flatMap((r) => outputsIn(r[col] ?? "")))];
+  // found the outputs, not nothing: the method files, the decks, the scenes folder, the script
+  expect(named).toEqual(expect.arrayContaining([
+    "BRIEF.md", "OUTLINE.md", "STORYBOARD.md", "RULINGS.md", "PROGRESS.md", "DEMO-CONTRACT.md",
+    "deck.yaml", "dev-look.yaml", "scenes/", "notes.<speech>.yaml", "out/check/contact.png",
+  ]));
+  const sc = join(TEMPLATES, "presentation/scaffold");
+  expect(named.flatMap((n) => missingOutput(sc, n) ?? [])).toEqual([]);
+  // and the check refuses what it should
+  expect(missingOutput(sc, "NOPE.md")).toBe("NOPE.md: not in scaffold/");
+  expect(missingOutput(sc, "out/check/other.png")).toBe("out/check/other.png: not in scaffold/");
+  expect(missingOutput(sc, "BRIEF.md/")).toBe("BRIEF.md/: not in scaffold/"); // a file is not a folder
+});
+
+/** The module specifiers a TypeScript source imports or re-exports from (multi-line imports included). */
+const importsOf = (src: string) => [...src.matchAll(/^[ \t]*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/gm)].map((m) => m[1]!);
+
+test("the scaffold's scenes reach core only through scenes/core.ts, one line that re-exports the deck entry", () => {
+  const scenes = join(TEMPLATES, "presentation/scaffold/scenes");
+  const shim = readFileSync(join(scenes, "core.ts"), "utf8").replace(/\n$/, "");
+  expect(shim.split("\n")).toHaveLength(1);
+  expect(importsOf(shim)).toEqual(["../../../core/src/deck/index.ts"]);
+  expect(shim).toMatch(/^export \* from "[^"]+";/);
+  // read from project/<name>/scenes/, the specifier lands on core's deck entry
+  expect(resolve(dirname(landed("scenes/core.ts")), importsOf(shim)[0]!)).toBe(join(ROOT, "core/src/deck/index.ts"));
+  // every other scene imports ./core.ts and nothing else
+  const others = readdirSync(scenes).filter((f) => f.endsWith(".ts") && f !== "core.ts").sort();
+  expect(others).toContain("example.ts");
+  for (const f of others) expect([f, importsOf(readFileSync(join(scenes, f), "utf8"))]).toEqual([f, ["./core.ts"]]);
+  // the matcher sees a multi-line import and a re-export
+  expect(importsOf('import {\n  a,\n  type B,\n} from "./core.ts";\nexport { c } from "../x.ts";')).toEqual(["./core.ts", "../x.ts"]);
 });
 
 // ---- the presentation playbook ----------------------------------------------------------------------------------------

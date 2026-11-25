@@ -1,0 +1,39 @@
+# The look reference (playbook, stage 3): 2 to 4 sample slides in the candidate look, face and theme, so the owner
+# judges the look on real pixels before it is applied to a whole deck. Neutral, invented content only: this stage may
+# run beside the outline. Its sample scenes are the one exception to "no scene code before the storyboard".
+# The starter samples: a scene, a data slide and a flow. Replace them with the deck's kinds of slide once the outline
+# says what they are (a drawn diagram is a scene of its own). With the default look and no brand, one sheet is enough.
+# Same meta as deck.yaml, theme and brand included, but no notes. Check it, then read the sheet and the stills:
+#   bun core/src/cli/anim.ts deck check project/{{name}}/dev-look.yaml
+# The owner sees out/check/contact.png and two or three stills; the verdict is one line in RULINGS.md, and the
+# storyboard names this file as its look reference.
+
+meta:
+  title: "{{title}}, look reference"
+  aspect: "16:9"
+  lang: "{{lang}}"
+  # theme: theme.css
+
+slides:
+  - id: scene
+    scene: scenes/example.ts
+    tag: A scene
+    title: One idea, shown in two presses
+
+  - id: data
+    layout: stats
+    tag: A data slide
+    title: Three numbers, one point each
+    items:
+      - { value: 12, suffix: " weeks", label: From start to finish }
+      - { value: 40, suffix: "%", label: Less time on each request }
+      - { value: 3, label: Teams that share one view }
+
+  - id: flow
+    layout: timeline
+    tag: A flow
+    title: How a request moves
+    phases:
+      - { label: Ask, note: One short form }
+      - { label: Check, note: The system matches it }
+      - { label: Decide, note: A person says yes or no }

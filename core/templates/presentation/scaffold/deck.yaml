@@ -1,0 +1,71 @@
+# {{title}}: the deck. The format is DECK.md (core/skills/animtool/DECK.md); the method is the presentation playbook.
+# The controller (the session that dispatches the agents) owns this file. A scene agent edits only its scene and its
+# own dev deck (dev-<scene>.yaml), never this file.
+# OUTLINE.md, in its signed version, is the source of record: on any difference, this file is the one corrected.
+# Content rules kept (the brief's hard rules, copied from OUTLINE.md word for word):
+#   <never said> · <never shown> · <how clients, references and people are named> · <pricing>
+# Each slide's notes: a "Hold N:" paragraph for every hold, in the order of the presses, worded to be spoken. Other
+#   paragraphs ("Do not say: …", 'If asked "…": …') concern the slide as a whole and are not spoken.
+# budget: the slide's minutes in the outline; the presenter times the talk against them.
+# The four starter slides are invented placeholders: no content goes in before the storyboard is signed (playbook,
+# stage 4); then every slide comes from the outline and its card. Check from the animationTool root:
+#   bun core/src/cli/anim.ts deck check project/{{name}}/deck.yaml
+
+meta:
+  title: "{{title}}"
+  aspect: "16:9"
+  lang: "{{lang}}"
+  # Brand colours as deck tokens (DECK.md, Look and type), from the house pack when one is present:
+  # theme: theme.css
+  # The logo and footer, once the logo file is in assets/ (no logo comes with the scaffold):
+  # brand:
+  #   logo: assets/logo.svg
+  #   footer: "{{title}}"
+  # The script in the speech language, notes.{{speech}}.yaml: on when the speech language differs from the slides'.
+  # notes: { {{speech}}: notes.{{speech}}.yaml }
+
+slides:
+  # ---------------------------------------------------------------- 01 title (0:30)
+  - id: title
+    layout: title
+    title: "{{title}}"
+    kicker: A starter deck
+    subtitle: Every slide here is a placeholder until the outline is signed
+    budget: 0.5
+    notes: |
+      Hold 1: Good morning, and thank you for your time today.
+
+  # ---------------------------------------------------------------- 02 agenda (0:30)
+  - id: agenda
+    layout: agenda
+    title: What we will cover
+    items:
+      - { label: Where things stand today, minutes: 2 }
+      - { label: One change and what it brings, minutes: 3 }
+      - { label: What happens next, minutes: 2 }
+      - { label: Your questions, minutes: 3 }
+    budget: 0.5
+    notes: |
+      Hold 1: Four short parts, and the most time for your questions.
+
+  # ---------------------------------------------------------------- 03 example (2:00), scene: two holds
+  - id: example
+    scene: scenes/example.ts
+    tag: Example
+    title: One idea, shown in two presses
+    budget: 2
+    notes: |
+      Hold 1: This is where things stand today.
+
+      Hold 2: And this is where one change takes them.
+
+      Do not say: anything the outline does not say.
+
+  # ---------------------------------------------------------------- 04 end (0:30)
+  - id: end
+    layout: end
+    title: Thank you
+    lines: [Questions are welcome]
+    budget: 0.5
+    notes: |
+      Hold 1: Thank you. I am happy to take your questions.

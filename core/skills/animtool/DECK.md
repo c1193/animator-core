@@ -279,8 +279,10 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
 ```
 
 - **Imports:** only `core/src/deck/index.ts` (the whole kit, the slide types, `MOTION`, `FRAME`), by relative path.
-  gsap comes from `ctx.gsap` or the kit, never from `"gsap"`. Pictures: `import bell from "../assets/icons/bell.svg"`
-  gives the markup; a `.png`, `.webp` or `.jpg` import gives a URL, copied beside the bundle.
+  A project made from a template goes through its `scenes/core.ts`, a one-line re-export of the same entry: its
+  scenes import `./core.ts`, so moving the deck changes one line. gsap comes from `ctx.gsap` or the kit, never from
+  `"gsap"`. Pictures: `import bell from "../assets/icons/bell.svg"` gives the markup; a `.png`, `.webp` or `.jpg`
+  import gives a URL, copied beside the bundle.
 - **Pure:** the DOM is a function of timeline time. No `onUpdate`, timers, `requestAnimationFrame`, `Date` or
   `Math.random` (use the kit's `rng(seed)`), no DOM work at module top level (the build imports the module to read
   `texts`), no measuring the DOM: positions come from `ctx.content` and the kit's maths.

@@ -1,0 +1,8 @@
+# {{name}}: a private project repo. Build and check output and the encode cache are made again from the sources.
+out/
+cache/
+# the brief's own documents, kept beside the deck to read from: they stay out of git
+/ref/
+.DS_Store
+# the zone files Windows writes next to a downloaded file
+*:Zone.Identifier
