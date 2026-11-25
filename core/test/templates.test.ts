@@ -26,12 +26,13 @@
 // - the project's CLAUDE.md points at exactly one PLAYBOOK.md, its own template's, and that file exists;
 // - every file the presentation stage table names as an output (a backticked name in its Output column; prose such
 //   as "voice settings" or "clips" describes, and is skipped) is in the scaffold, under its scaffold name, or is
-//   written later by the deck tools (out/check/contact.png, out/check/deck.pdf, media/);
-// - scenes reach core only through scenes/core.ts, one line that re-exports core/src/deck/index.ts from
+//   written later by the deck tools (out/check/contact.png, out/check-look/contact.png, out/check/deck.pdf, media/);
+// - scenes reach core only through scenes/core.ts, one line that re-exports core/src/deck/index.ts (which exists) from
 //   project/<name>/scenes/, so moving a deck changes that line alone. Every kind of import counts (a side-effect or
 //   dynamic one too): a scene names ./core.ts and no other module.
-// The help spawn is the one of core/test/skill.test.ts. The command regexes are its ones widened to a line wrap; when
-// A7 moves them into core/test/helpers/, this version is the one to keep.
+// And in the root CLAUDE.md and README.md (read, never written here): every `bun core/src/cli/anim.ts …` command they
+// cite is in the live help with its flags, and every backticked core/ or tools/ path exists, as in the templates.
+// The help spawn is the one of core/test/skill.test.ts. The command regexes are its ones widened to a line wrap.
 import { test, expect, beforeAll } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -536,8 +537,9 @@ test("the project's CLAUDE.md, read from project/<name>/, points at exactly one 
   expect(playbooksNamed(`[the playbook](${p}); see PLAYBOOK.md`, "project-CLAUDE.md")).toHaveLength(2);
 });
 
-/** Stage-table outputs the scaffold cannot hold: what `anim deck check` and the demo recorder write in the project. */
-const GENERATED = new Set(["out/check/contact.png", "out/check/deck.pdf", "media/"]);
+/** Stage-table outputs the scaffold cannot hold: what `anim deck check` (the look deck's into out/check-look/) and the
+ *  demo recorder write in the project. */
+const GENERATED = new Set(["out/check/contact.png", "out/check-look/contact.png", "out/check/deck.pdf", "media/"]);
 /** Stage-table outputs stored in the scaffold under another name: the speech language is filled in on copy. */
 const SCAFFOLD_NAME = new Map([["notes.<speech>.yaml", "notes.speech.yaml"]]);
 /** The project files a cell of the stage table's Output column names: its backticked names. */
@@ -559,7 +561,7 @@ test("every file the presentation stage table names as an output is in the scaff
   // found the outputs, not nothing: the method files, the decks, the scenes folder, the script
   expect(named).toEqual(expect.arrayContaining([
     "BRIEF.md", "OUTLINE.md", "STORYBOARD.md", "RULINGS.md", "PROGRESS.md", "DEMO-CONTRACT.md",
-    "deck.yaml", "dev-look.yaml", "scenes/", "notes.<speech>.yaml", "out/check/contact.png",
+    "deck.yaml", "dev-look.yaml", "scenes/", "notes.<speech>.yaml", "out/check/contact.png", "out/check-look/contact.png",
   ]));
   const sc = join(TEMPLATES, "presentation/scaffold");
   expect(named.flatMap((n) => missingOutput(sc, n) ?? [])).toEqual([]);
@@ -581,8 +583,9 @@ test("the scaffold's scenes reach core only through scenes/core.ts, one line tha
   expect(shim.split("\n")).toHaveLength(1);
   expect(importsOf(shim)).toEqual(["../../../core/src/deck/index.ts"]);
   expect(shim).toMatch(/^export \* from "[^"]+";/);
-  // read from project/<name>/scenes/, the specifier lands on core's deck entry
+  // read from project/<name>/scenes/, the specifier lands on core's deck entry, and that file exists
   expect(resolve(dirname(landed("scenes/core.ts")), importsOf(shim)[0]!)).toBe(join(ROOT, "core/src/deck/index.ts"));
+  expect(existsSync(join(ROOT, "core/src/deck/index.ts"))).toBe(true);
   // every other scene imports ./core.ts and nothing else
   const others = readdirSync(scenes).filter((f) => f.endsWith(".ts") && f !== "core.ts").sort();
   expect(others).toContain("example.ts");
@@ -592,6 +595,42 @@ test("the scaffold's scenes reach core only through scenes/core.ts, one line tha
   expect(importsOf('import "../../../core/src/kit/x.ts";\nconst m = await import("./y.ts");\nrequire(\'z\');\nimport g from "gsap";'))
     .toEqual(["../../../core/src/kit/x.ts", "./y.ts", "z", "gsap"]);
   expect(importsOf("type T = typeof import(`./t.ts`);\nexport * from './w.ts';")).toEqual(["./t.ts", "./w.ts"]);
+});
+
+// ---- the root docs ----------------------------------------------------------------------------------------------------
+
+/** The published root docs that cite anim commands and core/ or tools/ paths. Read here, never written. */
+const ROOT_DOCS = ["CLAUDE.md", "README.md"];
+
+test("the root CLAUDE.md and README.md cite only real anim commands, with their flags, and real core/ and tools/ paths", () => {
+  const top = helpCommands();
+  const deck = deckCommands();
+  const use = usage();
+  const bad: string[] = [];
+  let commands = 0;
+  let flags = 0;
+  let paths = 0;
+  for (const f of ROOT_DOCS) {
+    const text = readFileSync(join(ROOT, f), "utf8");
+    for (const m of text.matchAll(ANIM_CMD)) {
+      commands++;
+      if (!top.has(m[1]!)) bad.push(`${f}:${lineAt(text, m.index!)} anim ${m[1]}`);
+    }
+    for (const m of text.matchAll(DECK_CMD)) if (!deck.has(m[1]!)) bad.push(`${f}:${lineAt(text, m.index!)} anim deck ${m[1]}`);
+    const r = badFlags(text, use);
+    flags += r.seen;
+    bad.push(...r.bad.map((b) => `${f}:${b}`));
+    for (const m of text.matchAll(/`((?:core|tools)\/[^`\s]*)`/g)) {
+      if (/[<>{}*]/.test(m[1]!)) continue; // a placeholder is not a path
+      paths++;
+      if (!existsSync(join(ROOT, m[1]!))) bad.push(`${f}:${lineAt(text, m.index!)} no such path: ${m[1]}`);
+    }
+  }
+  expect(bad).toEqual([]);
+  // found them, not nothing: README's video and deck commands with flags, both files' core/ paths
+  expect(commands).toBeGreaterThan(5);
+  expect(flags).toBeGreaterThan(2);
+  expect(paths).toBeGreaterThan(5);
 });
 
 // ---- the presentation playbook ----------------------------------------------------------------------------------------

@@ -5,7 +5,8 @@
 
 The content of the deck, slide by slide. It is the source of record: where this file and `deck.yaml` disagree, this
 file wins. Stage 2 of the [playbook](../../core/templates/presentation/PLAYBOOK.md#4-stage-2-outline): until the
-owner signs it off, nothing is drawn and `deck.yaml` gets no content.
+owner signs it off, nothing is drawn and `deck.yaml` gets no content. The one exception is the look reference: its
+samples, with neutral content in `dev-look.yaml`, may run beside the outline.
 
 ## Who reads what
 
@@ -66,7 +67,9 @@ minutes, and the form one of the legend's.
 
 # Backup
 
-Slides after the main deck, reached by number or the overview during Q&A.
+Slides after the main deck. In `deck.yaml` they are the `appendix:` slides
+([DECK.md, deck.yaml](../../core/skills/animtool/DECK.md#deckyaml)): reached by number or the overview during Q&A,
+with no page number.
 
 | NN | id | Title | Jump here when | Source |
 |---|---|---|---|---|

@@ -473,12 +473,12 @@ stills look right: check cannot see a picture that is merely ugly. A video slide
 
 ## Present
 
-Build, then open `<deck dir>/out/deck/index.html` in Chrome (`file://` works: everything is in the folder), or run
-`anim deck serve <deck.yaml> --no-watch` and open its URL. **From a second machine** (the one that presents): either
-copy the built folder there and open its `index.html` (it needs Chrome only), or have the repo there and run
-`anim deck serve <deck.yaml> --no-watch` on it (it rebuilds first, so it needs bun, uv for Thai, ffmpeg for clips; the
-clip cache is not in git, so the first build there encodes again). serve listens on 127.0.0.1 only: never point
-another machine at it.
+Present from the built folder: build, then open `<deck dir>/out/deck/index.html` in Chrome (`file://` works:
+everything is in the folder). `anim deck serve` is for editing, not for presenting. **From a second machine** (the one
+that presents): either copy the built folder there and open its `index.html` (it needs Chrome only), or have the repo
+there and run `anim deck build <deck.yaml>` on it (that needs bun, uv for Thai, ffmpeg for clips; the clip cache is
+not in git, so the first build there encodes again). serve listens on 127.0.0.1 only: never point another machine at
+it.
 
 The deck window goes on the shared screen; **P** opens the presenter popup (allow pop-ups for the page). Press P
 before F, never let the presenter cover the deck window, and share the deck window, never the one titled

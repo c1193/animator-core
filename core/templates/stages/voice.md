@@ -16,7 +16,7 @@ first full run, and a late fix costs a few clips, not a re-voice.
 | 3 | A/B on short clips (only when a setting is open) | the owner's pick by ear | the ear-gate clips |
 | 4 | Ear gate on about 4 slides | the owner's ok, words fixed | the full run |
 | 5 | Full run | every hold has its clip within time, re-voiced clips listed | the full listen |
-| 6 | Full listen, at least a day before the talk | the owner's ok | the rehearsal |
+| 6 | Full listen, with the slides, before the rehearsal | the owner's ok | the rehearsal |
 
 Steps 1 and 2 run side by side: the house pack is copied, the speaker note read and the lexicon started before
 drafting. Step 3's short A/B clips, made after the owner's rewrite, are the only clips allowed before the ear gate.
@@ -108,8 +108,8 @@ the rewritten script, never from the draft.
   clips against a sample of the owner's real speech (median pitch and pitch spread in semitones from a pitch
   tracker, loudness in LUFS, speech rate in characters per second). Find the setting that moves that number on one
   passage, then offer two or three values for the owner's ear. In one measured case neither the delivery tags nor the
-  stability setting moved the pitch, and the voice clone's similarity setting did. The measurement narrows the
-  choice; the ear decides.
+  stability setting moved the pitch, and the setting for how strongly the voice clone is applied did. The
+  measurement narrows the choice; the ear decides.
 - The chosen values go into the project config, or the house pack when they hold for every deck.
 
 ## Ear gate on about 4 slides
@@ -140,12 +140,13 @@ the whole deck.
 - Keep the approved audio. A take is not reproducible: with a low stability setting, the same text voiced again is
   a different read. Back up the audio of a presented deck outside git; core never commits narration audio.
 
-## Full listen at least a day before
+## Full listen, before the rehearsal
 
-The owner listens to the whole narration in order, with the slides, at least one day before the talk. Fixes found
-here land with a day to spare and go through the same steps: script or lexicon, the changed clips only, the
-owner's ear on the changed clips. Loudness is judged where the audience hears it: a level that sounds right in the
-room can be too loud through the meeting app, and the fix is the playback volume, not the files.
+The owner listens to the whole narration in order, with the slides, before the rehearsal, so that its fixes are in
+the build that is rehearsed; your template's playbook dates the rehearsal. Fixes found here go through the same
+steps: script or lexicon, the changed clips only, the owner's ear on the changed clips. Loudness is judged where the
+audience hears it: a level that sounds right in the room can be too loud through the meeting app, and the fix is
+the playback volume, not the files.
 
 Why this gate: on an earlier deck the full listen happened on the last day, so its fixes and re-voices landed after
 the planned freeze.
@@ -162,7 +163,8 @@ options. So:
   stripped before sending, so a tag edit changes nothing that is voiced;
 - a change to any voice setting re-voices everything;
 - a retake of a bad clip needs a change to the text sent, since the same text returns the cached take. On a model
-  that takes tags, changing one plain tag is the usual way; on any other model, change a word.
+  that takes tags, changing one plain tag is the usual way. On any other model the text sent must change too, and
+  the owner picks or approves that change: the owner's wording stands.
 
 Every fix that lands before the full run costs nothing or a few clips; that is why the gates come in this order.
 Re-voiced approved clips always go back to the owner's ear as a list.

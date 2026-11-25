@@ -1,6 +1,6 @@
 # {{title}}: the deck. The format is DECK.md (core/skills/animtool/DECK.md); the method is the presentation playbook.
-# The controller (the session that dispatches the agents) owns this file. A scene agent edits only its scene and its
-# own dev deck (dev-<scene>.yaml), never this file.
+# The lead (the session that dispatches the agents) owns this file. A scene agent edits only its scene and its own
+# dev deck (dev-<scene>.yaml), never this file.
 # OUTLINE.md, in its signed version, is the source of record: on any difference, this file is the one corrected.
 # Content rules kept (the brief's hard rules, copied from OUTLINE.md word for word):
 #   <never said> · <never shown> · <how clients, references and people are named> · <pricing>

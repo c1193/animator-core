@@ -1,6 +1,7 @@
 // The publish guard: nothing that names a client, the owner or a private project goes into a file this repo would
 // publish. It reads every tracked or untracked-but-not-ignored text file under core/, tools/ and .claude/, plus the
-// root CLAUDE.md and README.md, so a new doc is covered the day it lands. The word lists are in ./helpers/deny.ts:
+// published root files (CLAUDE.md, README.md, .mcp.json, package.json, .gitignore), so a new doc is covered the day
+// it lands. The word lists are in ./helpers/deny.ts:
 // the generic patterns are public, the client and owner words come from a private file that a public clone lacks.
 // Skipped: symlinks and directories (lstat), media and font files, any file with a NUL byte, vendored *.min.js, and
 // core/test/fixtures/skeleton/.hyperframes/ (rewritten by the skeleton render test on every run).
@@ -14,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { findHits, GENERIC_NAMES, loadDeny, type Deny } from "./helpers/deny.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url)); // animationTool root
-const SCOPE = ["core", "tools", ".claude", "CLAUDE.md", "README.md"];
+const SCOPE = ["core", "tools", ".claude", "CLAUDE.md", "README.md", ".mcp.json", "package.json", ".gitignore"];
 const SKIP_PREFIX = ["core/test/fixtures/skeleton/.hyperframes/"];
 const MEDIA = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|tiff?|psd|mp3|wav|ogg|oga|m4a|aac|flac|opus|mp4|m4v|mov|webm|mkv|avi|ttf|otf|woff2?|eot|pdf|zip|gz|tgz|xz|7z|wasm|bin)$/i;
 const VENDORED = /\.min\.js$/;
@@ -51,8 +52,10 @@ const scan = (deny: Deny) => textFiles().flatMap(({ path, text }) => findHits(te
 test("the guard reads the files a publish would carry, and skips what it should", () => {
   const paths = textFiles().map((f) => f.path);
   expect(paths.length).toBeGreaterThan(100); // listed something real, not nothing
-  for (const p of ["CLAUDE.md", "README.md", "core/skills/animtool/SKILL.md", "core/skills/animtool/DECK.md", "core/kit/STYLE.md",
-    "core/test/helpers/deny.ts", "core/test/publish-guard.test.ts"]) expect(paths).toContain(p);
+  for (const p of ["CLAUDE.md", "README.md", ".mcp.json", "package.json", ".gitignore", "core/skills/animtool/SKILL.md",
+    "core/skills/animtool/DECK.md", "core/kit/STYLE.md", "core/test/helpers/deny.ts", "core/test/publish-guard.test.ts"]) {
+    expect(paths).toContain(p);
+  }
   expect(paths.some((p) => p.startsWith("tools/"))).toBe(true);
   expect(paths.filter((p) => SKIP_PREFIX.some((s) => p.startsWith(s)) || VENDORED.test(p) || MEDIA.test(p))).toEqual([]);
 });
@@ -149,12 +152,18 @@ test("generic: a 20-character voice id assigned to voice / voice_id / voiceId is
   expect(hitsOf("    voice: " + id + "X")).toEqual([]); // 21 characters is not an id of this shape
 });
 
-test("generic: a home path with a user name is caught; a URL path is not", () => {
+test("generic: a home path with a user name is caught, as a file:// URL and on Windows too; a URL path is not", () => {
   expect(hitsOf("cd /ho" + "me/x/repo")).toEqual(["generic:home-path"]);
   expect(hitsOf("open /Us" + "ers/x/Desktop")).toEqual(["generic:home-path"]);
   expect(hitsOf("cp a /mnt/c/Us" + "ers/x/Downloads")).toEqual(["generic:home-path"]);
+  expect(hitsOf("open file:///ho" + "me/x/repo/out/deck/index.html")).toEqual(["generic:home-path"]);
+  expect(hitsOf("open file:///Us" + "ers/x/Desktop/deck/index.html")).toEqual(["generic:home-path"]);
+  expect(hitsOf("copy to C:\\Us" + "ers\\x\\Desktop")).toEqual(["generic:home-path"]); // one backslash, as typed
+  expect(hitsOf('{ "dir": "D:\\\\Us' + 'ers\\\\x\\\\deck" }')).toEqual(["generic:home-path"]); // escaped in JSON
+  expect(hitsOf("open C:/Us" + "ers/x/Desktop")).toEqual(["generic:home-path"]);
   expect(hitsOf("see https://freesound.org/home/ for the licence")).toEqual([]);
-  expect(hitsOf("a fixture at /home/<user>/ is a placeholder")).toEqual([]);
+  expect(hitsOf("a fixture at /home/<user>/ is a placeholder, so is file:///home/<user>/")).toEqual([]);
+  expect(hitsOf("C:\\Users\\<user>\\ and a server's \\\\host\\Users\\ share")).toEqual([]);
 });
 
 test("generic: an email address is caught, except noreply@ and the reserved example domains", () => {
@@ -167,18 +176,27 @@ test("generic: an email address is caught, except noreply@ and the reserved exam
   expect(hitsOf('import "@types/node"; react@18.3.1')).toEqual([]);
 });
 
-test("generic: the confidentiality marker in capitals is caught; non-confidential test text is not", () => {
+test("generic: the confidentiality marker in capitals or title case is caught; non-confidential test text is not", () => {
   expect(hitsOf("footer: " + "CONFIDENT" + "IAL")).toEqual(["generic:confidential"]);
+  expect(hitsOf("Garden club budget, " + "Confident" + "ial, do not forward")).toEqual(["generic:confidential"]);
   expect(hitsOf('source: "test fixture (non-confidential)"')).toEqual([]);
+  expect(hitsOf("Non-confidential: invented content only")).toEqual([]);
+  expect(hitsOf("confidence and " + "Confident" + "iality are other words")).toEqual([]);
 });
 
-test("generic: project/<name> with a real name is caught; placeholders and URL paths are not", () => {
+test("generic: project/<name> with a real name is caught; placeholders and URLs with a scheme are not", () => {
   expect(hitsOf("see `project/" + "acme-pitch/deck.yaml`")).toEqual(["generic:project-name"]);
   expect(hitsOf("bun ../../project/" + "acme/build.ts")).toEqual(["generic:project-name"]);
+  expect(hitsOf("animationTool/project/" + "acme/deck.yaml")).toEqual(["generic:project-name"]); // a folder before it
+  expect(hitsOf("cd ~/repo/project/" + "acme/x")).toEqual(["generic:project-name"]);
   expect(hitsOf("bun core/src/cli/anim.ts deck build project/<name>/deck.yaml")).toEqual([]);
   expect(hitsOf("project/{{name}}/CLAUDE.md, `project/${name}`, workspaces: [\"core\", \"project/*\"]")).toEqual([]);
   expect(hitsOf("the invented project/example/deck.yaml")).toEqual([]);
   expect(hitsOf("| pytest | https://pypi.org/project/pytest/9.2.0/ |")).toEqual([]);
+  // the real URLs of core/LICENSES.md pass (found some, not nothing)
+  const urls = readFileSync(join(ROOT, "core/LICENSES.md"), "utf8").split("\n").filter((l) => /:\/\/\S*\/project\/\w/.test(l));
+  expect(urls.length).toBeGreaterThan(0);
+  expect(urls.flatMap(hitsOf)).toEqual([]);
 });
 
 test("a hit names the line and the pattern, never the matched text", () => {

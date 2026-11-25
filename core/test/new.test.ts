@@ -4,8 +4,8 @@
 // Checked: the placeholders are gone and filled in (a title with quotes, "#", ": " and Thai survives the yaml), the
 // neutral names are renamed, the project's CLAUDE.md points at exactly one PLAYBOOK.md, scenes/core.ts resolves to
 // the deck entry, the decks load, the starter scene mounts with one hold per step, the second-language notes file
-// comes only with a second speech language, and every refusal (Review Focus 3: a folder that is not empty, `../x`, a
-// name with spaces; and an unknown, reserved or shared template) exits 2 with nothing written.
+// comes only with a second speech language, and every refusal (a folder that is not empty, `../x`, a name with
+// spaces, a title of more than one line; an unknown, reserved or shared template) exits 2 with nothing written.
 import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -95,7 +95,7 @@ test("scaffold writes every scaffold file under its live name, placeholders fill
   const r = await scaffold({ template: "presentation", name: "trial", root, date: DATE });
   expect(r.dir).toBe(join(root, "project", "trial"));
   expect(r.files).toEqual(expectedFiles(null));
-  expect(tree(r.dir).filter((p) => lstatSync(join(r.dir, p)).isFile())).toEqual(r.files);
+  expect(tree(r.dir).filter((p) => lstatSync(join(r.dir, p)).isFile()).sort()).toEqual(r.files);
   // renamed on copy: no neutral name is left, the live ones are there
   for (const f of ["CLAUDE.md", ".gitignore", "deck.yaml", "scenes/core.ts", "scenes/example.ts"]) expect(r.files).toContain(f);
   for (const f of ["project-CLAUDE.md", "gitignore", "notes.speech.yaml"]) expect(r.files).not.toContain(f);
@@ -228,6 +228,9 @@ test("refusals exit 2 with the reason, and leave the disk as it was", async () =
     [["presentation", "x", "--speech", "../th"], /--speech "\.\.\/th" is not a language code/],
     [["presentation", "x", "--title", "two\nlines"], /--title must be one line/],
     [["presentation", "x", "--title", " "], /--title must be one line/],
+    [["presentation", "x", "--title", "next\u0085line"], /--title must be one line/],
+    [["presentation", "x", "--title", "line\u2028separator"], /--title must be one line/],
+    [["presentation", "x", "--title", "paragraph\u2029separator"], /--title must be one line/],
     [["presentation"], /missing <name>/],
     [[], /missing <template>/],
     [["presentation", "x", "extra"], /unexpected arguments: extra/],

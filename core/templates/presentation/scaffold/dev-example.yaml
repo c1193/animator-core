@@ -1,6 +1,6 @@
 # The "example" scene on its own, for the agent that builds it. Make one per scene, dev-<scene>.yaml, with that
 # slide's id, scene and title copied from deck.yaml. An agent edits only its scene and its dev deck; deck.yaml belongs
-# to the controller.
+# to the lead.
 # deck.yaml's meta (aspect, lang, and theme and brand once they are set) with a title of its own, but no notes: the
 # notes file names every slide of the deck, and this deck holds one. Check it into a folder of its own, so agents
 # that run in parallel never remove each other's stills:
@@ -11,6 +11,9 @@ meta:
   aspect: "16:9"
   lang: "{{lang}}"
   # theme: theme.css
+  # brand:
+  #   logo: assets/logo.svg
+  #   footer: "{{title}}"
 
 slides:
   - id: example

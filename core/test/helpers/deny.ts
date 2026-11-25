@@ -7,7 +7,8 @@
 // Private file format: one JS regex source per line, compiled with the `i` flag; `#` starts a comment line; blank
 // lines are skipped. Latin abbreviations need \b or they flood; Thai has no word boundary, so Thai terms match as
 // substrings (keep them specific: the full compound, not a common word inside it).
-// Failures are reported as file:line plus the list and pattern index, never the matched text or the term itself.
+// Failures are reported as file:line plus the pattern: generic:<name> for a generic one, private#<n> for a line of the
+// private file. Never the matched text or the term itself.
 // This file is scanned by the guard too: no pattern below spells out a word it would match.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -27,19 +28,22 @@ export const GENERIC_NAMES = ["voice-id", "home-path", "email", "confidential", 
 const GENERIC: RegExp[] = [
   // a 20-character voice id assigned to voice / voice_id / voiceId, as yaml, code or JSON ("voice": "…")
   /\bvoice(?:_?id)?["']?\s*[:=]\s*["']?[A-Za-z0-9]{20}\b/i,
-  // a home folder with a user name: /home/<user>/, /Users/<user>/, also under /mnt/<drive>; not inside a URL path
-  /(?<![\w./])(?:\/mnt\/[a-z])?\/(?:home|Users)\/[A-Za-z][\w.-]*\//,
+  // a home folder with a user name: /home/<user>/, /Users/<user>/, also under /mnt/<drive> or after file://; and a
+  // Windows user folder (drive letter, colon, Users, the user), with one backslash or two (as escaped in a string).
+  // Not inside a URL path: a word character, "." or "/" right before the slash lets it pass, file:// aside.
+  /(?<![\w./])(?:\/mnt\/[a-z])?\/(?:home|Users)\/[A-Za-z][\w.-]*\/|\bfile:\/\/(?:\/mnt\/[a-z])?\/(?:home|Users)\/[A-Za-z][\w.-]*\/|(?<!\w)[A-Za-z]:\\{1,2}Users\\{1,2}[A-Za-z][\w.-]*\\/,
   // an email address, except noreply@ and the reserved example domains (example.com, example.org, *.example).
   // The domain is captured whole (lookahead + backreference), so a shorter match cannot slip past the allowances.
   /(?<![\w.%+-])(?!noreply@)[\w.%+-]+@(?=((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}))\1(?![\w-])(?<!\.example)(?<![@.]example\.(?:com|org))/,
-  // the confidentiality marker in capitals (the lowercase "non-confidential" of the test fixtures is fine);
-  // the class keeps this source from matching itself
-  /\bCONFIDENTIA[L]\b/,
-  // project/<name> with a real name. Placeholders pass (<name>, {{name}}, ${name}, *, example). So does a URL path
-  // (a word character or "-" right before the slash, or a scheme before it); a relative path that climbs ("../")
-  // into the project folder is still caught. The long lookbehinds come after the literal, so a long minified line
+  // the confidentiality marker as a word of its own, in capitals or with a capital first letter. Case-sensitive, so
+  // the lowercase "non-confidential" of the test fixtures is fine, capitalised as "Non-confidential" too; the
+  // classes keep this source from matching itself
+  /\bCONFIDENTIA[L]\b|\bConfidentia[l]\b/,
+  // project/<name> with a real name. Placeholders pass (<name>, {{name}}, ${name}, *, example). So does a URL with a
+  // scheme (https://host/project/…). Any folder path into a project folder is caught: ../project/<name>,
+  // <dir>/project/<name>, ~/repo/project/<name>. The long lookbehind comes after the literal, so a long minified line
   // is not scanned backwards at every position.
-  /(?<![\w.-])project\/(?<![\w-]\/project\/)(?<!:\/\/\S*project\/)(?!example\b)[A-Za-z0-9][\w.-]*/,
+  /(?<![\w.-])project\/(?<!:\/\/\S*project\/)(?!example\b)[A-Za-z0-9][\w.-]*/,
 ];
 
 /** The generic list, and the private list when its file exists. A private line that is not a valid regex throws,

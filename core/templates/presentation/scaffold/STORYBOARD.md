@@ -1,8 +1,8 @@
 # Storyboard: {{title}}
 
-> Built from OUTLINE v<N> · look reference: `dev-look.yaml` (its sheet `out/check/contact.png`, the verdict in
-> `RULINGS.md`) · forms: scene 0 / layout 0 (bullets on at most 3) / diagram 0 / clip 0 / screenshot 0 · status:
-> draft (signed <date> once every card is ticked)
+> Built from OUTLINE v`<N>` · look reference: `dev-look.yaml` (its sheet `out/check-look/contact.png`, the verdict
+> in `RULINGS.md`) · forms: scene 0 / layout 0 (bullets on at most 3) / diagram 0 / clip 0 / screenshot 0 · status:
+> draft (signed `<date>` once every card is ticked)
 
 Stage 4 of the [playbook](../../core/templates/presentation/PLAYBOOK.md#6-stage-4-storyboard): what every key press
 will show, in words, before any scene is built. Text cards only, one per slide of the signed outline, no pictures.
@@ -31,7 +31,7 @@ Idea: <the idea or the picture, in one line>
 1. <what the audience sees after the first press, in plain words>
 2. <after the second press>
 Open: <a question for the owner, or none>
-Owner: [ ] ok  [ ] change:
+Owner: [ ] ok [ ] change:
 
 > Builder (AI only)
 > - Moves: per hold, what moves to get there; one hero action per step; a camera move ends still

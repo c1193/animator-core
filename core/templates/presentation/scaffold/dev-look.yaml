@@ -3,10 +3,10 @@
 # run beside the outline. Its sample scenes are the one exception to "no scene code before the storyboard".
 # The starter samples: a scene, a data slide and a flow. Replace them with the deck's kinds of slide once the outline
 # says what they are (a drawn diagram is a scene of its own). With the default look and no brand, one sheet is enough.
-# deck.yaml's meta, theme and brand included, with a title of its own, but no notes. Check it, then read the sheet and
-# the stills:
-#   bun core/src/cli/anim.ts deck check project/{{name}}/dev-look.yaml
-# The owner sees out/check/contact.png and two or three stills; the verdict is one line in RULINGS.md, and the
+# deck.yaml's meta, theme and brand included, with a title of its own, but no notes. Check it into a folder of its
+# own (a full check of deck.yaml never overwrites the look sheet), then read the sheet and the stills:
+#   bun core/src/cli/anim.ts deck check project/{{name}}/dev-look.yaml --out project/{{name}}/out/check-look
+# The owner sees out/check-look/contact.png and two or three stills; the verdict is one line in RULINGS.md, and the
 # storyboard names this file as its look reference.
 
 meta:
@@ -14,6 +14,9 @@ meta:
   aspect: "16:9"
   lang: "{{lang}}"
   # theme: theme.css
+  # brand:
+  #   logo: assets/logo.svg
+  #   footer: "{{title}}"
 
 slides:
   - id: scene

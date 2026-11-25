@@ -5,7 +5,8 @@
 //           narration move into deck/; assets/ for the icon fetch and cache). Anything else fails with file:line and the
 //           specifier: spec/, timing/, captions/, the rest of render/, check/, media/, sfx/, cli/, eval/, or a path
 //           outside core/src.
-//   rule 2  nothing under core/src/{spec,timing,captions}/** imports anything under deck/.
+//   rule 2  nothing in the video pipeline imports anything under deck/: core/src/{spec,timing,captions,render}/**,
+//           render/hyperframes.ts aside (the one render module the deck may import, so it is shared, not pipeline).
 //   rule 3  nothing under core/src/kit/** imports anything under deck/ (the kit is the look both engines share).
 // The rules cover direct edges only. Shared modules type-import the pipeline today: runtime/types.ts,
 // runtime/safe-area.ts and runtime/captions-layer.ts import spec and captions types, tts/* imports spec types,
@@ -24,8 +25,12 @@ const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 
 /** Where an edge leaving deck/ may land: a shared directory (anything under it) or a shared file. Paths under core/src. */
 const DECK_MAY_REACH = ["kit", "runtime", "thai", "audio", "tts", "util", "assets", "credentials.ts", "render/hyperframes.ts"];
-/** The video pipeline that must never import deck/. */
-const PIPELINE = ["spec", "timing", "captions"];
+/** The video pipeline that must never import deck/: these directories, less the shared files in PIPELINE_SHARED. */
+const PIPELINE = ["spec", "timing", "captions", "render"];
+/** Files under PIPELINE that the deck may import (they are on DECK_MAY_REACH): shared, not pipeline. */
+const PIPELINE_SHARED = ["render/hyperframes.ts"];
+/** `rel` (a path under core/src) is part of the video pipeline. */
+const inPipeline = (rel: string) => PIPELINE.some((p) => under(rel, p)) && !PIPELINE_SHARED.some((p) => under(rel, p));
 
 /** A relative specifier after from / import / import( / require(, with its 1-based line. */
 const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*(["'])(\.\.?\/[^"'\n]*)\1/g;
@@ -60,8 +65,12 @@ test("rule 1: an edge leaving core/src/deck reaches only a shared module", () =>
   expect(leavingDeck.filter((e) => !DECK_MAY_REACH.some((p) => under(e.to, p))).map(show)).toEqual([]);
 });
 
-test("rule 2: spec, timing and captions never import deck", () => {
-  expect(ALL.filter((e) => PIPELINE.some((p) => under(e.from, p)) && under(e.to, "deck")).map(show)).toEqual([]);
+test("rule 2: spec, timing, captions and render (render/hyperframes.ts aside) never import deck", () => {
+  expect(ALL.filter((e) => inPipeline(e.from) && under(e.to, "deck")).map(show)).toEqual([]);
+  // the pipeline side is what it says: every render module but the shared one, and nothing outside the four
+  expect(["spec/load.ts", "timing/build.ts", "captions/chunk.ts", "render/plan.ts", "render/write.ts"].every(inPipeline)).toBe(true);
+  expect(["render/hyperframes.ts", "deck/browser.ts", "kit/util.ts", "cli/anim.ts", "renderer.ts"].some(inPipeline)).toBe(false);
+  expect(PIPELINE_SHARED.every((f) => DECK_MAY_REACH.includes(f) && existsSync(join(SRC, f)))).toBe(true);
 });
 
 test("rule 3: the kit never imports deck", () => {

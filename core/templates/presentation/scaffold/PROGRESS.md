@@ -1,8 +1,8 @@
 # Progress: {{title}}
 
 Template: {{template}} ([playbook](../../core/templates/presentation/PLAYBOOK.md#0-pipeline-at-a-glance)) · project
-`{{name}}` · scaffolded {{date}} · brief received: <date> · outline: v0 · deck built: <date> · the talk: <date, time,
-time zone>
+`{{name}}` · scaffolded {{date}} · brief received: `<date>` · outline: v0 · deck built: `<date>` · the talk:
+`<date, time, time zone>`
 
 The state of record, together with git log. A fresh session resumes from this file alone, so RESUME HERE is kept true
 at every stop. Dates and times come from the system clock.
@@ -16,7 +16,7 @@ owner's yes, with its row in `RULINGS.md`.
 |---|---|---|---|---|
 | 1 | Brief intake | open |  | `BRIEF.md` |
 | 2 | Outline | not started |  | `OUTLINE.md` (signed version) |
-| 3 | Look reference | not started |  | `dev-look.yaml`, `out/check/contact.png` |
+| 3 | Look reference | not started |  | `dev-look.yaml`, `out/check-look/contact.png` |
 | 4 | Storyboard | not started |  | `STORYBOARD.md` |
 | 5 | Build | not started |  | `deck.yaml`, `out/check/contact.png`, `out/check/deck.pdf` |
 | 6 | Demo clips (optional) | not started |  | `DEMO-CONTRACT.md`, `media/` |

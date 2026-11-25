@@ -27,8 +27,9 @@ const RESERVED = ["explainer", "story-clip"];
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 /** A language code, the shape the deck loader takes as a key of meta.notes (core/src/deck/spec.ts): en, th, zh-Hant. */
 const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
-/** The slides' language when --lang is not given: Thai, the first speech language. */
-export const DEFAULT_LANG = "th";
+/** The slides' language when --lang is not given: English, the language of the starter deck's text (a Thai deck
+ *  passes --lang th). */
+export const DEFAULT_LANG = "en";
 /** Scaffold files stored under a neutral name, at the top of scaffold/, and the names they get on copy. */
 const RENAMES: Record<string, string> = { "project-CLAUDE.md": "CLAUDE.md", gitignore: ".gitignore" };
 /** The second-language notes file of a scaffold, written as notes.<speech>.yaml when speech and lang differ. */
@@ -40,8 +41,9 @@ const TOKEN = /\{\{(name|title|date|template|lang|speech)\}\}/g;
 /** Files copied as they are: media and fonts (any file with a NUL byte is too). */
 const BINARY = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|mp3|wav|ogg|m4a|aac|flac|mp4|m4v|mov|webm|ttf|otf|woff2?|pdf|zip|gz)$/i;
 const YAML = /\.ya?ml$/;
-/** A line break or another control character: a title is one line. */
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/** A line break or another control character: a title is one line. The ASCII controls, DEL, the controls from U+0080
+ *  to U+009F (U+0085, the next-line character, among them), and the line and paragraph separators U+2028, U+2029. */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 export interface ScaffoldOpts {
   template: string;

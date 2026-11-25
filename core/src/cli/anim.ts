@@ -38,7 +38,7 @@ import { alignedCharTimes, spokenText } from "../tts/spoken.ts";
 import type { CachedAudio } from "../tts/types.ts";
 import { mapLimit, settleAll } from "../util/map-limit.ts";
 
-const HELP = `anim: build, check and render a video from video.yaml
+const HELP = `anim: videos from video.yaml (build, check, render), live decks from deck.yaml, new projects from a template
 
 Usage:
   anim build  <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]]
