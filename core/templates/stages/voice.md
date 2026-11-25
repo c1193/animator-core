@@ -2,23 +2,26 @@
 
 A stage shared by every template whose output speaks. It is written once here and linked from each template's
 playbook. This file is the method: the order, the gates and what to check. The file formats and the commands come
-with the narration tools (see the presentation playbook, voice stage).
+with the narration tools (see your template's playbook, script and voice stages).
 
-Reader: a session at the script or voice stage, with a fresh context. Goal: the owner hears his own words in the
+Reader: a session at the script or voice stage, with a fresh context. Goal: the owner hears their own words in the
 first full run, and a late fix costs a few clips, not a re-voice.
 
 ## Order and gates
 
 | # | Step | Gate | Must not exist before the gate |
 |---|---|---|---|
-| 1 | Script for the ear: the AI drafts, the owner rewrites | the owner says his rewrite is done | any audio of any kind |
-| 2 | Voice settings and lexicon in the project | settings copied or chosen, lexicon started | a clip of this deck |
+| 1 | Script for the ear: the AI drafts, the owner rewrites | the owner says the rewrite is done | any audio of any kind |
+| 2 | Voice settings and lexicon in the project | settings copied (or marked open for A/B), lexicon started | the ear-gate clips |
 | 3 | A/B on short clips (only when a setting is open) | the owner's pick by ear | the ear-gate clips |
 | 4 | Ear gate on about 4 slides | the owner's ok, words fixed | the full run |
 | 5 | Full run | every hold has its clip within time, re-voiced clips listed | the full listen |
 | 6 | Full listen, at least a day before the talk | the owner's ok | the rehearsal |
 
-A gate held by the owner is an explicit yes from him, recorded with its date in RULINGS.md.
+Steps 1 and 2 run side by side: the house pack is copied, the speaker note read and the lexicon started before
+drafting. Step 3's short A/B clips, made after the owner's rewrite, are the only clips allowed before the ear gate.
+
+A gate held by the owner is an explicit yes, recorded with its date in RULINGS.md.
 
 ## Script for the ear
 
@@ -36,24 +39,26 @@ in the order the screen reveals it. The draft is a structure, not prose to polis
 - **Delivery directions** (audio tags, for the models that take them; see `core/src/tts/spoken.ts`) are part of the
   text sent. Keep them plain words about manner (`[calm]`). A tag that reads like a phrase can be spoken aloud.
   Flatness is a voice setting, not a tag (see A/B below).
-- **Pauses** come from a line break or a gap between clips. A pause tag was mostly ignored in a measured test.
+- **Pauses** come from a gap between clips: a new hold, or a cue block on a video slide (the part of its script
+  that waits on a caption). A line break inside a hold is joined into the same take, and a pause tag was mostly
+  ignored in a measured test.
 - **A speaker's own pattern.** When the voice should sound like a particular person, draft from a note of how that
   person talks: made from a recording of them speaking unscripted, transcribed, with their connectives, particles
   and fillers counted. The note lives in the project or a private house pack, never in core.
 
-The owner then rewrites the draft in his own words on the text-first script page (see the presentation playbook,
-voice stage), or in the file itself.
+The owner then rewrites the draft in their own words on the text-first script page (see your template's playbook,
+script stage), or in the file itself.
 
-- **His wording stands.** When it no longer matches the slide or the sources (a rounded figure, a dropped detail, a
-  softer commitment), report each mismatch once, as one list, and leave it. Never correct it back to the source and
-  never polish it again.
-- **The gate:** he says the rewrite is done, recorded with its date in RULINGS.md. Only then is any audio made: no
-  sample clip of a draft line, no test take.
+- **The owner's wording stands.** When it no longer matches the slide or the sources (a rounded figure, a dropped
+  detail, a softer commitment), report each mismatch once, as one list, and leave it. Never correct it back to the
+  source and never polish it again.
+- **The gate:** the owner says the rewrite is done, recorded with its date in RULINGS.md. Only then is any audio
+  made: no sample clip of a draft line, no test take.
 - **The holds freeze with it.** A scene that gains or loses a press after the script exists puts the script out of
   step. Fix the script, and have the owner read the changed hold, before it is voiced.
 
-Why this gate: on an earlier deck the owner reworded holds himself after the full run. Every reworded hold was paid
-for twice, its approved take was thrown away, and the edits landed the day before the talk.
+Why this gate: on an earlier deck the owner reworded holds in their own words only after the full run. Every
+reworded hold was paid for twice, its approved take was thrown away, and the edits landed the day before the talk.
 
 ## Where voice settings live
 
@@ -88,7 +93,7 @@ The lexicon maps a written term to the text the voice is sent. The written form 
   short after that (an entry cannot tell a first mention). One spoken form per name for the whole deck: the name the
   audience itself uses, not a short form it never says.
 - **The ear judges pronunciation.** Speech-to-text writes a term as it is spelled, whatever the voice said, and
-  hears no tone or accent. A word the owner flagged is confirmed by his ear, in its sentence.
+  hears no tone or accent. A word the owner flagged is confirmed by the owner's ear, in its sentence.
 - **One rule, everywhere.** When the owner fixes one word, ask whether the same rule holds for similar words, and
   apply it across the script at once.
 
@@ -98,11 +103,11 @@ Only when a setting is open: a new voice, a new model, or the owner says the voi
 the rewritten script, never from the draft.
 
 - Short clips of the same passage, one setting changed per clip, named by what changed.
-- The owner picks by ear. His words go into RULINGS.md as he said them, with the clip he picked.
+- The owner picks by ear. The owner's words go into RULINGS.md as said, with the clip picked.
 - **Measure to turn a word into a parameter.** "Flatter", "less performed", "too loud", "too fast": measure the
   clips against a sample of the owner's real speech (median pitch and pitch spread in semitones from a pitch
   tracker, loudness in LUFS, speech rate in characters per second). Find the setting that moves that number on one
-  passage, then offer two or three values for his ear. In one measured case neither the delivery tags nor the
+  passage, then offer two or three values for the owner's ear. In one measured case neither the delivery tags nor the
   stability setting moved the pitch, and the voice clone's similarity setting did. The measurement narrows the
   choice; the ear decides.
 - The chosen values go into the project config, or the house pack when they hold for every deck.
@@ -112,11 +117,11 @@ the rewritten script, never from the draft.
 Before the full run, voice about 4 slides that cover the hard cases: the opening, a slide with figures, the slide
 densest in foreign terms or names, and a video slide if there is one.
 
-- The owner listens on his own machine. Collect every point in one round: words, names, delivery, fillers, length,
-  loudness.
-- Fix words in the lexicon, wording in the script (his rewrite rules still hold), delivery in the settings. Then
-  give him the changed words in their sentences, as a short list, not the whole set again.
-- His ok is the go for the full run, recorded in RULINGS.md.
+- The owner listens on their own machine. Collect every point in one round: words, names, delivery, fillers,
+  length, loudness.
+- Fix words in the lexicon, wording in the script (the rewrite rules above still hold), delivery in the settings.
+  Then give the owner the changed words in their sentences, as a short list, not the whole set again.
+- The owner's ok is the go for the full run, recorded in RULINGS.md.
 
 Why this gate: a word fixed after the full run re-voices every clip that holds it; at 4 slides it costs a few
 clips. On an earlier deck most points at this gate were foreign words read oddly, and each rule then held across
@@ -131,31 +136,33 @@ the whole deck.
 - Aids, when the project has them: a speech-to-text round trip that looks for every number and id the script says
   (weak on pronunciation, see the lexicon), a search for a tag spoken aloud, and a flag on clips far from the median
   pitch. They point the owner's ear at a clip; they never replace it.
-- Hand the owner a list: re-voiced approved clips, flagged clips, and the words only his ear can settle.
+- Hand the owner a list: re-voiced approved clips, flagged clips, and the words only the owner's ear can settle.
 - Keep the approved audio. A take is not reproducible: with a low stability setting, the same text voiced again is
   a different read. Back up the audio of a presented deck outside git; core never commits narration audio.
 
 ## Full listen at least a day before
 
 The owner listens to the whole narration in order, with the slides, at least one day before the talk. Fixes found
-here land with a day to spare and go through the same steps: script or lexicon, the changed clips only, his ear on
-the changed clips. Loudness is judged where the audience hears it: a level that sounds right in the room can be too
-loud through the meeting app, and the fix is the playback volume, not the files.
+here land with a day to spare and go through the same steps: script or lexicon, the changed clips only, the
+owner's ear on the changed clips. Loudness is judged where the audience hears it: a level that sounds right in the
+room can be too loud through the meeting app, and the fix is the playback volume, not the files.
 
 Why this gate: on an earlier deck the full listen happened on the last day, so its fixes and re-voices landed after
 the planned freeze.
 
 ## Cost of re-voicing
 
-Core's voice cache (`core/src/tts/cache.ts`) keys a take by the exact text sent (after the lexicon, tags included)
-plus the voice fields: provider, model, voice, style and options. So:
+Core's voice cache (`core/src/tts/cache.ts`) keys a take by the exact text sent (after the lexicon, with tags only
+on a model that takes them; see `core/src/tts/spoken.ts`) plus the voice fields: provider, model, voice, style and
+options. So:
 
 - a changed line pays for that line only;
 - a lexicon entry pays for every clip that holds the term;
-- a tag edit is a text change: a new paid take;
+- on a model that takes tags, a tag edit is a text change: a new paid take. On any other model the tags are
+  stripped before sending, so a tag edit changes nothing that is voiced;
 - a change to any voice setting re-voices everything;
-- a retake of a bad clip needs a text change (changing one plain tag is the usual way): the same text returns the
-  cached take.
+- a retake of a bad clip needs a change to the text sent, since the same text returns the cached take. On a model
+  that takes tags, changing one plain tag is the usual way; on any other model, change a word.
 
 Every fix that lands before the full run costs nothing or a few clips; that is why the gates come in this order.
 Re-voiced approved clips always go back to the owner's ear as a list.
@@ -168,7 +175,7 @@ is on screen in another one. Rules that depend on the speech language are below,
 ### Thai
 
 - **No `...` in spoken text.** After a word it makes the voice trail off in an overacted, sad tone. A pause comes
-  from a line break or a gap between clips.
+  from a gap between clips, not from a line break.
 - **Spacing changes the reading.** A title written against a name can be read as one longer word: put a space
   between them (`คุณ สมศรี`, not `คุณสมศรี`).
 - **On-screen English is said in Thai.** A whole English sentence inside Thai narration comes out in an English
