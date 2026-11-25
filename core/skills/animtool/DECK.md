@@ -19,8 +19,9 @@ Run from the animationTool root. `anim deck build` is short for `bun core/src/cl
 bun core/src/cli/anim.ts deck build project/<name>/deck.yaml [--out <dir>]
 bun core/src/cli/anim.ts deck serve project/<name>/deck.yaml [--port N] [--no-watch]
 bun core/src/cli/anim.ts deck check project/<name>/deck.yaml [--out <dir>] [--slide <id>]
-bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml [--dry-run] [--slide <id>,<id>... | --all] [--quota]
+bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml [--dry-run] [--slide <id>,<id>... | --all] [--quota] [--force]
 bun core/src/cli/anim.ts deck present project/<name>/deck.yaml [--port N] [--no-build]
+bun core/src/cli/anim.ts deck script-check project/<name>/deck.yaml [--times] [--slide <id>,<id>...]
 ```
 
 | command | does |
@@ -30,14 +31,16 @@ bun core/src/cli/anim.ts deck present project/<name>/deck.yaml [--port N] [--no-
 | `anim deck check` | builds into a temp folder, opens it in Chrome, writes a still and audits the frame at every hold of every slide (below) |
 | `anim deck narrate` | voices the narration script of a deck with `meta.narration` into clips, a manifest and a listen page (see "Narration") |
 | `anim deck present` | for the talk: builds into `<deck dir>/out/deck` and serves it on 127.0.0.1 with a narrated deck's clips at `voice/`, then prints `http://localhost:<port>/` (see "Narration") |
+| `anim deck script-check` | checks the narration script against the deck and the deck's rules, and prints the speech time; writes nothing (see "The script check" under "Narration") |
 
-Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, clips failed their checks, or an mp3 with
-no manifest entry could not be read), 2 error (a loader error names the slide and the field; narrate: also an unknown
-slide, a manifest that is not a JSON object, a missing key, a run stopped by the voice; present: a port in use, or
-`--no-build` with no build). Build, serve, check and present print their video clip lines and warnings on stderr;
-narrate prints its report, one line per clip, on stdout, and its notices, warnings and errors on stderr. A deck with
-Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck with video slides, or narration, needs
-ffmpeg.
+Exit codes: 0 ok, 1 check found issues (script-check: errors in the script; narrate: the script check found errors,
+no owner-rewrite line for a voice other than fake, clips failed their checks, or an mp3 with no manifest entry could
+not be read), 2 error (a loader error names the slide and the field; narrate and script-check: also an unknown slide
+or a rules file that is not valid; narrate: a manifest that is not a JSON object, a missing key, a run stopped by the
+voice; present: a port in use, or `--no-build` with no build). Build, serve, check and present print their video
+clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout, and its notices, warnings
+and errors on stderr; script-check prints its findings and totals on stdout. A deck with Thai text needs `uv`
+(PyThaiNLP segments every Thai string at build); a deck with video slides, or narration, needs ffmpeg.
 
 ## The deck folder
 
@@ -566,7 +569,7 @@ slides:
 | `lang` | required. `meta.lang`: the script is the slides' own `notes`. A language of `meta.notes`: the script is that file, and the slides' own notes hold the facts it carries |
 | `voice` | a yaml file (`provider`, `model`, `voice`, optional `style` and `options`), or the same mapping inline. Providers: `elevenlabs`, `gemini`, `fake` (a test tone: no key, no cost). A real voice's file belongs to the project, never to core |
 | `lexicon` | a yaml file: written term → `{ say, why, try }`. The voice gets `say` wherever the term stands as a whole word; the screen and the notes keep the term. Not the video pipeline's `lexicon.yaml` |
-| `rules` | the deck's script-checker rules (yaml) |
+| `rules` | the deck's rules for its script (yaml), read by the script check: see "The script check" below |
 | `audio` | the clips' folder (default `narration/<lang>`). It belongs to `anim deck narrate` alone: any mp3 in it named like a clip (ending in `-` and 8 hex digits) that the manifest does not name is moved to `<deck dir>/cache/narration-old/` |
 | `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames every clip, so each is made again when its slide is voiced (sent to the voice again when the speech cache no longer has it) |
 | `charsPerSec` | speech rate for timing a script before any audio exists (default: the language's estimate; measure the deck's voice and set it) |
@@ -581,7 +584,63 @@ that is not `Hold N` is about the whole slide and is never voiced. A spoken line
 because that is what a note about the whole slide turns into when the empty line that kept it apart from the hold
 goes missing.
 
+**The script check.** `anim deck script-check` holds the script to the deck and prints one line per finding, then
+the totals (holds, clips, minutes of speech, characters to the voice) and the owner-rewrite line; `--times` adds a
+table per slide, and `--slide` checks only the slides named. `anim deck narrate` runs the same check before every
+run, `--dry-run` included: an error stops it, a warning is printed and stops nothing.
+
+- **Errors** (exit 1): a slide with no script, or with no `Hold N` paragraph; a hold of the slide with no paragraph,
+  or a paragraph past its holds; a hold where nothing is said; a hold label that differs from the one in the slide's
+  own notes (a script in a language of `meta.notes`); a spoken line with no tag; a square bracket that is not a tag;
+  digits of the language's own script (the voice is sent 0-9); cue lines anywhere but on a video slide, or, on one,
+  cue lines that are not its marks' captions in order (in whichever holds they stand); a pattern the rules file
+  forbids.
+- **Warnings**: figures and record ids that differ from the slide's own notes (a figure rounded on purpose keeps its
+  warning and is voiced as written); own notes that do not follow the slide's holds; the filler rules; speech over a
+  slide's `budget`; a tag in a paragraph about the whole slide; round brackets inside a spoken line (they are read
+  out).
+- **Holds** come from deck.yaml where it sets them (the table under [Layouts](#layouts)). A video slide has as many as
+  its hold marks, or one more for the clip's end: one more for sure when the last hold mark is a second or more before
+  the end. A scene's holds are known only in the browser: there the script is held to the slide's own notes when
+  those are its source, and `anim deck check` compares every slide's notes with the holds it counts.
+- **Speech time** is each clip's length in the manifest when its audio was voiced from today's words, else an
+  estimate at `charsPerSec`.
+- **A language with no plug-in** (core has `en` and `th`) gets the generic rules, with a one-line notice.
+
+The rules file holds the deck's own style, which is not the language's. Every key is optional; an unknown key is an
+error that names it, so a misspelt key never switches its rule off unnoticed:
+
+```text
+forbidden:                                    # patterns spoken text must not match; why is the message
+  - { re: "\\bTODO\\b", why: a placeholder left in }
+  - { re: "colour", why: the deck spells it color, flags: i }   # flags: any of i m s u
+ids: ["\\b[A-Z]-\\d{2}\\b"]                   # record ids, compared like figures with the slide's own notes
+parity:
+  skipSource: ["^(Reference only|If asked)\\b"]   # lines of the slide's own notes that are not speech
+  skip: ["2026"]                                  # figures of those notes the script may leave out
+  sayAs: { "06:30": half past six }               # a written form in those notes, and how the script says it
+filler:                                       # the deck's filler word; each rule is checked only when given
+  word: um
+  perSentence: 1                              # at most this many in one sentence (from one tag to the next)
+  spaced: true                                # a space on each side, never opening or closing a sentence
+  awayFromFacts: [10, 30]                     # no figure or id within 10 characters before it or 30 after
+  minSeconds: 20                              # a slide's speech has at least 20 s for each one
 ```
+
+**The owner's rewrite comes before any real audio.** The script is drafted for the owner, who rewrites it in their
+own words before any clip is made. The script file records the day that rewrite was done, in its header (the comment
+lines above its first entry; deck.yaml's own header when the script is the slides' own notes):
+
+```text
+# owner-rewrite: 2026-03-14
+```
+
+With a voice other than `fake`, `anim deck narrate` refuses (exit 1) until that line is there, before it reads a key
+or sends anything; `--force` lifts this one gate, never the script check. `--dry-run` says a real run would refuse,
+and still counts. The fake voice needs no such line: its test tone times the script, it is not audio of it.
+
+```
+bun core/src/cli/anim.ts deck script-check project/<name>/deck.yaml --times
 bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --dry-run
 bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --slide welcome,rota
 bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --all

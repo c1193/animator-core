@@ -1,11 +1,13 @@
 // `anim deck …`: the live deck commands. core/src/cli/anim.ts hands everything after "deck" to deckMain before its
 // own parser runs, so the video commands are untouched. Exit codes: 0 ok; 1 the deck has something to fix (check's
-// frame issues, or narrate's script and clip failures); 2 an error. DECK_HELP lists the cases.
+// frame issues, the script check's errors, or narrate's refusals and clip failures); 2 an error. DECK_HELP lists the
+// cases.
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildDeck, type DeckBuild } from "./build.ts";
 import { checkDeck } from "./check.ts";
+import { scriptCheck } from "./narration/check.ts";
 import { narrate } from "./narration/narrate.ts";
 import { presentDeck, serveDeck } from "./serve.ts";
 
@@ -15,8 +17,9 @@ Usage:
   anim deck build <deck.yaml> [--out <dir>]
   anim deck serve <deck.yaml> [--port N] [--no-watch]
   anim deck check <deck.yaml> [--out <dir>] [--slide <id>]
-  anim deck narrate <deck.yaml> [--dry-run] [--slide <id>,<id>... | --all] [--quota]
+  anim deck narrate <deck.yaml> [--dry-run] [--slide <id>,<id>... | --all] [--quota] [--force]
   anim deck present <deck.yaml> [--port N] [--no-build]
+  anim deck script-check <deck.yaml> [--times] [--slide <id>,<id>...]
 
 Commands:
   build   deck.yaml + scenes -> one static folder: index.html, bundle.js, fonts, css, media/.
@@ -39,7 +42,10 @@ Commands:
   narrate Voices the narration script of a deck with meta.narration: one mp3 per hold (a video hold with cue
           lines: one per block), manifest.json and listen.html, in the audio folder (default
           <deck dir>/narration/<lang>). Voices the main slides unless --slide or --all says otherwise.
-          Nothing is sent unless the whole script parses (every spoken line starts with a [tag]).
+          Nothing is sent unless the script check (script-check below) finds no error on any slide; its
+          warnings are printed and stop nothing. The owner's own rewrite of the script comes before any real
+          audio: with a voice other than fake, a run refuses unless the script file's header has the line
+          "# owner-rewrite: <YYYY-MM-DD>" (or --force); --dry-run says so and still counts.
           A clip whose mp3 and manifest entry match its text is an approved take: kept, never sent again.
           An mp3 named for a clip's text with no manifest entry is kept the same way, its entry rebuilt from it.
           Speech is cached in <deck dir>/cache/tts. A clip whose text changed since its audio loses its manifest
@@ -53,32 +59,47 @@ Commands:
           client; only localhost or 127.0.0.1 at its own port is answered as Host. Reads no key and sends nothing:
           a deck with no clips yet is presented silent. Prints http://localhost:<port>/ to open in Chrome on this
           machine, and runs until Ctrl+C.
+  script-check
+          Checks the narration script of a deck with meta.narration and prints one line per finding, then the
+          totals (holds, clips, minutes of speech, characters to the voice) and the owner-rewrite line. Errors:
+          a slide or hold with no script, a paragraph past the slide's holds, a hold label that differs from
+          the slide's own notes, a spoken line with no [tag], a bracket that is not a tag, digits of the
+          language's own script, cue lines that are not the video's captions in order (or a cue line off a
+          video slide), a pattern meta.narration.rules forbids. Warnings: figures or record ids that differ
+          from the slide's own notes, own notes that do not follow the slide's holds, the rules file's filler
+          rules, speech over a slide's budget. Speech time is the manifest's clip lengths where the audio
+          matches today's words, else estimated at meta.narration.charsPerSec. Writes nothing; narrate runs
+          the same check before every run.
 
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)
                 check: output folder (default: <deck dir>/out/check); its earlier stills are removed
   --slide <id>  check: that slide only: its stills are replaced, the other stills, contact.png and deck.pdf
                 of an earlier full run are left as they are
-                narrate: these slides only (ids separated by commas, appendix slides too)
+                narrate, script-check: these slides only (ids separated by commas, appendix slides too)
   --all         narrate: every slide, the appendix included (default: the main slides)
   --dry-run     narrate: per clip, whether it would be sent, taken from the speech cache, kept or have its entry
                 rebuilt, and the totals; nothing is written and nothing is sent
   --quota       narrate: the characters used this period on the ElevenLabs account (an elevenlabs voice only)
+  --force       narrate: use a voice other than fake although the script file's header has no owner-rewrite
+                line (the script check still gates the run)
+  --times       script-check: a table per slide of its holds, budget, speech and characters
   --port N      serve: port on 127.0.0.1 (default: any free port)
                 present: port on 127.0.0.1 (default: meta.narration.port, else 4173)
   --no-watch    serve: no rebuild and no reload client, only the static server
   --no-build    present: serve the last build in <deck dir>/out/deck as it is (an error when there is none)
   -h, --help    show this help
 
-Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, clips failed their checks, or an
-mp3 with no manifest entry could not be read), 2 error (narrate: also an unknown slide, a manifest that is not a
-JSON object, a missing key, or a run stopped by an error from the voice; present: also a port in use, or
---no-build with no build).
+Exit codes: 0 ok, 1 check found issues (script-check: errors in the script; narrate: the script check found
+errors, no owner-rewrite line for a voice other than fake, clips failed their checks, or an mp3 with no manifest
+entry could not be read), 2 error (narrate and script-check: also an unknown slide or a rules file that is not
+valid; narrate: a manifest that is not a JSON object, a missing key, or a run stopped by an error from the voice;
+present: also a port in use, or --no-build with no build).
 `;
 
 class UsageError extends Error {}
 
-const COMMANDS = ["build", "serve", "check", "narrate", "present"] as const;
+const COMMANDS = ["build", "serve", "check", "narrate", "present", "script-check"] as const;
 type Command = (typeof COMMANDS)[number];
 
 function parse(argv: string[]) {
@@ -97,6 +118,8 @@ function parse(argv: string[]) {
         "dry-run": { type: "boolean" },
         all: { type: "boolean" },
         quota: { type: "boolean" },
+        force: { type: "boolean" },
+        times: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -116,13 +139,21 @@ function parse(argv: string[]) {
   if ((command === "serve" || command === "present") && values.out !== undefined) {
     throw new UsageError(`--out is for build and check (${command} builds into <deck dir>/out/deck)`);
   }
-  if (command !== "check" && command !== "narrate" && values.slide !== undefined) throw new UsageError("--slide is for check and narrate");
+  if (command !== "check" && command !== "narrate" && command !== "script-check" && values.slide !== undefined) {
+    throw new UsageError("--slide is for check, narrate and script-check");
+  }
   if (command === "narrate" && values.out !== undefined) throw new UsageError("--out is for build and check (narrate writes into meta.narration.audio)");
-  if (command !== "narrate" && (values["dry-run"] || values.all || values.quota)) throw new UsageError("--dry-run, --all and --quota are for narrate");
+  if (command === "script-check" && values.out !== undefined) throw new UsageError("--out is for build and check (script-check writes nothing)");
+  if (command !== "narrate" && (values["dry-run"] || values.all || values.quota || values.force)) {
+    throw new UsageError("--dry-run, --all, --quota and --force are for narrate");
+  }
+  if (command !== "script-check" && values.times) throw new UsageError("--times is for script-check");
   if (values.slide !== undefined && values.all) throw new UsageError("give --slide or --all, not both");
-  if (values.quota && (values["dry-run"] || values.slide !== undefined || values.all)) throw new UsageError("--quota reads the account and does nothing else: give it alone");
+  if (values.quota && (values["dry-run"] || values.slide !== undefined || values.all || values.force)) {
+    throw new UsageError("--quota reads the account and does nothing else: give it alone");
+  }
   let slides: string[] | undefined;
-  if (command === "narrate" && values.slide !== undefined) {
+  if ((command === "narrate" || command === "script-check") && values.slide !== undefined) {
     slides = [...new Set(values.slide.split(",").map((id) => id.trim()).filter(Boolean))];
     if (!slides.length) throw new UsageError("--slide takes one or more slide ids, comma-separated (--slide a,b)");
   }
@@ -134,7 +165,8 @@ function parse(argv: string[]) {
   return {
     help: false as const, command: command as Command, deck: resolve(deck),
     out: values.out === undefined ? undefined : resolve(values.out), port, watch: !values["no-watch"], build: !values["no-build"],
-    slide: values.slide, slides, all: !!values.all, dryRun: !!values["dry-run"], quota: !!values.quota,
+    slide: values.slide, slides, all: !!values.all, dryRun: !!values["dry-run"], quota: !!values.quota, force: !!values.force,
+    times: !!values.times,
   };
 }
 
@@ -173,12 +205,11 @@ export async function deckMain(argv: string[]): Promise<number> {
     return 0;
   }
   try {
+    const io = { out: (line: string) => process.stdout.write(`${line}\n`), err: (line: string) => console.error(line) };
     if (args.command === "narrate") {
-      return await narrate(args.deck, { dryRun: args.dryRun, slides: args.slides, all: args.all, quota: args.quota }, {
-        out: (line) => process.stdout.write(`${line}\n`),
-        err: (line) => console.error(line),
-      });
+      return await narrate(args.deck, { dryRun: args.dryRun, slides: args.slides, all: args.all, quota: args.quota, force: args.force }, io);
     }
+    if (args.command === "script-check") return await scriptCheck(args.deck, { slides: args.slides, times: args.times }, io);
     if (args.command === "check") {
       const r = await checkDeck(args.deck, args.out, { slide: args.slide });
       report("check", r);

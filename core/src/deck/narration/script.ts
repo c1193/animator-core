@@ -41,6 +41,9 @@ const OPENS_WITH_TAG = new RegExp(`^${TAG.source}`);
 /** The caption a cue line names, or undefined when the (trimmed) line is not a cue line. */
 const captionOf = (line: string) => (CUE.test(line) ? line.slice(3, -1) : undefined);
 
+/** Characters a voice says: tags and whitespace left out (the measure of SpeechLang.charsPerSec). */
+export const spokenChars = (s: string) => s.replace(TAGS, "").replace(/\s/g, "").length;
+
 /**
  * The sentences of a text sent to the voice: each one's text, and the index where it begins. That index is its tag's
  * (the first tag's, when several tags stand together); words that come before any tag begin at 0.

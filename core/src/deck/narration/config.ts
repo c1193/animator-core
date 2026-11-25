@@ -2,6 +2,7 @@
 // and checked, the lexicon parsed, the defaults filled in, the script located. Node code.
 // It reads only the files meta.narration names, never <deck dir>/lexicon.yaml (the video pipeline's lexicon, another
 // shape). Errors are DeckSpecErrors whose message starts with "deck.yaml: meta.narration".
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
@@ -170,4 +171,12 @@ export function scriptOf(deck: LoadedDeck, n: Pick<Narration, "lang" | "parity">
 /** The deck's clips, in deck order (main slides, then the appendix), with the lexicon applied to the text sent. */
 export function narrationClips(deck: LoadedDeck, n: Narration): Clip[] {
   return clips(scriptOf(deck, n), deck.spec.slides, n.lexicon);
+}
+
+/**
+ * A manifest entry's `sent`: 12 hex characters of the sha256 of the text given to the voice, and of nothing else. The
+ * build puts the same hash of every clip in the page, and the script check matches manifest entries by it.
+ */
+export function sentHash(tts: string): string {
+  return createHash("sha256").update(tts).digest("hex").slice(0, 12);
 }

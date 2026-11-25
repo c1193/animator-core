@@ -23,10 +23,12 @@
 //   kept with its mp3 as it is, and the run names it; the slides of the run always get today's voice and processing;
 // - mp3s the manifest no longer names move to <deck dir>/cache/narration-old/ (ignored by git), so a project's repo
 //   does not grow with every re-voice.
-// The run begins only once every slide's script has parsed, this run's slides or not. If the voice errors, no new clip
-// is started; if a clip's own check fails once its speech has come back, that clip stays out of the manifest and the
-// others carry on. The API key is fetched through readCredential, only when some clip really has to be sent (and for
-// --quota); it is never echoed. --dry-run only reads and reports.
+// The run begins only once the script check (check.ts) finds no error on any slide, this run's slides or not; its
+// warnings are printed and stop nothing. A voice other than fake is used only when the script file's header records
+// the owner's own rewrite (`# owner-rewrite: <date>`), or with --force: the owner's wording comes before any real
+// audio. If the voice errors, no new clip is started; if a clip's own check fails once its speech has come back, that
+// clip stays out of the manifest and the others carry on. The API key is fetched through readCredential, only when
+// some clip really has to be sent (and for --quota); it is never echoed. --dry-run only reads and reports.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,10 +39,13 @@ import { errorText } from "../../tts/elevenlabs.ts";
 import { getProvider } from "../../tts/registry.ts";
 import type { CachedAudio, TtsProvider } from "../../tts/types.ts";
 import { mapLimit } from "../../util/map-limit.ts";
-import { TAG } from "../runtime/notes.ts";
 import { loadDeck } from "../spec.ts";
-import { loadNarration, narrationClips, scriptOf, type Narration, type VoiceRef } from "./config.ts";
-import { clips, sentenceStarts, type Clip, type Manifest, type ManifestClip } from "./script.ts";
+import { checkScript, findingText, ownerRewriteLine, rewriteMissing, unpinnedLine, type Finding } from "./check.ts";
+import { loadNarration, narrationClips, scriptOf, sentHash, type Narration, type VoiceRef } from "./config.ts";
+import { clips, sentenceStarts, spokenChars, type Clip, type Manifest, type ManifestClip } from "./script.ts";
+
+// kept here for the callers that have always taken them from narrate
+export { sentHash, spokenChars };
 
 /** Loudness (LUFS), peak (dBFS) and lead-in silence (s) of every clip: meta.narration.processing with its defaults. */
 export type Processing = Narration["processing"];
@@ -79,11 +84,6 @@ export function fileName(c: Clip, voice: VoiceRef, p: Processing): string {
   return `${stem(c)}-${audioHash(c.tts, voice, p)}.mp3`;
 }
 
-/** A manifest entry's `sent`: 12 hex characters of the sha256 of the text given to the voice, and of nothing else. */
-export function sentHash(tts: string): string {
-  return createHash("sha256").update(tts).digest("hex").slice(0, 12);
-}
-
 /** An ElevenLabs account's character count so far in its billing period, and its allowance. Recent calls may not show yet. */
 export interface Quota { used: number; limit: number }
 
@@ -100,10 +100,6 @@ export const quotaLine = (q: Quota) => `ElevenLabs: ${q.used.toLocaleString("en"
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 /** "1 clip", "2 clips". */
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-/** Every tag of a text (a global copy of notes.ts TAG). */
-const TAGS = new RegExp(TAG.source, "g");
-/** Characters a voice says: tags and whitespace left out (the measure of SpeechLang.charsPerSec). */
-export const spokenChars = (s: string) => s.replace(TAGS, "").replace(/\s/g, "").length;
 
 /**
  * Where each sentence begins in the finished mp3, paired with the sentence as the script writes it. The lexicon only
@@ -262,6 +258,8 @@ export interface NarrateOptions {
   all?: boolean;
   /** print the ElevenLabs account's characters used this period, and nothing else */
   quota?: boolean;
+  /** use a voice other than fake although the script file's header has no `owner-rewrite:` line */
+  force?: boolean;
 }
 
 export interface NarrateIo {
@@ -329,11 +327,12 @@ const kept = (o: ManifestClip, c: Clip): ManifestClip => ({
 });
 
 /**
- * `anim deck narrate`: loads the deck and its narration settings, parses the whole script, then voices the main slides
- * (or `slides`, or `all`). Returns the exit code: 0 done; 1 the script does not parse, clips failed a check after
+ * `anim deck narrate`: loads the deck and its narration settings, checks the whole script (check.ts), then voices the
+ * main slides (or `slides`, or `all`). Returns the exit code: 0 done; 1 the script check found errors, a voice other
+ * than fake with no `owner-rewrite:` line in the script file's header (and no `force`), clips failed a check after
  * their speech was made, or an mp3 with no manifest entry could not be read; 2 an unknown slide, a manifest that is
  * not a JSON object, a missing key, --quota on a voice that is not ElevenLabs, or a run stopped by an error from the
- * voice. A deck or narration settings that do not load throw a DeckSpecError.
+ * voice. A deck, narration settings or a rules file that do not load throw a DeckSpecError.
  */
 export async function narrate(deckPath: string, opts: NarrateOptions, io: NarrateIo): Promise<number> {
   const deck = await loadDeck(deckPath);
@@ -365,17 +364,35 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   const pick = opts.slides ? every.filter((s) => opts.slides!.includes(s.id)) : opts.all ? every : every.filter((s) => !s.appendix);
   const picked = new Set(pick.map((s) => s.id));
 
-  // Every slide's script is parsed now, even for a run of one slide: the manifest is rebuilt from all of them below,
+  // Every slide's script is checked now, even for a run of one slide: the manifest is rebuilt from all of them below,
   // and a broken line on any slide must stop the run while nothing has been sent.
+  const checked = await checkScript(deck, n);
+  const say = (f: Finding) => io.err(`${NAME}: ${f.level}: ${findingText(f)}`);
+  checked.findings.filter((f) => f.level === "warning").forEach(say);
+  const stop = (errors: Finding[]) => {
+    errors.forEach(say);
+    io.err(`${NAME}: the script check found ${count(errors.length, "error")} in ${n.scriptFile}: nothing is voiced until it passes, --dry-run included (anim deck script-check lists the same)`);
+    return 1;
+  };
+  const errors = checked.findings.filter((f) => f.level === "error");
+  if (errors.length) return stop(errors);
   let everyClip: Clip[];
   try {
     everyClip = narrationClips(deck, n);
   } catch (e) {
-    io.err(`${NAME}: ${(e as Error).message}`);
-    io.err(`${NAME}: the script (${n.scriptFile}) must parse before anything is voiced, --dry-run included`);
+    // the check parses every slide as this does, so this is only a safety net
+    return stop([{ level: "error", message: (e as Error).message }]);
+  }
+  io.out(`script: ${count(everyClip.length, "clip")} on ${count(new Set(everyClip.map((c) => c.slide)).size, "slide")}, checked: 0 errors, ${count(checked.warnings, "warning")} (${n.scriptFile})`);
+
+  // The owner's own rewrite of the script comes before any real audio: a voice other than fake needs the line in the
+  // script file's header that records it. The gate reads the deck's voice, before any key is read or anything is sent.
+  const rewrite = checked.rewrite;
+  const gated = voice.provider !== "fake" && rewrite.date === undefined;
+  if (gated && !opts.dryRun && !opts.force) {
+    io.err(`${NAME}: refused: the ${voice.provider} voice makes real audio, and ${rewriteMissing(rewrite)}. The owner's own rewrite of the script comes before any real audio: once it is done, add the line "${ownerRewriteLine("<YYYY-MM-DD>")}" to its header (or give --force). Nothing was sent or made.`);
     return 1;
   }
-  io.out(`script: ${count(everyClip.length, "clip")} on ${count(new Set(everyClip.map((c) => c.slide)).size, "slide")}, every spoken line tagged (${n.scriptFile})`);
 
   const list = everyClip.filter((c) => picked.has(c.slide));
   const nameOf = new Map(everyClip.map((c) => [c.key, fileName(c, voice, processing)]));
@@ -457,6 +474,13 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
     if (longest) io.out(`the longest clip is ${longest.key} (${longest.tts.length} characters)`);
     const written = new Map(clips(scriptOf(deck, n), every).map((c) => [c.key, c.tts]));
     io.out(`lexicon: ${count(Object.keys(n.lexicon).length, "term")}, swapping a word in ${count(list.filter((c) => written.get(c.key) !== c.tts).length, "clip")} of this run`);
+    const loose = unpinnedLine(checked);
+    if (loose) io.out(loose);
+    if (gated) {
+      io.out(opts.force
+        ? `owner-rewrite: ${rewriteMissing(rewrite)}; --force lets a real run with the ${voice.provider} voice go ahead`
+        : `owner-rewrite: ${rewriteMissing(rewrite)}, so a real run with the ${voice.provider} voice would refuse (add "${ownerRewriteLine("<YYYY-MM-DD>")}" to its header once the owner's rewrite is done)`);
+    }
     return 0;
   }
 

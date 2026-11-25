@@ -4,6 +4,9 @@
 # dimmed, never spoken), and on the video slide a cue line "(▸ caption)" ties the lines below it to that caption.
 # Any other paragraph (ห้ามพูด: …, อ้างอิง: …) is about the whole slide: shown, never voiced.
 # Figures and record ids are the English notes' own (40, B-12), written with the digits 0-9.
+# The line below stands for the owner's rewrite being done (the date is invented); a narrate run with a voice other
+# than fake needs it, so the tests that stage such a voice pass the gate, and those about the gate remove it.
+# owner-rewrite: 2026-02-03
 
 welcome: |-
   Hold 1: [warm] สวัสดีครับ 40 แปลงใช้ก๊อกเดียวกัน

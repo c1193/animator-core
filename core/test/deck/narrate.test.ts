@@ -396,8 +396,10 @@ describe("runs that stop or fail", () => {
       for (const opts of [{ dryRun: true }, {}, { slides: ["thanks"] }]) {
         const r = await narrateWith(s.deck, opts, refuse("fake"));
         expect(r.code).toBe(1);
-        expect(r.err).toContain("welcome Hold 1");
-        expect(r.err).toContain("must parse before anything is voiced");
+        expect(r.err).toContain("anim deck narrate: error: welcome Hold 1: this line has no [tag] in front");
+        expect(r.err).toContain("the script check found 1 error");
+        expect(r.err).toContain("nothing is voiced until it passes, --dry-run included");
+        expect(r.out).toBe("");
       }
       expect(existsSync(join(s.dir, "narration"))).toBe(false);
     } finally {
@@ -490,6 +492,160 @@ describe("runs that stop or fail", () => {
       if (saved === undefined) rmSync(path, { force: true });
       else writeFileSync(path, saved);
     }
+  }, 30_000);
+});
+
+describe("the script check gates every run, and only its errors stop one", () => {
+  let s: Staged;
+  beforeAll(async () => {
+    s = await stageNarrated();
+  });
+  afterAll(() => s?.dispose());
+
+  test("a rounded figure: one warning naming the hold, and the run voices every clip", async () => {
+    // the slide's own notes give 38 plots, the script says 40 (rounded on purpose): figures differ, nothing is wrong
+    edit(s, "deck.yaml", "Hold 1: Welcome. Our 40 plots", "Hold 1: Welcome. Our 38 plots");
+    const warned = (err: string) => err.split("\n").filter((l) => l.startsWith("anim deck narrate: warning: welcome"));
+    const dry = await narrateWith(s.deck, { dryRun: true }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("checked: 0 errors, 1 warning");
+    expect(warned(dry.err)).toEqual(["anim deck narrate: warning: welcome Hold 1: figures or ids differ from the slide's own notes: those notes have 38, the script does not; the script has 40, those notes do not (a figure said another way goes in parity.sayAs of the rules file, one left out on purpose in parity.skip)"]);
+    const v = spy();
+    const r = await narrateWith(s.deck, {}, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(MAIN.length);
+    expect(warned(r.err)).toHaveLength(1);
+    expect(Object.keys(manifestOf(s))).toEqual(MAIN);
+  }, 60_000);
+
+  test("a slide that loses a press: exit 1 before anything is sent, a dry run too", async () => {
+    // rota loses an item (build: each): two holds, and the script's Hold 3 lands nowhere
+    edit(s, "deck.yaml", "      - The board by the gate shows this week\n", "");
+    try {
+      for (const opts of [{ dryRun: true }, { slides: ["welcome"] }]) {
+        const r = await narrateWith(s.deck, opts, refuse("fake"));
+        expect(r.code).toBe(1);
+        expect(r.err).toContain("anim deck narrate: error: rota Hold 3: the slide has 2 holds, so no key press ever lands on this paragraph");
+      }
+    } finally {
+      edit(s, "deck.yaml", "    items:\n      - Every plot has its own watering slot\n      - The slots move on by one each week\n", "    items:\n      - Every plot has its own watering slot\n      - The slots move on by one each week\n      - The board by the gate shows this week\n");
+    }
+  }, 30_000);
+
+  test("a hold more than the slide has: exit 1 before anything is sent, a dry run too", async () => {
+    // rota has three holds (build: each, three items); the script gains a fourth
+    edit(s, "notes.th.yaml", "ไว้แล้ว\n\n  ห้ามพูด:", "ไว้แล้ว\n\n  Hold 4 (extra): [calm] ข้อนี้ไม่มีบนสไลด์\n\n  ห้ามพูด:");
+    try {
+      for (const opts of [{ dryRun: true }, { slides: ["thanks"] }]) {
+        const r = await narrateWith(s.deck, opts, refuse("fake"));
+        expect(r.code).toBe(1);
+        expect(r.err).toContain("anim deck narrate: error: rota Hold 4: the slide has 3 holds, so no key press ever lands on this paragraph");
+        expect(r.err).toContain("the script check found 1 error");
+      }
+    } finally {
+      edit(s, "notes.th.yaml", "Hold 4 (extra): [calm] ข้อนี้ไม่มีบนสไลด์\n\n  ", "");
+    }
+  }, 30_000);
+});
+
+describe("the owner's rewrite comes before any real audio", () => {
+  // The fixture's script carries the owner-rewrite line; this staged copy has it taken out. Every voice here other
+  // than fake is behind a provider that throws, an empty credential folder and a fetch that throws.
+  const LINE = "# owner-rewrite: 2026-02-03\n";
+  let s: Staged;
+  beforeAll(async () => {
+    s = await stageNarrated();
+    edit(s, "notes.th.yaml", LINE, "");
+  });
+  afterAll(() => s?.dispose());
+  /** Runs `body` with the deck's voice set inline to `provider`. */
+  async function withVoice(provider: "elevenlabs" | "gemini", body: () => Promise<void>) {
+    const inline = `voice: { provider: ${provider}, model: test-model, voice: test-voice }`;
+    edit(s, "deck.yaml", "voice: voice.yaml", inline);
+    try {
+      await body();
+    } finally {
+      edit(s, "deck.yaml", inline, "voice: voice.yaml");
+    }
+  }
+
+  test("a voice other than fake with no owner-rewrite line is refused with exit 1, before a key is read or anything is sent", async () => {
+    for (const provider of ["elevenlabs", "gemini"] as const) {
+      await withVoice(provider, async () => {
+        for (const opts of [{}, { slides: ["welcome"] }, { all: true }]) {
+          // with no key in the credential folder, a key read would end in exit 2 and name the key file
+          const r = await narrateWith(s.deck, opts, refuse(provider));
+          expect(r.code).toBe(1);
+          expect(r.err).toContain(`anim deck narrate: refused: the ${provider} voice makes real audio, and the header of ${join(s.dir, "notes.th.yaml")} has no owner-rewrite line`);
+          expect(r.err).toContain('add the line "# owner-rewrite: <YYYY-MM-DD>"');
+          expect(r.err).not.toContain("needs its key");
+          expect(existsSync(join(s.dir, "narration"))).toBe(false);
+          expect(existsSync(join(s.dir, "cache"))).toBe(false);
+        }
+      });
+    }
+  });
+
+  test("a dry run says in one line that a real run would refuse, and still prints its counts with exit 0", async () => {
+    await withVoice("elevenlabs", async () => {
+      const r = await narrateWith(s.deck, { dryRun: true }, refuse("elevenlabs"));
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("main: 4 slides, 9 clips");
+      expect(r.out).toContain("to send to the voice (elevenlabs): 9 clips");
+      const lines = r.out.split("\n").filter((l) => l.includes("owner-rewrite"));
+      expect(lines).toEqual([`owner-rewrite: the header of ${join(s.dir, "notes.th.yaml")} has no owner-rewrite line, so a real run with the elevenlabs voice would refuse (add "# owner-rewrite: <YYYY-MM-DD>" to its header once the owner's rewrite is done)`]);
+    });
+  });
+
+  test("a line that does not count is named: a date that is not one, or a line below the first entry", async () => {
+    await withVoice("gemini", async () => {
+      const notes = join(s.dir, "notes.th.yaml");
+      const before = readFileSync(notes, "utf8");
+      try {
+        writeFileSync(notes, `# owner-rewrite: <date>\n${before}`);
+        const placeholder = await narrateWith(s.deck, {}, refuse("gemini"));
+        expect(placeholder.code).toBe(1);
+        expect(placeholder.err).toContain('does not count: it gives "<date>", which is not a date (YYYY-MM-DD)');
+        writeFileSync(notes, `${before.trimEnd()}\n${LINE}`);
+        const below = await narrateWith(s.deck, {}, refuse("gemini"));
+        expect(below.code).toBe(1);
+        expect(below.err).toContain("does not count: it stands below the first entry, and only the header counts");
+      } finally {
+        writeFileSync(notes, before);
+      }
+    });
+  });
+
+  test("--force lifts this gate alone: the run goes on to its key, and a script error still stops it", async () => {
+    await withVoice("gemini", async () => {
+      const r = await narrateWith(s.deck, { force: true }, refuse("gemini"));
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("the gemini voice needs its key to voice 9 clips");
+      expect(r.err).not.toContain("refused");
+      const dry = await narrateWith(s.deck, { dryRun: true, force: true }, refuse("gemini"));
+      expect(dry.code).toBe(0);
+      expect(dry.out).toContain("; --force lets a real run with the gemini voice go ahead");
+      edit(s, "notes.th.yaml", "[warm] ขอบคุณที่ฟังครับ", "ขอบคุณที่ฟังครับ");
+      try {
+        const broken = await narrateWith(s.deck, { force: true }, refuse("gemini"));
+        expect(broken.code).toBe(1);
+        expect(broken.err).toContain("anim deck narrate: error: thanks Hold 1: this line has no [tag] in front");
+        expect(broken.err).not.toContain("needs its key");
+      } finally {
+        edit(s, "notes.th.yaml", "ขอบคุณที่ฟังครับ", "[warm] ขอบคุณที่ฟังครับ");
+      }
+    });
+  });
+
+  test("the fake voice needs no line: its tone times the script, it is not audio of it", async () => {
+    expect(readFileSync(join(s.dir, "notes.th.yaml"), "utf8")).not.toContain("owner-rewrite:");
+    const v = spy();
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(1);
+    expect(r.err).not.toContain("owner-rewrite");
+    const dry = await narrateWith(s.deck, { dryRun: true }, refuse("fake"));
+    expect(dry.out).not.toContain("owner-rewrite");
   }, 30_000);
 });
 
@@ -732,6 +888,55 @@ describe("other voice settings: outside the run, a take of the same words stays 
     expect(again.out).toMatch(/^welcome\/1 .*kept \(approved take\)$/m);
     expect(manifestOf(s)["welcome/1"]).toEqual({ ...m["welcome/1"]!, sent: sentHash(welcome.tts) });
   }, 60_000);
+
+  // What the runs above leave outside a run of welcome: rota/1 and thanks/1 have no entry; the others below are takes
+  // of the same words from earlier settings.
+  const KEPT = ["rota/2", "rota/3", "booking/1", "booking/2/0", "booking/2/1", "booking/2/2", "pump/1"];
+
+  test("an entry of the same words whose mp3 is gone is named on the gone line and dropped, not kept", async () => {
+    const before = manifestOf(s);
+    expect(Object.keys(before).filter((k) => k !== "welcome/1")).toEqual(KEPT);
+    const gone = before["booking/1"]!.file;
+    rmSync(join(audioOf(s), gone));
+    const rest = KEPT.filter((k) => k !== "booking/1");
+
+    const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("mp3 missing outside this run: booking/1:");
+    expect(dry.out).toContain(`other voice settings outside this run: ${rest.join(", ")}: made from the same words`);
+
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    const m = manifestOf(s);
+    expect(m["booking/1"]).toBeUndefined();
+    for (const key of rest) expect(m[key]).toEqual(before[key]!);
+    expect(r.err).toContain(`booking/1: its mp3 (${gone}) is gone`);
+    expect(r.err).toContain(`outside this run, ${rest.join(", ")} kept their mp3s from another voice or other processing`);
+  }, 30_000);
+
+  test("an entry with today's words whose file is named for another clip does not count as the same words: it is stale", async () => {
+    const before = manifestOf(s);
+    const path = join(audioOf(s), "manifest.json");
+    const own = before["rota/2"]!.file;
+    // rota/2's entry, its `sent` still the hash of its words today, now names rota/3's mp3
+    writeFileSync(path, JSON.stringify({ ...before, "rota/2": { ...before["rota/2"]!, file: before["rota/3"]!.file } }, null, 1));
+    const rest = KEPT.filter((k) => k !== "booking/1" && k !== "rota/2");
+
+    const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("stale outside this run: rota/2: audio for an older text");
+    expect(dry.out).toContain(`other voice settings outside this run: ${rest.join(", ")}: made from the same words`);
+
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    const m = manifestOf(s);
+    expect(m["rota/2"]).toBeUndefined();
+    expect(m["rota/3"]).toEqual(before["rota/3"]!);
+    expect(existsSync(join(audioOf(s), before["rota/3"]!.file))).toBe(true);
+    // rota/2's own mp3, which no entry names any more, is moved aside
+    expect(existsSync(join(oldDir(), own))).toBe(true);
+    expect(r.err).toContain("outside this run, rota/2 had audio for an older text");
+  }, 30_000);
 });
 
 describe("a clip is held to the length of its speech", () => {
@@ -872,7 +1077,7 @@ describe("the CLI", () => {
 
   test("anim deck narrate --dry-run prints the clip counts; usage errors exit 2", async () => {
     const help = await anim("deck", "--help");
-    expect(help.stdout).toContain("anim deck narrate <deck.yaml> [--dry-run] [--slide <id>,<id>... | --all] [--quota]");
+    expect(help.stdout).toContain("anim deck narrate <deck.yaml> [--dry-run] [--slide <id>,<id>... | --all] [--quota] [--force]");
     const dry = await anim("deck", "narrate", s.deck, "--dry-run");
     expect(dry.code).toBe(0);
     expect(dry.stdout).toContain("main: 4 slides, 9 clips");
@@ -889,7 +1094,10 @@ describe("the CLI", () => {
       [["deck", "narrate", s.deck, "--slide", "rota", "--all"], "give --slide or --all, not both"],
       [["deck", "narrate", s.deck, "--quota", "--dry-run"], "give it alone"],
       [["deck", "narrate", s.deck, "--out", "x"], "--out is for build and check"],
-      [["deck", "build", s.deck, "--dry-run"], "--dry-run, --all and --quota are for narrate"],
+      [["deck", "build", s.deck, "--dry-run"], "--dry-run, --all, --quota and --force are for narrate"],
+      [["deck", "script-check", s.deck, "--force"], "--dry-run, --all, --quota and --force are for narrate"],
+      [["deck", "narrate", s.deck, "--quota", "--force"], "give it alone"],
+      [["deck", "narrate", s.deck, "--times"], "--times is for script-check"],
       [["deck", "narrate", s.deck, "--slide", ","], "--slide takes one or more slide ids"],
     ] as const) {
       const r = await anim(...args);
