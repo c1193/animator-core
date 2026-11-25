@@ -2,13 +2,15 @@
 // first, --dry-run included. Node code: it reads the deck, the rules file (meta.narration.rules), the manifest and the
 // length of each video slide's clip, and writes nothing.
 //
-// Errors are what would make wrong or broken audio, and they stop narrate:
+// Errors are what would make wrong or broken audio, and they stop narrate (all but one: a slide with no script that
+// lies outside narrate's run is only a warning there, see narrate.ts):
 // - a slide with no script, or with no "Hold N" paragraph; a hold of the slide with no paragraph, a paragraph past the
 //   slide's holds, a hold where nothing is said;
 // - when the script is a second language's notes: a hold label other than the one in the slide's own notes (the
 //   labels are what shows that the holds still line up);
 // - a spoken line with no [tag] in front (clips() of script.ts, the parser the build uses too, has the last word), a
-//   square bracket that is not a tag, digits of the speech language's own script;
+//   square bracket that is not a tag, digits of the speech language's own script, a placeholder in angle brackets
+//   (the starter script's "<…>" text, which must be neither voiced nor taken for the owner's rewrite);
 // - cue lines anywhere but on a video slide, or, on one, cue lines that are not its marks' captions in order;
 // - a pattern the rules file forbids.
 // Warnings are printed and stop nothing: figures and record ids that differ from the slide's own notes (a figure may
@@ -30,6 +32,11 @@ import { clips, spokenChars, type Clip, type Manifest } from "./script.ts";
 
 /** One thing the check found: where (a slide, a hold of it) and what. Only errors stop narrate. */
 export interface Finding { level: "error" | "warning"; slide?: string; hold?: number; message: string }
+
+/** How the error for a placeholder left in a spoken line begins. */
+export const PLACEHOLDER_LEFT = "a placeholder left in the script";
+/** A placeholder in angle brackets, as the scaffold's starter script has them: a "<" and a ">" on one line. */
+const PLACEHOLDER = /<[^<>\n]+>/;
 
 /** "<slide> Hold <n>: <message>", with as much of the place as the finding has. */
 export function findingText(f: Finding): string {
@@ -241,6 +248,11 @@ export async function slideHolds(s: SlideSpec): Promise<{ holds: Holds } | { why
 export const ownerRewriteLine = (date: string) => `# owner-rewrite: ${date}`;
 /** A comment line `# owner-rewrite: <value>` (trimmed), the value in group 1. */
 export const REWRITE = /^#\s*owner-rewrite\s*:\s*(.*?)\s*$/;
+/**
+ * A trimmed line that belongs to a script file's header (the lines above its first entry): an empty line, a comment,
+ * or the YAML document marker `---` (alone or with a comment after it), which a file may open with.
+ */
+export const inHeader = (line: string) => line === "" || line.startsWith("#") || /^---(?:\s+#.*)?$/.test(line);
 
 /** What a script file's header says of the owner's rewrite. */
 export interface OwnerRewrite {
@@ -260,9 +272,10 @@ function isDate(s: string): boolean {
 }
 
 /**
- * The owner-rewrite line of a script file: a comment line in its header (the lines above its first entry),
- * `# owner-rewrite: <YYYY-MM-DD>`, which records the day the owner finished rewriting the script in their own words.
- * A narrate run with a voice other than fake refuses without it. Anything after the date on the line is ignored.
+ * The owner-rewrite line of a script file: a comment line in its header (the lines above its first entry, a leading
+ * `---` included), `# owner-rewrite: <YYYY-MM-DD>`, which records the day the owner finished rewriting the script in
+ * their own words. A narrate run with a voice other than fake refuses without it. Anything after the date on the line
+ * is ignored.
  */
 export function ownerRewrite(file: string): OwnerRewrite {
   let text: string;
@@ -275,7 +288,7 @@ export function ownerRewrite(file: string): OwnerRewrite {
   let i = 0;
   for (; i < lines.length; i++) {
     const l = lines[i]!;
-    if (l !== "" && !l.startsWith("#")) break;
+    if (!inHeader(l)) break;
     const m = REWRITE.exec(l);
     if (!m) continue;
     const date = m[1]!.split(/\s+/)[0]!;
@@ -307,8 +320,8 @@ export interface SlideReport {
   /** characters sent to the voice (the lexicon applied) */
   chars: number;
   /**
-   * seconds of speech: a clip's length in the manifest when its entry was voiced from the clip's words of today,
-   * else the spoken characters at charsPerSec
+   * seconds of speech: a clip's length in the manifest when its entry was voiced from the clip's words of today by a
+   * voice other than fake, else the spoken characters at charsPerSec
    */
   seconds: number;
   /** clips whose length came from the manifest */
@@ -485,6 +498,8 @@ async function checkSlide(s: SlideSpec, c: Ctx): Promise<SlideReport> {
         lineErrors = true;
         error(k, `this line has no [tag] in front, so it cannot be voiced (a note about the whole slide is set apart from the holds by an empty line): ${cut(l)}`);
       }
+      const ph = PLACEHOLDER.exec(l);
+      if (ph) error(k, `${PLACEHOLDER_LEFT}: "${cut(ph[0], 40)}" stands where the words to say go, and the voice would read it out`);
     }
     const said = spoken.join(" ");
     const plain = said.replace(TAGS, " ").replace(/\s+/g, " ").trim();
@@ -567,11 +582,13 @@ async function checkSlide(s: SlideSpec, c: Ctx): Promise<SlideReport> {
   }
 
   if (cs) {
+    // a test tone's length is not the time speech takes: with the fake voice every slide stays an estimate
+    const real = n.voice.provider !== "fake";
     for (const cl of cs) {
       report.clips++;
       report.chars += cl.tts.length;
       const m = c.manifest[cl.key];
-      if (isObj(m) && typeof m.duration === "number" && m.sent === sentHash(cl.tts)) {
+      if (real && isObj(m) && typeof m.duration === "number" && m.sent === sentHash(cl.tts)) {
         report.seconds += m.duration;
         report.measured++;
       } else {
@@ -636,13 +653,13 @@ function timesTable(r: ScriptCheck, filler?: Filler): string[] {
   }), "holds ? = known only in the browser; speech ~ = estimated, wholly or in part"];
 }
 
-/** The totals of some slides: holds, clips, speech, characters for the voice. */
+/** The totals of some slides: the script's "Hold N" paragraphs, clips, speech, characters for the voice. */
 function totalLine(label: string, list: SlideReport[], cps: number): string {
   const sum = (f: (s: SlideReport) => number) => list.reduce((a, s) => a + f(s), 0);
   const clipsN = sum((s) => s.clips);
   const measured = sum((s) => s.measured);
   const how = !clipsN || !measured ? `estimated at ${cps} chars/s` : measured === clipsN ? "the clips' own length" : `the clips' own length for ${measured} of ${clipsN} clips, the rest estimated at ${cps} chars/s`;
-  return `${label} slides: ${list.length} · holds: ${sum((s) => s.paragraphs)} · clips: ${clipsN} · speech: about ${minutes(sum((s) => s.seconds))} min (${how}) · characters for the voice: ${sum((s) => s.chars).toLocaleString("en")}`;
+  return `${label} slides: ${list.length} · Hold paragraphs: ${sum((s) => s.paragraphs)} · clips: ${clipsN} · speech: about ${minutes(sum((s) => s.seconds))} min (${how}) · characters for the voice: ${sum((s) => s.chars).toLocaleString("en")}`;
 }
 
 export interface ScriptCheckOptions {
@@ -690,6 +707,6 @@ export async function scriptCheck(deckPath: string, o: ScriptCheckOptions, io: {
   io.out(r.rewrite.date !== undefined
     ? `owner-rewrite: ${r.rewrite.date} (${r.rewrite.file})`
     : `owner-rewrite: none: ${rewriteMissing(r.rewrite)}; narrate refuses a voice other than fake until the owner's rewrite is recorded there`);
-  io.out(`${n.scriptFile}: ${count(r.errors, "error")}, ${count(r.warnings, "warning")}${r.errors ? ": narrate voices nothing until the errors are fixed" : ""}`);
+  io.out(`${n.scriptFile}: ${count(r.errors, "error")}, ${count(r.warnings, "warning")}${r.errors ? ": a narrate run stops on them, except on a slide with no script that the run leaves out" : ""}`);
   return r.errors ? 1 : 0;
 }

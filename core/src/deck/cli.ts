@@ -45,7 +45,8 @@ Commands:
           lines: one per block), manifest.json and listen.html, in the audio folder (default
           <deck dir>/narration/<lang>). Voices the main slides unless --slide or --all says otherwise.
           Nothing is sent unless the script check (script-check below) finds no error on any slide; its
-          warnings are printed and stop nothing. The owner's own rewrite of the script comes before any real
+          warnings are printed and stop nothing. A slide outside the run with no script yet is only a warning
+          (it has no clips to voice or keep). The owner's own rewrite of the script comes before any real
           audio: with a voice other than fake, a run refuses unless the script file's header has the line
           "# owner-rewrite: <YYYY-MM-DD>" (or --force); --dry-run says so and still counts.
           A clip whose mp3 and manifest entry match its text is an approved take: kept, never sent again.
@@ -63,15 +64,16 @@ Commands:
           machine, and runs until Ctrl+C.
   script-check
           Checks the narration script of a deck with meta.narration and prints one line per finding, then the
-          totals (holds, clips, minutes of speech, characters to the voice) and the owner-rewrite line. Errors:
-          a slide or hold with no script, a paragraph past the slide's holds, a hold label that differs from
-          the slide's own notes, a spoken line with no [tag], a bracket that is not a tag, digits of the
-          language's own script, cue lines that are not the video's captions in order (or a cue line off a
-          video slide), a pattern meta.narration.rules forbids. Warnings: figures or record ids that differ
-          from the slide's own notes, own notes that do not follow the slide's holds, the rules file's filler
-          rules, speech over a slide's budget. Speech time is the manifest's clip lengths where the audio
-          matches today's words, else estimated at meta.narration.charsPerSec. Writes nothing; narrate runs
-          the same check before every run.
+          totals (Hold paragraphs, clips, minutes of speech, characters to the voice) and the owner-rewrite
+          line. Errors: a slide or hold with no script, a paragraph past the slide's holds, a hold label that
+          differs from the slide's own notes, a spoken line with no [tag], a bracket that is not a tag, a
+          placeholder in angle brackets left in a spoken line, digits of the language's own script, cue lines
+          that are not the video's captions in order (or a cue line off a video slide), a pattern
+          meta.narration.rules forbids. Warnings: figures or record ids that differ from the slide's own
+          notes, own notes that do not follow the slide's holds, the rules file's filler rules, speech over a
+          slide's budget. Speech time is the manifest's clip lengths where the audio matches today's words
+          and the voice is not fake (a test tone's length is not speech time), else estimated at
+          meta.narration.charsPerSec. Writes nothing; narrate runs the same check before every run.
   script-edit
           The page for the owner's rewrite of the narration script of a deck with meta.narration, served on
           127.0.0.1: a box per slide with its whole script as the script file has it (holds, tags, stage and cue
@@ -81,9 +83,9 @@ Commands:
           text for the slide changed since the page read it, and the page then shows the newer text. A slide
           with no entry yet, or an entry laid out in a way the page would not write back as it is, is
           read-only. No save writes the file's owner-rewrite line: only the page's "Rewrite done" action
-          does, with today's date, when the script on disk is the one the page shows. Reads no key and sends
-          nothing to a voice. Prints http://localhost:<port>/ to open in Chrome on this machine, and runs until
-          Ctrl+C.
+          does, with today's date, when the script on disk is the one the page shows and no spoken line still
+          holds a placeholder of the starter script. Reads no key and sends nothing to a voice. Prints
+          http://localhost:<port>/ to open in Chrome on this machine, and runs until Ctrl+C.
 
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)

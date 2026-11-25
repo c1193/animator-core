@@ -25,9 +25,10 @@
 //
 // Two writers. The AI and the owner both edit the script file. Each save carries the text the page showed
 // (`before`): when the file's text for that slide differs, the save is refused (409) with the file's text, and the
-// page shows it beside the owner's box, so nothing is lost and nothing is overwritten unseen. An ordinary save never
+// page shows it under the owner's box, so nothing is lost and nothing is overwritten unseen. An ordinary save never
 // writes the owner-rewrite line of the file's header: only the page's explicit "Rewrite done" action does, and only
-// when the script on disk is the one the page shows and the page can write the file.
+// when the script on disk is the one the page shows, the page can write the file, and no spoken line still holds a
+// placeholder of the starter script.
 //
 // Local only: the server listens on 127.0.0.1 and answers only a Host of localhost or 127.0.0.1 at its own port
 // (a site re-pointing its own name at this machine is refused); a save is taken only from the page's own origin
@@ -37,7 +38,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMap, isScalar, isSeq, parseDocument, type Document, type Scalar } from "yaml";
 import { loadDeck, type LoadedDeck, type SlideSpec } from "../spec.ts";
-import { checkScript, ownerRewrite, ownerRewriteLine, REWRITE, rewriteMissing, type Finding } from "./check.ts";
+import { checkScript, inHeader, ownerRewrite, ownerRewriteLine, PLACEHOLDER_LEFT, REWRITE, rewriteMissing, type Finding } from "./check.ts";
 import { loadNarration, sentHash, type Narration } from "./config.ts";
 import { clips, type Clip, type Manifest } from "./script.ts";
 
@@ -205,7 +206,8 @@ export function withOwnerRewrite(src: string, date: string): string {
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]!;
     const t = raw.trim();
-    if (t !== "" && !t.startsWith("#")) break;
+    // the header as ownerRewrite reads it, a leading "---" included
+    if (!inHeader(t)) break;
     if (!t.startsWith("#")) continue;
     if (REWRITE.test(t)) {
       lines[i] = raw.slice(0, raw.indexOf("#")) + ownerRewriteLine(date) + (raw.endsWith("\r") ? "\r" : "");
@@ -283,6 +285,10 @@ function readManifest(audio: string): Manifest {
   }
 }
 
+/** The manifest entry has its mp3 in the audio folder (a plain file name, no folder). */
+const voiced = (m: Manifest[string] | undefined, audio: string): m is Manifest[string] =>
+  !!m && typeof m.file === "string" && /^[^/\\]+\.mp3$/.test(m.file) && existsSync(join(audio, m.file));
+
 /** A slide's clips from `text` (its script), or undefined when that does not parse. */
 function clipsOf(s: SlideSpec, text: string, n: Narration): Clip[] | undefined {
   try {
@@ -306,10 +312,9 @@ async function rowsOf(deck: LoadedDeck, n: Narration, sf: ScriptFile, only?: str
       ...(n.parity ? { source: s.notes ?? "" } : {}),
       clips: cs.map((c) => {
         const m = manifest[c.key];
-        const has = !!m && typeof m.file === "string" && /^[^/\\]+\.mp3$/.test(m.file) && existsSync(join(n.audio, m.file));
         return {
           key: c.key, hold: c.hold, ...(c.cue === undefined ? {} : { cue: c.cue }),
-          ...(has ? { file: m!.file, duration: m!.duration, stale: m!.sent !== sentHash(c.tts) } : {}),
+          ...(voiced(m, n.audio) ? { file: m.file, duration: m.duration, stale: m.sent !== sentHash(c.tts) } : {}),
         };
       }),
       findings: check.findings.filter((f) => f.slide === s.id),
@@ -479,6 +484,9 @@ export async function scriptEdit(deckPath: string, o: ScriptEditOptions = {}): P
     if (!e.editable) throw new HttpError(422, `${id}: ${e.why}`);
     // the box's text with the line breaks the entry's value ends with (a `notes: |` block ends with one)
     const value = after + /\n*$/.exec(e.value)![0];
+    // the slide had at least one clip voiced before this save: only then can a save leave clips stale
+    const manifest = readManifest(n.audio);
+    const hadClips = Object.keys(manifest).some((k) => k.startsWith(`${id}/`) && voiced(manifest[k], n.audio));
     let saved = false;
     if (after !== e.value.replace(/\r\n?/g, "\n").trim()) {
       const w = sf.withEntry(id, value);
@@ -490,7 +498,7 @@ export async function scriptEdit(deckPath: string, o: ScriptEditOptions = {}): P
     const old = clipsOf(slide, e.value, n);
     const now = clipsOf(slide, value, n);
     const words = (cs?: Clip[]) => JSON.stringify(cs?.map((c) => [c.key, c.tts]));
-    const changed = saved && words(old) !== words(now);
+    const changed = saved && hadClips && words(old) !== words(now);
     const fresh = await loaded();
     const [row] = await rowsOf(fresh.deck, fresh.n, new ScriptFile(fresh.n.scriptFile, !fresh.n.parity), [id]);
     return json(200, {
@@ -509,6 +517,13 @@ export async function scriptEdit(deckPath: string, o: ScriptEditOptions = {}): P
       throw new HttpError(400, "the body must be { seen: { <slide id>: <its script as the page shows it> } }");
     }
     const { deck: d, n } = await loaded();
+    // starter text is not the owner's wording: no rewrite is recorded while a spoken line still holds a placeholder
+    const left = (await checkScript(d, n)).findings.filter((f) => f.level === "error" && f.message.startsWith(PLACEHOLDER_LEFT));
+    if (left.length) {
+      const where = left.map((f) => `${f.slide} Hold ${f.hold}`).join(", ");
+      log(`refused to record the rewrite: ${left.length} placeholder(s) left in ${n.scriptFile}`);
+      throw new HttpError(422, `the script still holds ${left.length === 1 ? "a placeholder" : `${left.length} placeholders`} of the starter script (${where}), and nothing was written: write the words to say in ${left.length === 1 ? "its" : "their"} place, save, then record the rewrite`);
+    }
     const sf = new ScriptFile(n.scriptFile, !n.parity);
     const why = fileWhy(sf, d);
     if (why !== undefined) throw new HttpError(422, byHand(n.scriptFile, why));

@@ -1,9 +1,9 @@
 // The control room: what the narration adds to the presenter popup, in the slot DeckHandle.presenterPanel hands it.
 // From the top it lists which mode is on (MANUAL, NARRATE, AUTO, each with its key); a message line for anything the
 // presenter should act on (no clip for a hold, blocked sound, the reason AUTO stopped); a warning while the clips of
-// the current hold were made from an earlier script and are skipped; a volume slider; the clip now playing, one
-// sentence per row with the spoken one highlighted, so the presenter can pick up mid-way (after x, the interrupted
-// row carries a marker); and a key reference.
+// the current hold were voiced from other words than the build's script and are skipped; a volume slider; the clip
+// now playing, one sentence per row with the spoken one highlighted, so the presenter can pick up mid-way (after x,
+// the interrupted row carries a marker); and a key reference.
 // Core redraws the slot only when the popup opens or reconnects, so nothing here is rebuilt between those times: the
 // listeners on the modes, the volume and the deck update the elements that exist. The rows are replaced only when
 // another clip starts, and the slider is left alone while it is dragged. The most recent clip is remembered by
@@ -14,7 +14,7 @@
 // belong to the wrong window.
 import type { DeckHandle } from "../../runtime/player.ts";
 import type { DeckData } from "../../runtime/types.ts";
-import type { Mode, Modes, Said, Status } from "./modes.ts";
+import { isStaleNote, type Mode, type Modes, type Said, type Status } from "./modes.ts";
 import type { Master } from "./player.ts";
 
 export type PanelDeck = Pick<DeckHandle, "presenterPanel" | "state" | "on">;
@@ -130,7 +130,8 @@ export function mountPanel(h: PanelDeck, p: PanelPresenter, data: PanelData): ()
       keycap(item, k);
       item.append(doc.createTextNode(` ${what}`));
     }
-    const again = el("span", "pp-leg", legend);
+    // the longest item, and the only one allowed to wrap: on one line it can be wider than a narrow side panel
+    const again = el("span", "pp-leg is-long", legend);
     keycap(again, "n / a");
     again.append(doc.createTextNode(" pressed again: this hold from its start"));
 
@@ -233,10 +234,12 @@ export function mountPanel(h: PanelDeck, p: PanelPresenter, data: PanelData): ()
         noteBox.textContent = s.note;
       }
       noteBox.hidden = s.note === "";
+      // the note that repeats the stale warning: the narrow dock shows only the warning (see the CSS)
+      noteBox.classList.toggle("is-stale", s.stale.length > 0 && isStaleNote(s.note));
       const stale = s.stale.join(", ");
       if (stale !== staleShown) {
         staleShown = stale;
-        staleBox.replaceChildren(el("span", "pp-stale-k", undefined, "Stale"), doc.createTextNode(` ${stale}: voiced from an older script, not played`));
+        staleBox.replaceChildren(el("span", "pp-stale-k", undefined, "Stale"), doc.createTextNode(` ${stale}: voiced from other words than this build's script, not played`));
       }
       staleBox.hidden = s.stale.length === 0;
       drawSaid(s);
@@ -292,16 +295,19 @@ const CSS = `
 #deck-presenter .pp-cut { display: block; font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif; font-size: 15px; font-weight: 800; letter-spacing: 0.08em; line-height: 1.5; text-transform: uppercase; color: var(--accent); }
 #deck-presenter .pp-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 10px; border-top: 2px solid var(--rule); font-size: 16px; line-height: 1.4; color: var(--soft); }
 #deck-presenter .pp-leg { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+#deck-presenter .pp-leg.is-long { min-width: 0; align-items: flex-start; white-space: normal; }
 #deck-presenter .pp-leg .pp-key { min-width: 1.6em; padding: 0 4px; font-size: 14px; color: var(--ink); }
 /* Narrow popup: core makes the presenter one scrolling column that returns to the top on each hold, so this panel
    would sit well below the notes. Its dock is fixed to the bottom edge instead (core does the same for the typed slide
-   number): the active mode chip, the message line next to it, the stale warning underneath. The column is padded at
-   its end so its last content can scroll clear of the dock, and the typed number is layered above the dock. */
+   number): the active mode chip, the message line next to it, the stale warning underneath. A message line that only
+   repeats the stale warning is left out there, as the dock's room is short. The column is padded at its end so its
+   last content can scroll clear of the dock, and the typed number is layered above the dock. */
 @media (max-width: 900px) {
   #deck-presenter .pp-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px; max-height: ${DOCK_VH}vh; overflow-y: auto; padding: 10px 24px 12px; background: var(--panel); border-top: 2px solid var(--rule); box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.6); }
   #deck-presenter .pp-dock .pp-modes { grid-area: 1 / 1; flex-wrap: nowrap; }
   #deck-presenter .pp-dock .pp-chip:not(.is-on) { display: none; }
   #deck-presenter .pp-dock .pp-note { grid-area: 1 / 2; }
+  #deck-presenter .pp-dock .pp-note.is-stale { display: none; }
   #deck-presenter .pp-dock .pp-stale { grid-area: 2 / 1 / 3 / 3; }
   #deck-presenter .p-body:has(.pp-dock) { padding-bottom: calc(${DOCK_VH}vh + 20px); }
   #deck-presenter .p-side .p-goto { z-index: 3; }

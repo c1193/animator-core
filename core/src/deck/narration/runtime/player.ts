@@ -98,7 +98,8 @@ export function storeOf(win: Pick<Window, "localStorage">): Store | null {
 /**
  * How a play() came out: `ended` (played to its end), `stopped` (cut by stop() or by the next play()), `missing` (the
  * manifest has no such clip, or its file failed to load or stalled), `blocked` (the browser would not start sound: the
- * deck window has had no key press since it loaded), `stale` (voiced from an older script: refused, nothing played).
+ * deck window has had no key press since it loaded), `stale` (voiced from other words than the build's script:
+ * refused, nothing played).
  */
 export type Played = "ended" | "stopped" | "missing" | "blocked" | "stale";
 export interface Spoken { key: string; sentence: number }
@@ -107,12 +108,14 @@ export interface Narration {
   /** Fetches the manifest until a fetch succeeds, then never again; false: this page has no narration (yet). */
   ready(): Promise<boolean>;
   loaded(): boolean;
+  /** The page can fetch a manifest at all (it is served over http); false on a page opened from its folder. */
+  served(): boolean;
   /** The clip can be played: the manifest has it and it is not stale. */
   has(key: string): boolean;
   /** The keys of the clips that can be played. */
   keys(): string[];
   clip(key: string): ManifestClip | undefined;
-  /** The manifest's stale clips (voiced from an older script), sorted: never played. */
+  /** The manifest's stale clips (voiced from other words than the build's script), sorted: never played. */
   stale(): string[];
   /** Cuts whatever sounds (a 40 ms fade), then plays `key` from the start of its sentence `fromSentence`. */
   play(key: string, fromSentence?: number): Promise<Played>;
@@ -365,6 +368,7 @@ export function createNarration(o: NarrationOptions): Narration {
       return loading;
     },
     loaded: () => manifest !== null,
+    served: () => o.load !== null,
     has: (key) => get(key) !== undefined,
     keys: () => (manifest ? Object.keys(manifest) : []),
     clip: get,

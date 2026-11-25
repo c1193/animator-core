@@ -23,12 +23,14 @@
 //   kept with its mp3 as it is, and the run names it; the slides of the run always get today's voice and processing;
 // - mp3s the manifest no longer names move to <deck dir>/cache/narration-old/ (ignored by git), so a project's repo
 //   does not grow with every re-voice.
-// The run begins only once the script check (check.ts) finds no error on any slide, this run's slides or not; its
-// warnings are printed and stop nothing. A voice other than fake is used only when the script file's header records
-// the owner's own rewrite (`# owner-rewrite: <date>`), or with --force: the owner's wording comes before any real
-// audio. If the voice errors, no new clip is started; if a clip's own check fails once its speech has come back, that
-// clip stays out of the manifest and the others carry on. The API key is fetched through readCredential, only when
-// some clip really has to be sent (and for --quota); it is never echoed. --dry-run only reads and reports.
+// The run begins only once the script check (check.ts) finds no error on any slide, this run's slides or not, with one
+// exception: a slide outside the run that has no script at all is only warned about (it has no clips, so nothing of it
+// can be voiced or kept). The check's warnings are printed and stop nothing. A voice other than fake is used only when
+// the script file's header records the owner's own rewrite (`# owner-rewrite: <date>`), or with --force: the owner's
+// wording comes before any real audio. If the voice errors, no new clip is started; if a clip's own check fails once
+// its speech has come back, that clip stays out of the manifest and the others carry on. The API key is fetched
+// through readCredential, only when some clip really has to be sent (and for --quota); it is never echoed. --dry-run
+// only reads and reports.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -328,11 +330,12 @@ const kept = (o: ManifestClip, c: Clip): ManifestClip => ({
 
 /**
  * `anim deck narrate`: loads the deck and its narration settings, checks the whole script (check.ts), then voices the
- * main slides (or `slides`, or `all`). Returns the exit code: 0 done; 1 the script check found errors, a voice other
- * than fake with no `owner-rewrite:` line in the script file's header (and no `force`), clips failed a check after
- * their speech was made, or an mp3 with no manifest entry could not be read; 2 an unknown slide, a manifest that is
- * not a JSON object, a missing key, --quota on a voice that is not ElevenLabs, or a run stopped by an error from the
- * voice. A deck, narration settings or a rules file that do not load throw a DeckSpecError.
+ * main slides (or `slides`, or `all`). Returns the exit code: 0 done; 1 the script check found errors (a slide outside
+ * the run with no script is only a warning), a voice other than fake with no `owner-rewrite:` line in the script
+ * file's header (and no `force`), clips failed a check after their speech was made, or an mp3 with no manifest entry
+ * could not be read; 2 an unknown slide, a manifest that is not a JSON object, a missing key, --quota on a voice that
+ * is not ElevenLabs, or a run stopped by an error from the voice. A deck, narration settings or a rules file that do
+ * not load throw a DeckSpecError.
  */
 export async function narrate(deckPath: string, opts: NarrateOptions, io: NarrateIo): Promise<number> {
   const deck = await loadDeck(deckPath);
@@ -365,16 +368,25 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   const picked = new Set(pick.map((s) => s.id));
 
   // Every slide's script is checked now, even for a run of one slide: the manifest is rebuilt from all of them below,
-  // and a broken line on any slide must stop the run while nothing has been sent.
+  // and a broken line on any slide must stop the run while nothing has been sent. A slide outside the run with no
+  // script at all is the one exception: it has no clips, so the run has nothing of it to voice, keep or rebuild.
   const checked = await checkScript(deck, n);
+  const script = scriptOf(deck, n);
+  // checkSlide reports a slide with no script by that one finding alone
+  const unscripted = (f: Finding) => f.slide !== undefined && !picked.has(f.slide) && !Object.hasOwn(script, f.slide);
   const say = (f: Finding) => io.err(`${NAME}: ${f.level}: ${findingText(f)}`);
-  checked.findings.filter((f) => f.level === "warning").forEach(say);
+  const findings = checked.findings.map((f): Finding => (f.level === "error" && unscripted(f) ? { ...f, level: "warning" } : f));
+  const warnings = findings.filter((f) => f.level === "warning");
+  for (const f of warnings) {
+    if (!unscripted(f)) say(f);
+    else io.err(`${NAME}: warning: ${findingText(f)} (outside this run, so it stops nothing; the slide has no clips until it has a script, and a run moves any mp3 of it to ${OLD_CLIPS})`);
+  }
   const stop = (errors: Finding[]) => {
     errors.forEach(say);
-    io.err(`${NAME}: the script check found ${count(errors.length, "error")} in ${n.scriptFile}: nothing is voiced until it passes, --dry-run included (anim deck script-check lists the same)`);
+    io.err(`${NAME}: the script check found ${count(errors.length, "error")}: nothing is voiced while ${errors.length === 1 ? "it stands" : "they stand"}, --dry-run included (anim deck script-check lists ${errors.length === 1 ? "it" : "them"} too)`);
     return 1;
   };
-  const errors = checked.findings.filter((f) => f.level === "error");
+  const errors = findings.filter((f) => f.level === "error");
   if (errors.length) return stop(errors);
   let everyClip: Clip[];
   try {
@@ -383,7 +395,7 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
     // the check parses every slide as this does, so this is only a safety net
     return stop([{ level: "error", message: (e as Error).message }]);
   }
-  io.out(`script: ${count(everyClip.length, "clip")} on ${count(new Set(everyClip.map((c) => c.slide)).size, "slide")}, checked: 0 errors, ${count(checked.warnings, "warning")} (${n.scriptFile})`);
+  io.out(`script: ${count(everyClip.length, "clip")} on ${count(new Set(everyClip.map((c) => c.slide)).size, "slide")}, checked: 0 errors, ${count(warnings.length, "warning")} (${n.scriptFile})`);
 
   // The owner's own rewrite of the script comes before any real audio: a voice other than fake needs the line in the
   // script file's header that records it. The gate reads the deck's voice, before any key is read or anything is sent.
@@ -463,9 +475,11 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
     io.out(`${scope}: ${count(pick.length, "slide")}, ${count(list.length, "clip")}, ${chars(list)} characters; at ${n.charsPerSec} chars/s the voice takes some ${minutes(list)} min`);
     io.out(`to send to the voice (${voice.provider}): ${count(toSend.length, "clip")}, ${chars(toSend)} characters; from the speech cache: ${toMake.length - toSend.length}; approved takes kept: ${keep.length}; entries rebuilt from their mp3: ${adoptIn.length}`);
     if (adoptOut.length) io.out(`outside this run, entries rebuilt from their mp3: ${keys(adoptOut)} (each mp3 is named for the clip's words today and has no manifest entry; nothing is sent)`);
-    if (olderOutside.length) io.out(`other voice settings outside this run: ${keys(olderOutside)}: made from the same words with another voice or other processing; a run leaves their mp3s and entries as they are, and --slide ${ids(olderOutside)} voices them with today's`);
-    if (staleOutside.length) io.out(`stale outside this run: ${keys(staleOutside)}: audio for an older text (or an entry that does not say which); a run drops their entries, and they are silent until voiced (--slide ${ids(staleOutside)})`);
-    if (goneOutside.length) io.out(`mp3 missing outside this run: ${keys(goneOutside)}: a run drops their entries, and they are silent until voiced (--slide ${ids(goneOutside)})`);
+    /** "its entry" or "their entries", and the like, by how many clips `cs` holds */
+    const one = (cs: Clip[], single: string, plural: string) => (cs.length === 1 ? single : plural);
+    if (olderOutside.length) io.out(`other voice settings outside this run: ${keys(olderOutside)}: made from the same words with another voice or other processing; a run leaves ${one(olderOutside, "its mp3 and entry", "their mp3s and entries")} as they are, and --slide ${ids(olderOutside)} voices ${one(olderOutside, "it", "them")} with today's`);
+    if (staleOutside.length) io.out(`stale outside this run: ${keys(staleOutside)}: audio for an older text (or an entry that does not say which); a run drops ${one(staleOutside, "its entry, and it is", "their entries, and they are")} silent until voiced (--slide ${ids(staleOutside)})`);
+    if (goneOutside.length) io.out(`mp3 missing outside this run: ${keys(goneOutside)}: a run drops ${one(goneOutside, "its entry, and it is", "their entries, and they are")} silent until voiced (--slide ${ids(goneOutside)})`);
     // after a run the manifest names this run's clips, every other clip whose mp3 of today's words is here, and the
     // clips kept from other voice settings
     const named = new Set([...list.map(file), ...everyClip.filter((c) => onDisk(file(c))).map(file), ...olderOutside.map((c) => old[c.key]!.file)]);

@@ -28,7 +28,7 @@ export interface Status {
   cutAt: Said | null;
   /** one line for the presenter's window, such as a missing clip or locked sound; "" when there is nothing to say */
   note: string;
-  /** the stale clips of the hold being narrated (voiced from an older script), which keep that hold silent; [] for none */
+  /** the stale clips of the hold being narrated (voiced from other words than the build's), which keep it silent */
   stale: string[];
 }
 export interface Modes {
@@ -80,10 +80,16 @@ const ARRIVE_PAD = 0.05;
 const LATE_PAD = 0.6;
 /** s a held clip may move on before the hold counts as let go by the presenter (K) */
 const RELEASED_S = 0.15;
-/** The note when the page cannot fetch the narration's clips. */
+/** The note on a page that cannot fetch clips at all: one opened from its folder (file://). */
 export const NEEDS_SERVER = "narration needs anim deck present";
+/** The note on a page served over http whose voice/manifest.json cannot be loaded: no clips have been made for it. */
+export const NO_CLIPS = "no clips here yet: anim deck narrate makes them";
 /** The note when the browser will not start sound yet. */
-export const LOCKED = "sound is locked: press any key in the deck window";
+export const LOCKED = "sound blocked until the deck window gets a key press";
+/** The note for a hold or block whose clip was voiced from other words than the build's script (older or newer). */
+export const staleNote = (key: string) => `stale audio for ${key}: voiced from other words than this build's script`;
+/** True when `note` is a staleNote. */
+export const isStaleNote = (note: string) => /^stale audio for \S+: /.test(note);
 
 /**
  * For each caption of a video slide's marks: `arrive`, the clip time from which its block may be said (its spotlight
@@ -324,7 +330,7 @@ export function createModes(o: ModesOptions): Modes {
     if (!r.blocks.length) {
       if (old.length) {
         trace("stale", { key: r.key, detail: old.join(" ") });
-        setNote(`stale audio for ${r.key}: not voiced from the script as it is now`, true);
+        setNote(staleNote(r.key), true);
       } else {
         trace("missing", { key: r.key });
         setNote(`no clip for ${r.key}`, true);
@@ -391,7 +397,7 @@ export function createModes(o: ModesOptions): Modes {
         return;
       }
       if (res === "missing") setNote(`no clip for ${b.key}`, true);
-      if (res === "stale") setNote(`stale audio for ${b.key}: not voiced from the script as it is now`, true);
+      if (res === "stale") setNote(staleNote(b.key), true);
       r.idx = i + 1;
       tick(r);
     });
@@ -468,7 +474,7 @@ export function createModes(o: ModesOptions): Modes {
       loading = false;
       if (disposed) return;
       if (ok) set(m);
-      else setNote(NEEDS_SERVER);
+      else setNote(n.served() ? NO_CLIPS : NEEDS_SERVER);
     });
   }
 
