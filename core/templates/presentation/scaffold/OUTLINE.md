@@ -77,8 +77,8 @@ with no page number.
 
 # Q&A prep (optional, offline)
 
-Questions the audience may ask, prepared from the sources. Never on screen and never shown in the presenter or the
-controller. ★ marks an answer that is in no source: the owner confirms it or drops it.
+Questions the audience may ask, prepared from the sources. Never on screen and never shown in the presenter's
+window. ★ marks an answer that is in no source: the owner confirms it or drops it.
 
 | Question | Short answer | Source (★ = in no source) | Backup slide |
 |---|---|---|---|

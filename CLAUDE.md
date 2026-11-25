@@ -49,7 +49,7 @@ The root `.gitignore` is a whitelist: `core/`, `tools/`, `.mcp.json`, this file,
 
 Work in this workspace is one of two kinds:
 
-- **Repeat:** a new production in a style that has a template. Follow the template's playbook stage by stage. Do not re-decide what it locks, and do not start a stage before the owner's yes on the gate before it.
+- **Repeat:** a new production in a style that has a template. Follow the template's playbook stage by stage. Do not re-decide what it locks, and do not start a stage before the owner's yes on the gate the playbook puts before it.
 - **R&D:** a new style or format. Build, test and fix until the owner accepts it, then graduate it into a template (playbook, scaffold, generic code into core).
 
 One project uses one template. Templates live in `core/templates/<name>/`; stage docs shared by several templates are in `core/templates/stages/`.
