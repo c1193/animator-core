@@ -12,9 +12,8 @@ in English.
 ## Stages
 
 State: not started, open, waiting on the owner, passed, or skipped (with why). "Gate passed on" is the date of the
-owner's yes, with its row in `RULINGS.md`; for stage 1, the date of the last "before outline" answer. A skipped stage
-cites why: stage 6 with no demo and stage 8 for a deck the owner speaks cite the brief's answer, and a look sheet
-the owner declined to see cites its `RULINGS.md` row.
+owner's yes, with its row in `RULINGS.md`; for stage 1, the date of the last "before outline" answer. Only two stages
+are ever skipped, each citing the brief's answer: stage 6 with no demo, and stage 8 for a deck the owner speaks.
 
 | # | Stage | State | Gate passed on | Evidence |
 |---|---|---|---|---|

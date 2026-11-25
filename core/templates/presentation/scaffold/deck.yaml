@@ -34,7 +34,7 @@ meta:
   # The script in the speech language, notes.{{speech}}.yaml: on when the speech language differs from the slides'.
   # notes: { {{speech}}: notes.{{speech}}.yaml }
   # Narration, switched on at the script stage (DECK.md, Narration; NARRATION.md beside it is the manual), also in a
-  # deck the owner speaks, where it stays on the fake voice and serves only the script check (playbook, stage 7).
+  # deck the owner speaks, where it keeps the fake voice and stays on for the script check (playbook, stage 7).
   # Its script is the slides' notes, or notes.{{speech}}.yaml once meta.notes is on. Until the voice stage the voice
   # is the fake one, a test tone with no key and no cost. Then the project's own files come in, copied from the house
   # pack as far as the brief says it applies: the voice file's line takes the fake voice's place and the lexicon's is

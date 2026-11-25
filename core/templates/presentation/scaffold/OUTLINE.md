@@ -5,7 +5,7 @@
 
 <!-- Once signed, the status reads, with the same in one gate row of RULINGS.md:
      signed v<N> <date>: 01 ok, 02 ok, … · backup: 13 ok, … · owner: "<the owner's words, as said>"
-     Backup slides are signed like the main ones; one not signed yet is not built. -->
+     Backup slides are signed like the main ones: the gate waits until every slide, backup included, is ok. -->
 
 The content of the deck, slide by slide. It is the source of record: where this file and `deck.yaml` disagree, this
 file wins. Stage 2 of the [playbook](../../core/templates/presentation/PLAYBOOK.md#4-stage-2-outline): until the
@@ -118,7 +118,8 @@ version. The findings that need the owner go to "Open with the owner" in `PROGRE
 # Change log
 
 A version made from a storyboard comment (a change to a slide's on-screen text or what is said) is logged here
-too; the owner's tick on the revised card signs that slide of the new version.
+too; the revised card shows the change (a new Say on its `Say now:` line), and the owner's tick on it signs that
+slide of the new version.
 
 | Version | Date | Change | Asked by |
 |---|---|---|---|

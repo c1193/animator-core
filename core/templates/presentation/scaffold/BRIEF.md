@@ -64,7 +64,9 @@ Nothing is paid without the owner's yes, and agents count as paid calls
 ([playbook, working rules](../../core/templates/presentation/PLAYBOOK.md#2-working-rules)). Ask now, before outline:
 
 - Agents (the outline's check and recheck, the scene builders, the critic): yes, with a cap (runs or a budget), or
-  no. Without a yes, the lead does that work itself, in turn, and writes so where it records the work.
+  no. Without a yes, the lead does the check and the scenes itself, in turn, and writes so where it records the
+  work. The build's critic is asked for again at stage 5, since its point is a fresh context: on a second no, the
+  lead reads the stills itself and the build's gate row says so.
 - A real voice (narrated decks): asked at the voice stage, with the counts of a dry run.
 
 ## Hard content rules
