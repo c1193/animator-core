@@ -44,3 +44,19 @@ The root `.gitignore` is a whitelist: `core/`, `tools/`, `.mcp.json`, this file,
   - `.workspace/README.md` maps every repo and says where the current work is.
   - New machine: clone it as `.workspace/` and run `.workspace/bootstrap.sh`.
   - Changing machines: `.workspace/sync.sh push` before leaving, `.workspace/sync.sh pull` on arriving. The code repos use plain git.
+
+## Productions
+
+Work in this workspace is one of two kinds:
+
+- **Repeat:** a new production in a style that has a template. Follow the template's playbook stage by stage. Do not re-decide what it locks, and do not start a stage before the owner's yes on the gate before it.
+- **R&D:** a new style or format. Build, test and fix until the owner accepts it, then graduate it into a template (playbook, scaffold, generic code into core).
+
+One project uses one template. Templates live in `core/templates/<name>/`; stage docs shared by several templates are in `core/templates/stages/`.
+
+| Kind of work | Start with | Then read |
+|---|---|---|
+| Presentation, pitch or talk (a live deck, narrated or not) | `bun core/src/cli/anim.ts new presentation <name>` | `core/templates/presentation/PLAYBOOK.md`, then the new project's `CLAUDE.md` |
+| Video (explainer, story clip) | no template in core yet | `core/skills/animtool/SKILL.md`; a project's own playbook, when it has one, comes first |
+
+A request for a presentation here means a live deck made with the presentation template, not a .pptx, unless a file is asked for.
