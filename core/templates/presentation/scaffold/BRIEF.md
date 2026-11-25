@@ -2,8 +2,8 @@
 
 Stage 1 of the [playbook](../../core/templates/presentation/PLAYBOOK.md#3-stage-1-brief-intake). Read everything that
 came with the brief first: the request, the tender or invitation, the sources, and the owner's past decks as "what I
-used before" (a reference, not a look to match). Then ask every "before outline" question in one round, most
-important first, each with a default the owner can accept in one word.
+used before" (a reference, not a look to match). Then ask every "before outline" question in one round, in the
+owner's working language (see Languages), most important first, each with a default the owner can accept in one word.
 
 Gate: every "before outline" question has an answer. Before it, no outline.
 
@@ -35,8 +35,13 @@ in `RULINGS.md`.
 
 ## Languages
 
+Three languages, each settled on its own. The owner's working language is the one the owner reads and answers in,
+whatever the slides and the voice use. Ask it at intake; until it is answered, it is the language the owner wrote
+the brief in. The questions of this brief and the owner's part of every storyboard card are written in it.
+
 - Slide language: `{{lang}}` (from the scaffold; confirm).
 - Speech language: `{{speech}}` (from the scaffold; confirm).
+- Owner's working language:
 - Terms that stay in their original language on screen:
 
 ## Delivery mode

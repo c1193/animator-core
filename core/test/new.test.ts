@@ -6,6 +6,8 @@
 // the deck entry, the decks load, the starter scene mounts with one hold per step, the second-language notes file
 // comes only with a second speech language, the starter notes file parses as a narration script (and the script check
 // names each of its placeholders as an error) while the starter deck's own notes (no tags) are refused by the parser,
+// deck.yaml's commented meta.narration switches on as it is written (the fake voice, the right script file, no owner
+// rewrite recorded yet), the brief asks for the owner's working language beside the slide and speech languages,
 // and every refusal (a folder that is not empty, `../x`, a name with spaces, a title of more than one line; an
 // unknown, reserved or shared template) exits 2 with nothing written.
 import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
@@ -14,8 +16,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_LANG, listTemplates, newMain, scaffold } from "../src/cli/new.ts";
-import { checkScript, findingText } from "../src/deck/narration/check.ts";
-import { loadNarration, narrationClips } from "../src/deck/narration/config.ts";
+import { checkScript, findingText, ownerRewrite } from "../src/deck/narration/check.ts";
+import { FAKE_VOICE, loadNarration, narrationClips } from "../src/deck/narration/config.ts";
 import { loadDeck } from "../src/deck/spec.ts";
 import { FRAME } from "../src/deck/runtime/motion.ts";
 import type { SlideCtx, SlideResult } from "../src/deck/runtime/types.ts";
@@ -298,6 +300,51 @@ test("the starter deck's own notes carry no tags: narrated as they are, they sto
   const { deck, n } = await narrated("same-lang", {}, DEFAULT_LANG);
   expect(n.parity).toBe(false);
   expect(() => narrationClips(deck, n)).toThrow("title Hold 1: this line has no [tag] in front, so it cannot be voiced");
+});
+
+/** deck.yaml with its commented meta.narration block switched on, as a project does at the script stage: the block's
+ *  own lines uncommented, the lines one comment level deeper (a voice file, a lexicon) left as comments. */
+function narrationOn(text: string): string {
+  const lines = text.split("\n");
+  const at = lines.indexOf("  # narration:");
+  expect(at).toBeGreaterThan(0);
+  expect(lines.lastIndexOf("  # narration:")).toBe(at); // one block
+  lines[at] = "  narration:";
+  for (let i = at + 1; lines[i]?.startsWith("  #   "); i++) lines[i] = `  ${lines[i]!.slice(4)}`;
+  return lines.join("\n");
+}
+
+test("deck.yaml's commented meta.narration, switched on, gives the fake voice and the right script; no rewrite is recorded yet", async () => {
+  const cases = [
+    { name: "narr-one", langs: {}, speech: DEFAULT_LANG, script: "deck.yaml" },
+    { name: "narr-two", langs: { lang: "en", speech: "th" }, speech: "th", script: "notes.th.yaml" },
+  ];
+  for (const c of cases) {
+    const r = await scaffold({ template: "presentation", name: c.name, root: makeRoot(), date: DATE, ...c.langs });
+    const path = join(r.dir, "deck.yaml");
+    // a fresh project records no owner rewrite: no header line of the scaffold reads as one
+    for (const f of r.files.filter((x) => /\.ya?ml$/.test(x))) expect(ownerRewrite(join(r.dir, f))).toEqual({ file: join(r.dir, f) });
+    const on = narrationOn(readFileSync(path, "utf8"));
+    expect(on).toContain("\n    # voice: voice.yaml\n"); // the real voice file's line stays a comment
+    writeFileSync(path, on);
+    const n = loadNarration(await loadDeck(path));
+    expect([c.name, n.lang, n.voice, n.voiceFile, n.lexiconFile, n.notices]).toEqual([c.name, c.speech, FAKE_VOICE, undefined, undefined, []]);
+    expect(n.scriptFile).toBe(join(r.dir, c.script));
+    expect(ownerRewrite(n.scriptFile)).toEqual({ file: n.scriptFile });
+  }
+});
+
+test("the brief asks for the owner's working language beside the slide and speech languages; CLAUDE.md points at it", async () => {
+  const r = await scaffold({ template: "presentation", name: "langs", root: makeRoot(), lang: "en", speech: "th", date: DATE });
+  const brief = readFileSync(join(r.dir, "BRIEF.md"), "utf8");
+  const languages = brief.split("\n## Languages\n")[1]!.split("\n## ")[0]!;
+  expect(languages.split("\n").filter((l) => l.startsWith("- ")).slice(0, 3)).toEqual([
+    "- Slide language: `en` (from the scaffold; confirm).",
+    "- Speech language: `th` (from the scaffold; confirm).",
+    "- Owner's working language:",
+  ]);
+  expect(readFileSync(join(r.dir, "CLAUDE.md"), "utf8")).toMatch(/owner's working language, which\n`BRIEF\.md` records under Languages/);
+  expect(readFileSync(join(r.dir, "STORYBOARD.md"), "utf8")).toContain("written in the owner's working language (`BRIEF.md`, Languages)");
 });
 
 test("an existing empty project folder is filled in", async () => {

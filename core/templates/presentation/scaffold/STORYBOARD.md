@@ -13,6 +13,12 @@ content.
 question. Tick ok, or write the change on the same line. The block under it, "Builder", is the AI's working notes;
 skip it.
 
+**Languages.** The owner's part of every card (the idea, the numbered holds, the open question, the owner's answer)
+and the notes of the proof-point table are written in the owner's working language (`BRIEF.md`, Languages).
+On-screen text quoted inside a hold stays in the slide language, exactly as it will appear. Card headings, slide
+ids, form names, the fixed labels (`Idea:`, `Open:`, `Owner: [ ] ok [ ] change:`) and the Builder block stay in
+English.
+
 ## Proof points
 
 How each claim that needs proof is shown, settled here before the build. Missing originals are asked for now.

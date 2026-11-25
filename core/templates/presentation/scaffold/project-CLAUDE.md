@@ -7,7 +7,9 @@ neutral content in `dev-look.yaml`, may run beside the outline.
 
 - **Storyboard before scenes:** the owner signs off every text card of `STORYBOARD.md` before any scene code exists
   (the look samples in `dev-look.yaml` aside).
-- **Script before audio:** the owner's own rewrite of the script is done before any audio exists, not even a sample.
+- **Script before audio:** no real voice is generated before the owner's own rewrite of the script, not even a sample
+  clip; the script page's Rewrite done records it in the script file's header. The fake voice's test tone does not
+  count: it only tries the mechanics.
 - **Where things stand:** `PROGRESS.md`, RESUME HERE first. Every owner decision goes into `RULINGS.md`, dated, with
   the owner's words.
 - **House pack:** when one is present (by convention `.workspace/house/` at the animationTool root), read its README
@@ -20,4 +22,5 @@ neutral content in `dev-look.yaml`, may run beside the outline.
   settings) ever goes into ../../core or ../../tools.
 - **Engine gaps** go under "Core requests" in `PROGRESS.md`, never as patches in this project.
 
-Slides in `{{lang}}`, speech in `{{speech}}`. Scaffolded on {{date}}.
+Slides in `{{lang}}`, speech in `{{speech}}`; write for the owner in the owner's working language, which
+`BRIEF.md` records under Languages. Scaffolded on {{date}}.

@@ -1,23 +1,28 @@
 # The {{speech}} notes of deck.yaml, keyed by slide id (`<id>: |-` and then that slide's notes). They serve twice: in
 # the presenter (L changes the language it shows), and as the narration script, whose lines are the hold paragraphs.
 # deck.yaml's meta.notes names this file. The format is the notes format of DECK.md (Present, notes in a second
-# language); the method is the shared voice stage (Script for the ear).
+# language) and its Narration section; the method is the shared voice stage (Script for the ear).
 # Written at the script stage (playbook, stage 7), once the hold counts are frozen: the AI drafts the structure per
-# hold, the owner rewrites it in their own words, and no audio of any kind exists before that rewrite is done.
+# hold, the owner rewrites it in their own words, and no real voice is generated before that rewrite is done, not
+# even a sample clip. The fake voice's test tone does not count: it only tries the mechanics and times nothing.
+# The rewrite is recorded in this header: the script page's Rewrite done action adds the dated line that a narrate
+# run with a real voice looks for.
 # A fact that differs from the outline is a mistake here: the outline is the source of record.
-# What a voice reads is each "Hold N:" (or "Hold N (label):") paragraph, numbered and labelled as in deck.yaml. Inside
-# it, three marks are for people and the voice, not the audience. The presenter treats them as below because
-# deck.yaml's meta.notes names this file, which makes these notes a second language of the deck:
-# - a tag such as [calm], lower-case English in square brackets, tells the voice how to say what follows; the
-#   presenter hides it;
-# - a stage direction is a whole line in round brackets: the presenter shows it dimmed, the voice skips it;
-# - on a video slide, a cue line "(▸ <the caption>)" ties the lines below it to the spotlight that carries that
-#   caption; the presenter shows it dimmed, the voice skips it.
+# What a voice says is each "Hold N:" (or "Hold N (label):") paragraph, numbered and labelled as in deck.yaml, one
+# paragraph for every hold of the slide. Inside it, three marks are for people and the voice, not the audience; the
+# presenter shows them as below because these notes are a second language of the deck:
+# - a tag such as [calm], lower-case English in square brackets, opens every spoken line and is sent to the voice
+#   with it, to say how the line is spoken; the presenter hides it. A spoken line with no tag stops every narrate run;
+# - a stage direction is a whole line in round brackets: never spoken; the presenter shows it dimmed;
+# - on a video slide only, a cue line "(▸ <the caption>)" splits the hold: the lines after it become a clip of their
+#   own, which waits until that caption and its spotlight are on screen. The cue lines give the marks' captions
+#   exactly, in order. The presenter shows them dimmed; on any other slide a cue line is an error of the script check.
 # Any other paragraph ("Do not say: …") is a note on the slide as a whole: shown, never voiced.
 # Questions the audience may ask are prepared only in OUTLINE.md's offline Q&A prep, never in the notes: the presenter
 # shows every notes paragraph.
 # Below, one placeholder entry per starter slide, in angle brackets after a tag; the script replaces them and keeps a
-# tag in front of every spoken line (a narration run refuses a spoken line without one).
+# tag in front of every spoken line. A placeholder left in a spoken line is an error of the script check, and the
+# script page refuses Rewrite done while one is left.
 
 title: |-
   Hold 1: [warm] <the greeting, and who is speaking>

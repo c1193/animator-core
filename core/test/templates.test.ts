@@ -4,9 +4,9 @@
 // core/templates/stages/ (not a template) and linked; templates never reference each other. The files checked are
 // every text file under core/templates/ (.md, .yaml, .ts and the like, so the scaffold's comments count too):
 // - every `anim <cmd>` / `anim deck <cmd>` they cite is in the live help, a command broken across a line wrap
-//   included, and every --flag that goes with a command is in that subcommand's usage line (code files are read in
-//   their comments only). Prose counts: "anim" is never followed by an ordinary word ("run every
-//   `bun core/src/cli/anim.ts …` command from the repo root", not "run anim from the root");
+//   included, and every --flag that goes with a command is in that subcommand's usage line and on the command's own
+//   line (code files are read in their comments only). Prose counts: "anim" is never followed by an ordinary word
+//   ("run every `bun core/src/cli/anim.ts …` command from the repo root", not "run anim from the root");
 // - every backticked core/ or tools/ path exists (a placeholder such as <name> or {{name}} is not a path);
 // - no template file names another template's folder, and the shared stages name none;
 // and in the .md docs only:
@@ -295,9 +295,11 @@ test("every `anim <cmd>` and `anim deck <cmd>` in the template files is a comman
     for (const m of d.cmds.matchAll(DECK_CMD)) if (!deck.has(m[1]!)) unknown.push(`${d.path}:${lineAt(d.cmds, m.index!)} anim deck ${m[1]}`);
   }
   expect(unknown).toEqual([]);
-  // the playbook cites the deck commands it relies on (found something, not nothing)
-  const md = readFileSync(join(ROOT, PLAYBOOK), "utf8");
-  expect([...new Set([...md.matchAll(DECK_CMD)].map((m) => m[1]!))]).toEqual(expect.arrayContaining(["build", "check", "serve"]));
+  // the playbook cites the deck commands it relies on, the narration ones of its script, voice and rehearsal stages
+  // included, and the voice stage the ones of the script and the voice (found something, not nothing)
+  const cited = (path: string) => [...new Set([...readFileSync(join(ROOT, path), "utf8").matchAll(DECK_CMD)].map((m) => m[1]!))];
+  expect(cited(PLAYBOOK)).toEqual(expect.arrayContaining(["build", "check", "serve", "script-check", "script-edit", "narrate", "present"]));
+  expect(cited("core/templates/stages/voice.md")).toEqual(expect.arrayContaining(["script-check", "script-edit", "narrate"]));
 });
 
 test("each command's flags are read from its own usage line", () => {
@@ -325,6 +327,32 @@ test("every --flag that goes with an anim command in the template files is in th
   }
   expect(seen).toBeGreaterThan(0); // found the flags, not nothing
   expect(bad).toEqual([]);
+});
+
+/** The lines of `text` (1-based) that hold one of the anim commands' flags but no anim command: the flag check above
+ *  reads a flag only on the line of its command, so a flag wrapped away from it would go unchecked. */
+function strayFlags(text: string, flags: Set<string>): number[] {
+  const ends = [...text.matchAll(CMD)].map((m) => m.index! + m[0].length);
+  const out: number[] = [];
+  let start = 0;
+  text.split("\n").forEach((line, i) => {
+    const hasCmd = ends.some((e) => e > start && e <= start + line.length);
+    if (!hasCmd && flagsIn(line).some((f) => flags.has(f))) out.push(i + 1);
+    start += line.length + 1;
+  });
+  return out;
+}
+
+test("in the template files an anim command's flag stands on the line of its command, never wrapped away from it", () => {
+  const flags = new Set([...usage().values()].flatMap((s) => [...s]));
+  expect(flags.has("--no-build")).toBe(true); // read the usage lines, not nothing
+  // fenced blocks of the docs are other tools' commands (the demo recorder's), not anim's
+  const bad = files().flatMap((d) => strayFlags(d.md ? unfenced(d.cmds) : d.cmds, flags).map((l) => `${d.path}:${l}`));
+  expect(bad).toEqual([]);
+  // the matcher finds a flag wrapped onto the next line, and passes one on its command's line
+  expect(strayFlags("restart `anim deck present`\nwithout `--no-build`", flags)).toEqual([2]);
+  expect(strayFlags("restart `anim deck present` without `--no-build`", flags)).toEqual([]);
+  expect(strayFlags("`anim deck\nnarrate d.yaml --dry-run`", flags)).toEqual([]); // the command ends on line 2
 });
 
 // ---- paths and links ----------------------------------------------------------------------------------------------
@@ -355,9 +383,13 @@ test("every relative link in the template docs resolves, #anchor included, insid
     }
   }
   expect(bad).toEqual([]);
-  // found the links, not nothing: the playbook links DECK.md (with anchors), STYLE.md and the voice stage
+  // found the links, not nothing: the playbook links DECK.md (with anchors), STYLE.md, the voice stage, and the modes
+  // and the control room of NARRATION.md at its rehearsal stage
   const targets = links(readFileSync(join(ROOT, PLAYBOOK), "utf8")).map((l) => l.target);
-  expect(targets).toEqual(expect.arrayContaining(["../../skills/animtool/DECK.md#look-and-type", "../../kit/STYLE.md", "../stages/voice.md"]));
+  expect(targets).toEqual(expect.arrayContaining([
+    "../../skills/animtool/DECK.md#look-and-type", "../../kit/STYLE.md", "../stages/voice.md",
+    "../../skills/animtool/NARRATION.md#the-three-modes-and-their-keys", "../../skills/animtool/NARRATION.md#the-popups-control-room",
+  ]));
   expect(resolved).toBeGreaterThanOrEqual(targets.length);
   // and the checker refuses what it should
   expect(badLink(PLAYBOOK, "../stages/nope.md")).toBe("no such file");
