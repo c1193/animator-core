@@ -60,6 +60,7 @@ export interface ScriptRules {
 }
 /** The deck's filler word and where it may stand. A rule that is not given is not checked. */
 export interface Filler {
+  /** found where it stands whole, or anywhere in a line of a language written without word spaces (th) */
   word: string;
   /** at most this many in one sentence (the words from one [tag] to the next) */
   perSentence?: number;
@@ -388,11 +389,20 @@ function parityOf(source: string, plain: string, rules: ScriptRules, own: Speech
   return { missing: [...a].filter((t) => !b.has(t)), added: [...b].filter((t) => !a.has(t)), sayAs };
 }
 
-/** Where every occurrence of `word` in `s` begins. */
-function indexesOf(s: string, word: string): number[] {
-  const out: number[] = [];
-  for (let at = s.indexOf(word); at >= 0; at = s.indexOf(word, at + word.length)) out.push(at);
-  return out;
+/**
+ * A finder of where `word` begins in a text, in the speech language: anywhere in a language that writes its words
+ * without spaces (SpeechLang.noWordSpaces), else only where it stands whole, with no letter or mark on either side.
+ */
+function wordFinder(word: string, lang: SpeechLang): (s: string) => number[] {
+  if (lang.noWordSpaces) {
+    return (s) => {
+      const out: number[] = [];
+      for (let at = s.indexOf(word); at >= 0; at = s.indexOf(word, at + word.length)) out.push(at);
+      return out;
+    };
+  }
+  const re = new RegExp(`(?<![\\p{L}\\p{M}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{M}])`, "gu");
+  return (s) => [...s.matchAll(re)].map((m) => m.index!);
 }
 
 interface Ctx {
@@ -493,8 +503,9 @@ async function checkSlide(s: SlideSpec, c: Ctx): Promise<SlideReport> {
     const f = rules.filler;
     if (f) {
       const isFact = (x: string) => /\d/.test(x) || !!n.speech.nativeDigits?.test(x) || rules.ids.some((re) => re.test(x));
+      const find = wordFinder(f.word, n.speech);
       for (const sentence of said.replace(TAGS, "\u0000").split("\u0000").map((x) => x.trim()).filter(Boolean)) {
-        const hits = indexesOf(sentence, f.word);
+        const hits = find(sentence);
         report.filler += hits.length;
         if (f.perSentence !== undefined && hits.length > f.perSentence) {
           warn(k, `${hits.length} × "${f.word}" in one sentence, where the rules allow ${f.perSentence}: ${cut(sentence)}`);

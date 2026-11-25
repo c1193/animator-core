@@ -1,7 +1,7 @@
-// Task 17: the animtool agent skill (core/skills/animtool/SKILL.md) must stay true to the code:
+// The animtool agent skill (core/skills/animtool/SKILL.md) must stay true to the code:
 // frontmatter present, every `anim <cmd>` it mentions is a real CLI subcommand (and every --flag on those
 // lines is a real option), every `core/...` path it cites exists, and it carries no client content.
-// Task 13: the live deck manual (core/skills/animtool/DECK.md) is held to the same rules against `anim deck --help`,
+// The live deck manual (core/skills/animtool/DECK.md) is held to the same rules against `anim deck --help`,
 // and its examples must work: every yaml example loads, every layout has one, and the scene skeleton mounts.
 import { test, expect, beforeAll } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

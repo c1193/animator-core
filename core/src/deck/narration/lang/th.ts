@@ -9,4 +9,6 @@ export const th: SpeechLang = {
   charsPerSec: 13,
   nativeDigits: /[๐-๙]/,
   toAsciiDigits: (s) => s.replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - ZERO)),
+  // Thai runs its words together and spaces phrases, so a word is found inside a line, not only between spaces
+  noWordSpaces: true,
 };

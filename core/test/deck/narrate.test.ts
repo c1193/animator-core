@@ -586,6 +586,19 @@ describe("the owner's rewrite comes before any real audio", () => {
     }
   });
 
+  test("the gate reads the deck's voice, not the provider's name: an elevenlabs deck behind a fake-named spy is refused", async () => {
+    await withVoice("elevenlabs", async () => {
+      const v = spy();
+      expect(v.provider.name).toBe("fake");
+      // were the gate to read the provider's name, the run would pass it and stop at the missing key with exit 2
+      const r = await narrateWith(s.deck, {}, v.provider);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("anim deck narrate: refused: the elevenlabs voice makes real audio");
+      expect(v.calls).toEqual([]);
+      expect(existsSync(join(s.dir, "narration"))).toBe(false);
+    });
+  });
+
   test("a dry run says in one line that a real run would refuse, and still prints its counts with exit 0", async () => {
     await withVoice("elevenlabs", async () => {
       const r = await narrateWith(s.deck, { dryRun: true }, refuse("elevenlabs"));

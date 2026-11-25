@@ -17,6 +17,12 @@ export interface SpeechLang {
   nativeDigits?: RegExp;
   /** the native digits of `s` as 0-9, so figures compare across languages */
   toAsciiDigits?(s: string): string;
+  /**
+   * true for a language that writes its words without spaces between them (th): a word of the deck's rules (the
+   * filler word) is then found anywhere in a line. Otherwise it is found only where it stands whole, with no letter
+   * or mark on either side, so "um" is not found in "number". A language with no plug-in counts as spaced.
+   */
+  noWordSpaces?: boolean;
   /** set only on the generic plug-in made for a code with no plug-in of its own: the one line a tool prints */
   notice?: string;
 }

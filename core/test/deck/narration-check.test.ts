@@ -4,9 +4,9 @@
 // the slides' own notes (off); the holds it reads from deck.yaml, held to what each layout's own build gives by
 // mounting the layouts in happy-dom; the rules file; the owner-rewrite line. Nothing here is voiced.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { narrationData } from "../../src/deck/build.ts";
 import {
@@ -14,15 +14,17 @@ import {
   type Finding, type ScriptCheck,
 } from "../../src/deck/narration/check.ts";
 import { loadNarration, narrationClips, sentHash } from "../../src/deck/narration/config.ts";
+import { narrate, type NarrateOptions } from "../../src/deck/narration/narrate.ts";
 import type { Manifest } from "../../src/deck/narration/script.ts";
 import { LAYOUTS } from "../../src/deck/runtime/layouts/index.ts";
 import { FRAME } from "../../src/deck/runtime/motion.ts";
 import type { ImageRef, Mark, SlideCtx, SlideResult } from "../../src/deck/runtime/types.ts";
-import { DeckSpecError, loadDeck, type LayoutName, type SlideSpec } from "../../src/deck/spec.ts";
+import { DeckSpecError, LAYOUT_NAMES, loadDeck, type LayoutName, type SlideSpec } from "../../src/deck/spec.ts";
 import { gsap } from "../../src/kit/util.ts";
 import { createCamera } from "../../src/runtime/camera.ts";
 import { SAFE_AREA } from "../../src/runtime/safe-area.ts";
 import { createTextHelper } from "../../src/runtime/thai-spans.ts";
+import type { TtsProvider } from "../../src/tts/types.ts";
 import { CLIP_SECONDS, stageNarrated, type Staged } from "./narration/stage.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url)); // animationTool root
@@ -36,6 +38,32 @@ afterAll(() => {
   staged?.dispose();
   for (const d of temps) rmSync(d, { recursive: true, force: true });
 });
+/** An empty credential folder: no key can be found in it. */
+const NO_KEYS = mkdtempSync(join(tmpdir(), "script-check-no-keys-"));
+temps.push(NO_KEYS);
+
+/** narrate() on a deck with a voice that must never be asked, no keys and no network; its lines collected. */
+async function narrateAt(deck: string, opts: NarrateOptions) {
+  const refuse: TtsProvider = {
+    name: "fake",
+    synthesize: async () => {
+      throw new Error("the voice must not be called");
+    },
+  };
+  const noFetch = (async () => {
+    throw new Error("no request may leave this test");
+  }) as unknown as typeof fetch;
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await narrate(deck, opts, { out: (l) => out.push(l), err: (l) => err.push(l), provider: refuse, credentialDir: NO_KEYS, fetch: noFetch });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+/** scriptCheck() in-process: its exit code and its stdout lines. */
+async function scriptCheckAt(deck: string, o: { times?: boolean } = {}) {
+  const out: string[] = [];
+  const code = await scriptCheck(deck, o, { out: (l) => out.push(l), err: () => {} });
+  return { code, out };
+}
 
 /** A finding as script-check prints it. */
 const line = (f: Finding) => `${f.level}: ${findingText(f)}`;
@@ -61,11 +89,14 @@ async function checkWith(edits: Edit[], o: { slides?: string[] } = {}): Promise<
   }
 }
 
-/** A deck folder of its own in a new temporary folder: deck.yaml and the other files given. Returns deck.yaml. */
+/** A deck folder of its own in a new temporary folder: deck.yaml and the other files given (paths in it). Returns deck.yaml. */
 function deckOf(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "script-check-"));
   temps.push(dir);
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
   return join(dir, "deck.yaml");
 }
 async function checkAt(path: string, o: { slides?: string[] } = {}) {
@@ -186,6 +217,10 @@ describe("layoutHolds says what each layout's own build gives", () => {
   /** Any text, cut at its spaces (the build segments Thai; these samples are English). */
   const text: SlideCtx["text"] = { th: (el, t, o) => createTextHelper({ [t]: t.split(/( )/).filter((x) => x !== "") }).th(el, t, o) };
   const SAFE = SAFE_AREA["16:9"];
+
+  test("the cases cover every layout but video (whose holds are its marks and clip)", () => {
+    expect(new Set(CASES.map((c) => c[0]))).toEqual(new Set(LAYOUT_NAMES.filter((l) => l !== "video")));
+  });
 
   test.each(CASES)("%s %j", (layout, params) => {
     document.body.innerHTML = "";
@@ -327,6 +362,89 @@ describe("errors: structural, and they stop narrate", () => {
   });
 });
 
+describe("a scene slide, whose holds only the browser knows", () => {
+  // An invented deck of one scene slide: spec.ts asks only that its module exists, and nothing here loads it. The
+  // slide's own notes are English; the script is its Thai notes, so the script is held to those notes' holds.
+  const OWN = `      Hold 1 (gate): Open the gate.
+
+      Hold 2 (tap): Turn the tap twice.
+
+      Hold 3 (log): Write the time on the board.`;
+  const THAI = `walk: |-
+  Hold 1 (gate): [calm] เปิดประตูสวน
+
+  Hold 2 (tap): [plain] หมุนก๊อกสองรอบ
+
+  Hold 3 (log): [warm] จดเวลาไว้บนกระดาน
+`;
+  const deckYaml = (notesLang: string, notes = OWN) => `meta:
+  title: A scene
+  aspect: "16:9"
+  lang: en
+  notes: { th: notes.th.yaml }
+  narration: { lang: ${notesLang} }
+slides:
+  - id: walk
+    scene: scenes/walk.ts
+    notes: |-
+${notes}
+`;
+  const sceneDeck = (script = THAI) =>
+    deckOf({ "deck.yaml": deckYaml("th"), "notes.th.yaml": script, "scenes/walk.ts": "export default {};\n" });
+  const DROPPED = THAI.replace("\n\n  Hold 3 (log): [warm] จดเวลาไว้บนกระดาน", "");
+  const ADDED = `${THAI.trimEnd()}\n\n  Hold 4 (lock): [calm] ล็อกประตูก่อนกลับ\n`;
+  const UNPINNED = "holds not known here for walk (a scene, whose holds are known only in the browser): anim deck check compares the notes with the holds it counts in the browser";
+
+  test("the script is held to the slide's own notes: a hold dropped, or one added, is an error", async () => {
+    const clean = await checkAt(sceneDeck());
+    expect(clean.n.parity).toBe(true);
+    expect(lines(clean.r)).toEqual([]);
+    expect(clean.r.slides.map((s) => [s.id, s.holds, s.why, s.paragraphs])).toEqual([["walk", undefined, "a scene, whose holds are known only in the browser", 3]]);
+    expect(DROPPED).not.toContain("Hold 3");
+    expect(lines((await checkAt(sceneDeck(DROPPED))).r)).toEqual(["error: walk Hold 3: no paragraph, though the slide's own notes have one"]);
+    expect(lines((await checkAt(sceneDeck(ADDED))).r)).toEqual(["error: walk Hold 4: the slide's own notes have no such hold"]);
+  });
+
+  test("narrate stops on a dropped hold, a dry run too: exit 1, nothing sent or written", async () => {
+    const path = sceneDeck(DROPPED);
+    for (const opts of [{ dryRun: true }, {}]) {
+      const r = await narrateAt(path, opts);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("anim deck narrate: error: walk Hold 3: no paragraph, though the slide's own notes have one");
+      expect(r.err).toContain("the script check found 1 error");
+      expect(r.out).toBe("");
+    }
+    expect(existsSync(join(dirname(path), "narration"))).toBe(false);
+    expect(existsSync(join(dirname(path), "cache"))).toBe(false);
+  });
+
+  test("script-check and narrate --dry-run each name the scene whose holds they cannot tell", async () => {
+    const path = sceneDeck();
+    const sc = await scriptCheckAt(path, { times: true });
+    expect(sc.code).toBe(0);
+    expect(sc.out).toContain(UNPINNED);
+    expect(sc.out.join("\n")).toMatch(/^walk +\? +3 /m);
+    const dry = await narrateAt(path, { dryRun: true });
+    expect(dry.code).toBe(0);
+    expect(dry.out.split("\n")).toContain(UNPINNED);
+  });
+
+  test("with the script as the slides' own notes, nothing here holds it: a fourth hold passes, and the line still says so", async () => {
+    const four = `      Hold 1 (gate): [calm] Open the gate.
+
+      Hold 2 (tap): [plain] Turn the tap twice.
+
+      Hold 3 (log): [warm] Write the time on the board.
+
+      Hold 4 (lock): [calm] Lock the gate on the way out.`;
+    const path = deckOf({ "deck.yaml": deckYaml("en", four).replace("  notes: { th: notes.th.yaml }\n", ""), "scenes/walk.ts": "export default {};\n" });
+    const { n, r } = await checkAt(path);
+    expect(n.parity).toBe(false);
+    expect(lines(r)).toEqual([]);
+    expect((await scriptCheckAt(path)).out).toContain(UNPINNED);
+  });
+});
+
 describe("warnings: printed, and they stop nothing", () => {
   test("a rounded figure and a record id that differ from the slide's own notes: one warning per hold", async () => {
     const r = await checkWith([["deck.yaml", "Our 40 plots", "Our 38 plots"], ["notes.th.yaml", "แปลง B-12", "แปลง B-13"]]);
@@ -406,13 +524,16 @@ describe("warnings: printed, and they stop nothing", () => {
     ]);
   });
 
-  test("the filler rules of a rules file: per sentence, spaced, away from figures, and how often", async () => {
+  test("the filler rules of a rules file: per sentence, spaced, away from figures, and how often; only a whole word counts", async () => {
     const talk = ONE_LANGUAGE().replace("  narration: { lang: en }", "  narration: { lang: en, rules: rules.yaml }").replace(
       "      Hold 1: [calm] We have 38 plots and two taps.",
-      "      Hold 1: [calm] So um, we start here.\n      [plain] Then um um we go on.\n      [warm] We have um 40 plots.\n      [calm] That is all um",
+      "      Hold 1: [calm] So um, we start here.\n      [plain] Then um um we go on.\n      [warm] We have um 40 plots.\n" +
+        "      [plain] We count the number of plots, in summary a drum of water.\n      [calm] That is all um",
     );
     const rules = "filler: { word: um, perSentence: 1, spaced: true, awayFromFacts: [10, 30], minSeconds: 20 }\n";
-    const { r } = await checkAt(deckOf({ "deck.yaml": talk, "rules.yaml": rules }));
+    const path = deckOf({ "deck.yaml": talk, "rules.yaml": rules });
+    const { r } = await checkAt(path);
+    // "number", "summary" and "drum" hold the letters, not the word: no warning, and they are not counted
     expect(lines(r)).toEqual([
       'warning: open Hold 1: "um" must stand alone inside a sentence, with a space before it and after it: So «um», we start here.',
       'warning: open Hold 1: 2 × "um" in one sentence, where the rules allow 1: Then um um we go on.',
@@ -420,9 +541,25 @@ describe("warnings: printed, and they stop nothing", () => {
       'warning: open Hold 1: "um" must stand alone inside a sentence, with a space before it and after it: That is all «um»',
       `warning: open: 5 × "um" in about ${Math.round(r.slides[0]!.seconds)} s of speech, where the rules allow one per 20 s at most`,
     ]);
-    expect(r.slides[0]!.filler).toBe(5);
+    expect(r.slides.map((s) => s.filler)).toEqual([5, 0]);
+    // script-check's lines for the count across the main slides, and for a script file with no owner-rewrite line
+    const { code, out } = await scriptCheckAt(path);
+    expect(code).toBe(0);
+    const secs = r.slides.reduce((a, s) => a + s.seconds, 0);
+    expect(out).toContain(`filler "um": 5 across the main slides, about one per ${Math.round(secs / 5)} s of speech`);
+    expect(out).toContain(`owner-rewrite: none: the header of ${path} has no owner-rewrite line; narrate refuses a voice other than fake until the owner's rewrite is recorded there`);
     // no rules file: no filler rules
     expect(lines((await checkAt(deckOf({ "deck.yaml": talk.replace(", rules: rules.yaml", "") }))).r)).toEqual([]);
+  });
+
+  test("in a language written without word spaces (th), the filler word counts inside a run of letters, and spaced flags it there", async () => {
+    const talk = ONE_LANGUAGE("th").replace("  narration: { lang: th }", "  narration: { lang: th, rules: rules.yaml }").replace(
+      "      Hold 1: [calm] We have 38 plots and two taps.",
+      "      Hold 1: [calm] วันนี้อืมเราเริ่มที่แปลงแรก\n      [plain] แล้ว อืม เราก็เดินต่อ",
+    );
+    const { r } = await checkAt(deckOf({ "deck.yaml": talk, "rules.yaml": "filler: { word: อืม, spaced: true }\n" }));
+    expect(lines(r)).toEqual(['warning: open Hold 1: "อืม" must stand alone inside a sentence, with a space before it and after it: วันนี้«อืม»เราเริ่มที่แปลงแรก']);
+    expect(r.slides[0]!.filler).toBe(2);
   });
 });
 
@@ -523,8 +660,6 @@ describe("a speech language with no plug-in", () => {
 });
 
 describe("anim deck script-check", () => {
-  const NO_KEYS = mkdtempSync(join(tmpdir(), "script-check-no-keys-"));
-  temps.push(NO_KEYS);
   async function anim(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
     const p = Bun.spawn([process.execPath, "core/src/cli/anim.ts", ...args], {
       cwd: ROOT, stdout: "pipe", stderr: "pipe", env: { ...process.env, ANIMTOOL_CREDENTIAL_DIR: NO_KEYS },

@@ -627,9 +627,13 @@ filler:                                       # the deck's filler word; each rul
   minSeconds: 20                              # a slide's speech has at least 20 s for each one
 ```
 
+The filler word counts only where it stands whole (`um` is not found in `number`), except in a language written
+without spaces between its words (`th`), where it counts anywhere in a line. A language with no plug-in counts as
+spaced.
+
 **The owner's rewrite comes before any real audio.** The script is drafted for the owner, who rewrites it in their
-own words before any clip is made. The script file records the day that rewrite was done, in its header (the comment
-lines above its first entry; deck.yaml's own header when the script is the slides' own notes):
+own words before any real audio is made. The script file records the day that rewrite was done, in its header (the
+comment lines above its first entry; deck.yaml's own header when the script is the slides' own notes):
 
 ```text
 # owner-rewrite: 2026-03-14
