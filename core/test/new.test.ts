@@ -8,7 +8,8 @@
 // names each of its placeholders as an error) while the starter deck's own notes (no tags) are refused by the parser,
 // deck.yaml's commented meta.narration switches on as it is written (the fake voice, the right script file, no owner
 // rewrite recorded yet), the brief asks for the owner's working language beside the slide and speech languages,
-// and every refusal (a folder that is not empty, `../x`, a name with spaces, a title of more than one line; an
+// the next steps print the title and languages scaffold() wrote (the defaults included) and how to redo them, with
+// the command and its flags on one line, and every refusal (a folder that is not empty, `../x`, a name with spaces, a title of more than one line; an
 // unknown, reserved or shared template) exits 2 with nothing written.
 import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -101,6 +102,7 @@ test("scaffold writes every scaffold file under its live name, placeholders fill
   const r = await scaffold({ template: "presentation", name: "trial", root, date: DATE });
   expect(r.dir).toBe(join(root, "project", "trial"));
   expect(r.files).toEqual(expectedFiles(null));
+  expect([r.title, r.lang, r.speech]).toEqual(["trial", DEFAULT_LANG, DEFAULT_LANG]); // the defaults, as written
   expect(tree(r.dir).filter((p) => lstatSync(join(r.dir, p)).isFile()).sort()).toEqual(r.files);
   // renamed on copy: no neutral name is left, the live ones are there
   for (const f of ["CLAUDE.md", ".gitignore", "deck.yaml", "scenes/core.ts", "scenes/example.ts"]) expect(r.files).toContain(f);
@@ -344,7 +346,9 @@ test("the brief asks for the owner's working language beside the slide and speec
     "- Owner's working language:",
   ]);
   expect(readFileSync(join(r.dir, "CLAUDE.md"), "utf8")).toMatch(/owner's working language, which\n`BRIEF\.md` records under Languages/);
-  expect(readFileSync(join(r.dir, "STORYBOARD.md"), "utf8")).toContain("written in the owner's working language (`BRIEF.md`, Languages)");
+  // prose, so read across its line wraps
+  const storyboard = readFileSync(join(r.dir, "STORYBOARD.md"), "utf8").replace(/\s+/g, " ");
+  expect(storyboard).toContain("written in the owner's working language (`BRIEF.md`, Languages)");
 });
 
 test("an existing empty project folder is filled in", async () => {
@@ -378,4 +382,20 @@ test("newMain: exit 0, the next steps on stdout, and no git run", async () => {
   expect(h.out).toContain("Templates: presentation (reserved, not built yet: explainer, story-clip)");
   expect(h.out).toContain("Ask the owner for the title, the slides' language and the speech language first");
   expect(dirname(dir)).toBe(join(root, "project"));
+});
+
+test("newMain prints the title and languages as written: the defaults with no flag, the speech following --lang alone", async () => {
+  const root = makeRoot();
+  const bare = await runNew(["presentation", "bare"], root);
+  expect(bare.code).toBe(0);
+  expect(bare.out).toContain(`Title "bare", slides in ${DEFAULT_LANG}, speech in ${DEFAULT_LANG}.`);
+  expect(readFileSync(join(root, "project", "bare", "CLAUDE.md"), "utf8")).toContain(`Slides in \`${DEFAULT_LANG}\`, speech in \`${DEFAULT_LANG}\``);
+  const th = await runNew(["presentation", "lang-only", "--lang", "th"], root);
+  expect(th.code).toBe(0);
+  expect(th.out).toContain('Title "lang-only", slides in th, speech in th.');
+  expect(existsSync(join(root, "project", "lang-only", "notes.th.yaml"))).toBe(false); // one language: no second notes file
+  // the way to redo it names the command with its three flags on one line
+  for (const out of [bare.out, th.out]) {
+    expect(out.split("\n").filter((l) => l.includes("anim new again with --title, --lang and --speech"))).toHaveLength(1);
+  }
 });

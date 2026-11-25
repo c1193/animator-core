@@ -109,13 +109,23 @@ function templateDir(root: string, template: string): string {
   throw new Error(`unknown template "${template}" (${have})`);
 }
 
+/** What scaffold() wrote: the folder, the files (relative to it, in order), and the title and languages it filled in,
+ *  the defaults resolved. */
+export interface Scaffolded {
+  dir: string;
+  files: string[];
+  title: string;
+  lang: string;
+  speech: string;
+}
+
 /**
- * Writes <root>/project/<name>/ from core/templates/<template>/scaffold/ and returns the folder and the files written
- * (relative to it, in order). Throws, with nothing written, on an unknown, reserved or shared template, a name that
- * is not a plain folder name, a language that is not a language code, a title that is empty or more than one line,
- * and a project folder that exists and is not empty.
+ * Writes <root>/project/<name>/ from core/templates/<template>/scaffold/ and returns what it wrote. Throws, with
+ * nothing written, on an unknown, reserved or shared template, a name that is not a plain folder name, a language
+ * that is not a language code, a title that is empty or more than one line, and a project folder that exists and is
+ * not empty.
  */
-export async function scaffold(o: ScaffoldOpts): Promise<{ dir: string; files: string[] }> {
+export async function scaffold(o: ScaffoldOpts): Promise<Scaffolded> {
   const tpl = templateDir(o.root, o.template);
   if (!NAME.test(o.name)) {
     throw new Error(`name "${o.name}" is not a plain folder name: lower-case letters, digits and "-", starting with a letter or digit`);
@@ -170,7 +180,7 @@ export async function scaffold(o: ScaffoldOpts): Promise<{ dir: string; files: s
     await mkdir(dirname(to), { recursive: true });
     await writeFile(to, f.body, { flag: "wx" }); // never over a file
   }
-  return { dir, files: files.map((f) => f.path).sort() };
+  return { dir, files: files.map((f) => f.path).sort(), title, lang, speech };
 }
 
 /** The help, with the templates this core has. */
@@ -238,18 +248,18 @@ function shown(p: string): string {
 }
 
 /** What was written and the next steps, in the order of the root CLAUDE.md: the playbook first, then the project's
- *  CLAUDE.md. */
-function nextSteps(root: string, dir: string, o: { template: string; title: string; lang: string; speech: string }, count: number): string {
-  const at = shown(dir);
-  return `anim new: ${o.template} project written: ${at} (${count} files)
-  Title ${JSON.stringify(o.title)}, slides in ${o.lang}, speech in ${o.speech}.
-  Not what the owner asked for? Before any work is in it, delete the folder and run anim new again
-  with --title, --lang and --speech.
+ *  CLAUDE.md. The title and languages are the ones scaffold() filled in, so the defaults are printed as written. */
+function nextSteps(root: string, template: string, r: Scaffolded): string {
+  const at = shown(r.dir);
+  return `anim new: ${template} project written: ${at} (${r.files.length} files)
+  Title ${JSON.stringify(r.title)}, slides in ${r.lang}, speech in ${r.speech}.
+  Not what the owner asked for? Before any work is in it, delete the folder, then
+  run anim new again with --title, --lang and --speech.
 
 Next:
   1. Make it a private repo of its own: cd ${at} && git init, then add the private remote the owner names (ask
      where it lives and who creates it). Nothing from it ever goes into core/ or tools/.
-  2. Read ${shown(join(root, "core", "templates", o.template, "PLAYBOOK.md"))}, the method, then
+  2. Read ${shown(join(root, "core", "templates", template, "PLAYBOOK.md"))}, the method, then
      ${join(at, "CLAUDE.md")}, this project's rules.
   3. Start the playbook's first stage, the brief.
 `;
@@ -270,9 +280,7 @@ export async function newMain(argv: string[], root: string = ROOT): Promise<numb
   }
   try {
     const r = await scaffold({ template: args.template, name: args.name, title: args.title, lang: args.lang, speech: args.speech, root });
-    const lang = args.lang ?? DEFAULT_LANG;
-    const shownOpts = { template: args.template, title: args.title ?? args.name, lang, speech: args.speech ?? lang };
-    process.stdout.write(nextSteps(root, r.dir, shownOpts, r.files.length));
+    process.stdout.write(nextSteps(root, args.template, r));
     return 0;
   } catch (e) {
     console.error(`anim new: ${e instanceof Error ? e.message : String(e)}`);
