@@ -1,6 +1,6 @@
-# The narrated fixture's pronunciation lexicon: a written term (whole words only), what the voice is sent in its place,
-# the reason, and spellings already heard and set aside (try). Not the video pipeline's lexicon.yaml, which has
-# another shape. Invented entries.
+# Pronunciation lexicon of the narrated fixture. Each key is a term as written, matched only as a whole word; say is
+# the spelling the voice gets instead, why gives the reason, try lists other spellings that were tried. A different
+# file from the video pipeline's lexicon.yaml, whose shape differs. The entries are made up.
 GardenBoard:
   say: การ์เดนบอร์ด
   why: the app's name, said as one Thai word so the voice does not spell it out

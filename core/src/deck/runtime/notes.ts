@@ -85,8 +85,8 @@ const TAGS = new RegExp(`${TAG.source}[ \\t]*`, "g");
 /** A line wholly in round brackets: a stage direction for the speaker, never spoken. Test a trimmed line. */
 export const STAGE = /^\(.*\)$/;
 /**
- * A line "(▸ caption)": on a video slide, the lines after it are spoken while the clip waits on that caption. Test a
- * trimmed line; the caption is the line less its first three characters and its last.
+ * A line "(▸ caption)": marks, on a video slide, where the clip stops at the named caption; what follows is said
+ * during that stop. Test a trimmed line; the caption is the line less its first three characters and its last.
  */
 export const CUE = /^\(▸ .*\)$/;
 
