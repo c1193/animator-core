@@ -86,8 +86,8 @@
 }
 
 /* 1080x1920. The union of the TikTok, Reels and Shorts organic UI zones (medium confidence): no platform publishes
-   organic numbers, so these come from independent measurements and the platforms' own product images, collected in
-   project/finance-shorts/spikes/s2-vertical/organic-refs.md. They replaced the ads-spec union (top 288, bottom 672,
+   organic numbers, so these come from independent measurements and the platforms' own product images (collected
+   during a vertical-format spike, outside this repo). They replaced the ads-spec union (top 288, bottom 672,
    left 120, right 192, rail 300 from y 840). Text and key information stay inside the insets, and from --safe-rail-top
    down also left of --safe-rail-right (the button column). The safe area is an L: x 70-1010 for y 240-840,
    x 70-850 for y 840-1440. Full-bleed imagery may cross it. */

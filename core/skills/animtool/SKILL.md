@@ -15,8 +15,8 @@ Truth lives in code. When this file and the code disagree, the code wins:
 - CLI: `core/src/cli/anim.ts`
 
 Examples:
-- `project/slice/sequences/s01-slice.ts`: small, plain DOM, no kit.
-- `project/kit-demo/`: Explainer Kit usage. It does **not** pass `check` as shipped: about 10 real `overflow-stage` hits where the camera framing cuts labels and cards at the frame edge (around 16.9, 19.75 and 21.5 s).
+- `core/test/fixtures/e2e/sequences/s01.ts`: small, plain DOM, no kit (a title from beat params, a card on a cue, a camera move between two cues).
+- `core/test/kit/`: Explainer Kit usage in the kit's own tests. `core/test/fixtures/deck/gallery/scenes/vignette.ts` is a whole small picture built with the kit (a deck scene; the kit is the same in both engines).
 
 Live decks (a talk presented from Chrome, one key press per hold: `anim deck build`, `anim deck serve`, `anim deck check`) have their own manual, `core/skills/animtool/DECK.md`: deck.yaml and its layouts, scenes, video slides, check and how to present. Read it instead of this file for deck work; the kit and `core/kit/STYLE.md` are shared.
 
@@ -51,7 +51,7 @@ meta:
   voice:                           # provider, model, voice are required
     provider: elevenlabs           # elevenlabs | gemini | fake (a tone; no key; layout work only)
     model: eleven_v4
-    voice: <voice-id>              # current provisional lock: see project/slice/video.yaml
+    voice: <voice-id>              # from the project's own config; a voice id never goes into core
     # style: "calm teacher"        # Gemini only (style prompt, not read aloud); ElevenLabs ignores it
     options:                       # provider extras, part of the TTS cache key
       voice_settings: { stability: 0.5 }   # ElevenLabs: sent as-is as the API's voice_settings
@@ -317,7 +317,7 @@ The loop, per sequence:
 
 ## 7. Assets and licences (spec §6.6)
 
-Fetch icons and emoji with `addAssets(projectDir, ids)` from `core/src/assets/index.ts`. It has no CLI command: call it from a small script in the project, like `project/kit-demo/fetch-assets.ts`.
+Fetch icons and emoji with `addAssets(projectDir, ids)` from `core/src/assets/index.ts`. It has no CLI command: call it from a small script in the project, like `project/<name>/fetch-assets.ts`.
 - **Ids.**
   - `<iconify-prefix>:<name>` covers any Iconify set (`fluent:alert-24-regular`, `fluent-emoji-flat:bell`) and gives `assets/icons/<prefix>/<name>.svg`.
   - `fluent-3d:<name>` gives `assets/fluent-3d/<slug>.png`. The repo LICENSE is verified as MIT before the first download.
@@ -375,7 +375,7 @@ Plumbing in one breath:
     tl.fromTo(map.el, { scale: 1 }, { scale: 1.15, duration: 3, ease: "none", immediateRender: false }, 0); // Ken Burns
     ```
   - Text over footage still has to pass the audit: put a plate or scrim behind it, and keep it inside `ctx.safe`.
-- **Tests:** `core/test/kit`. **Demo:** `project/kit-demo/`, built with its own `build.ts`. It exits 1 under `anim check` on about 10 real `overflow-stage` hits: labels and cards the camera cuts at the frame edge.
+- **Tests:** `core/test/kit`. **Example:** `core/test/fixtures/deck/gallery/scenes/vignette.ts`, a small picture built with the kit. Camera framing that cuts the text of a label or a card at the frame edge is flagged by `anim check` as `overflow-stage`.
 
 ## 9. Known gotchas (field lessons, verified against the code)
 

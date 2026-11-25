@@ -15,6 +15,7 @@ import type { SlideCtx, SlideResult } from "../src/deck/runtime/types.ts";
 import { gsap } from "../src/kit/util.ts";
 import { createCamera } from "../src/runtime/camera.ts";
 import { SAFE_AREA } from "../src/runtime/safe-area.ts";
+import { findHits, loadDeny } from "./helpers/deny.ts";
 import { host, textCtx } from "./kit/helpers.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url)); // animationTool root
@@ -26,8 +27,9 @@ const GALLERY = join(ROOT, "core/test/fixtures/deck/gallery");
 const skill = () => (existsSync(SKILL) ? readFileSync(SKILL, "utf8") : "");
 /** DECK.md text, the same way. */
 const deckMd = () => (existsSync(DECK) ? readFileSync(DECK, "utf8") : "");
-/** Words that mean client content: core stays client-free (shared by SKILL.md and DECK.md). */
-const CLIENT = [/plms/i];
+/** What means client or personal content: the publish guard's lists (generic patterns, plus the private client and
+ *  owner words when the private file is present). Hits name the line and the pattern, never the word. */
+const DENY = loadDeny(ROOT);
 
 let help = "";
 let deckHelp = "";
@@ -89,7 +91,7 @@ test("every backticked core/ path cited in SKILL.md exists", () => {
 test("SKILL.md carries no client content (core stays client-free)", () => {
   const md = skill();
   expect(md.length).toBeGreaterThan(0);
-  for (const word of CLIENT) expect(md).not.toMatch(word);
+  expect(findHits(md, DENY)).toEqual([]);
 });
 
 // ---- DECK.md ----------------------------------------------------------------------------------------------------
@@ -221,7 +223,7 @@ test("the scene skeleton in DECK.md imports only the deck entry, lists its strin
 test("DECK.md carries no client content (core stays client-free)", () => {
   const md = deckMd();
   expect(md.length).toBeGreaterThan(0);
-  for (const word of CLIENT) expect(md).not.toMatch(word);
+  expect(findHits(md, DENY)).toEqual([]);
 });
 
 test("SKILL.md points a deck author at DECK.md", () => {

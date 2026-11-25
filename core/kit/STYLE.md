@@ -1,7 +1,7 @@
 # Explainer Kit: art direction
 
 Status: v1, 2026-11-15. Owner: the kit (`core/src/kit`). It applies to every sequence built on the kit: the first client pilot now, the Agri series next.
-Visual proof: `project/kit-demo` (`bun project/kit-demo/build.ts render`). Tests: `core/test/kit`.
+Visual proof: the gallery deck's kit scene, `core/test/fixtures/deck/gallery/scenes/vignette.ts` (`bun core/src/cli/anim.ts deck check core/test/fixtures/deck/gallery/deck.yaml` writes its stills). Tests: `core/test/kit`.
 
 ## 0. The look in one sentence
 
