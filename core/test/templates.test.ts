@@ -38,6 +38,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { anchors, blank, unfenced } from "./helpers/markdown.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url)); // animationTool root
 const TEMPLATES = join(ROOT, "core/templates");
@@ -176,32 +177,10 @@ function layoutProblems(dir: string): string[] {
   return out;
 }
 
-/** Blanks every character but newlines, so offsets and line numbers hold. */
-const blank = (s: string) => s.replace(/[^\n]/g, " ");
-/** The markdown with its fenced code blocks blanked. */
-const unfenced = (md: string) => md.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, blank);
 /** Prose only: fenced blocks and inline code spans blanked. */
 const prose = (md: string) => unfenced(md).replace(/(`+)[^`][\s\S]*?\1/g, blank);
 /** 1-based line of an offset. */
 const lineAt = (text: string, at: number) => text.slice(0, at).split("\n").length;
-
-/** The anchors of a markdown file's headings, as GitHub makes them (lower case, punctuation dropped, spaces to "-",
- *  a repeated heading gets -1, -2, …). */
-function anchors(md: string): Set<string> {
-  const seen = new Map<string, number>();
-  const out = new Set<string>();
-  for (const m of unfenced(md).matchAll(/^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm)) {
-    const base = m[1]!
-      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
-      .replace(/ /g, "-");
-    const n = seen.get(base) ?? 0;
-    seen.set(base, n + 1);
-    out.add(n === 0 ? base : `${base}-${n}`);
-  }
-  return out;
-}
 
 /** Inline links and images in the prose of `md` (code is not scanned): target and line. */
 function links(md: string): { target: string; line: number }[] {

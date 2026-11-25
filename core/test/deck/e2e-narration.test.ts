@@ -30,6 +30,8 @@ const MAIN = ["welcome/1", "rota/1", "rota/2", "rota/3", "booking/1", "booking/2
  * time every 50 ms, and a pause takes a moment to bite.
  */
 const CUE_SLACK = 0.15;
+/** How far ahead of its arrive point a cue block may be seen to begin: the trace takes the clip's time a moment later. */
+const ARRIVE_SLACK = 0.05;
 /** The modes' quiet before a resumed sentence (modes.ts LEAD_IN_MS), less some slack for the timers. */
 const LEAD_IN_MIN_MS = 450;
 
@@ -312,7 +314,7 @@ test.skipIf(!E2E)("page reload during a clip: the fresh page starts in MANUAL an
     expect([(await probe(page)).plays, s.mode, s.speaking]).toEqual([0, "MANUAL", null]);
   }), 60_000);
 
-test.skipIf(!E2E)("AUTO run over the main slides: holds voiced in deck order with no overlap, the demo clip paused for its cue blocks, NARRATE at the end", () =>
+test.skipIf(!E2E)("AUTO run over the main slides: holds voiced in deck order with no overlap, each cue block begun once its caption is up and the clip paused for it, NARRATE at the end", () =>
   withTab(`${base(present!)}#welcome/1`, async (page) => {
     const lost = await page.evaluate(async () => {
       await (window as unknown as W).__presenter.narration.ready();
@@ -361,6 +363,16 @@ test.skipIf(!E2E)("AUTO run over the main slides: holds voiced in deck order wit
       return [`${b.key} said at clip ${b.endT ?? "end"} s, its cue waits at ${late} s`];
     });
     expect(ranPast).toEqual([]);
+    // and none begins before its caption and spotlight are fully on screen: the clip time at its start is at least its
+    // arrive point (a block begun after the clip settled has no time, and the clip is then at its end, past them all)
+    const early = demo.blocks.flatMap((b) => {
+      const arrive = cueOf[b.key] ? points[cueOf[b.key]!]?.arrive : undefined;
+      if (arrive === undefined || b.t === undefined || b.t >= arrive - ARRIVE_SLACK) return [];
+      return [`${b.key} began at clip ${b.t} s, its caption is fully up at ${arrive} s`];
+    });
+    expect(early).toEqual([]);
+    // the second caption's block begins with the clip still playing, its time taken: the rule above was tried on it
+    expect(demo.blocks.find((b) => b.key === "booking/2/2")?.t).toBeNumber();
     // the lead takes about 1.6 s and the first caption's block 1.5 s more, so the clip, playing on at 1x, would pass
     // that block's waiting point (2.9 s) before the block is said: it is held for it, in the modes' log and the probe
     expect(demo.pauses).toContain("booking/2/1");

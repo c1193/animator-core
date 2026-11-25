@@ -1,9 +1,10 @@
 # The narrated fixture: an invented talk about how a community garden shares its water, four main slides and one in
 # the appendix. The slides' own notes are English; the narration script is the Thai notes (notes.th.yaml), voiced by
 # the fake provider (voice.yaml), so tests pay nothing and need no key. Every text here and beside it is invented.
-# Tests never load this folder in place: core/test/deck/narration/stage.ts copies it into a temporary folder and
-# writes clip.mp4 there (6 s of numbered frames, makeNumberedClip in core/test/deck/helpers-video.ts). The video
-# slide cannot load without it. .gitignore keeps a stray clip.mp4 and narration/ (the audio a narrate run writes)
+# Tests never build, narrate or write in this folder: core/test/deck/narration/stage.ts copies it into a temporary
+# folder and writes clip.mp4 there (6 s of numbered frames, makeNumberedClip in core/test/deck/helpers-video.ts), as
+# the video slide cannot load without it. A test may still read a file here as it is (the modes test parses this
+# deck.yaml for its marks). .gitignore keeps a stray clip.mp4 and narration/ (the audio a narrate run writes)
 # out of git.
 # Holds: welcome 1, rota 3 (build: each, one per item), booking 2 (the hold on the clip's first frame, then the
 # clip's end), thanks 1; in the appendix, pump 1. The Thai script has the same "Hold N" paragraphs, labels and

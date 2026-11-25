@@ -21,6 +21,7 @@ import { gsap } from "../src/kit/util.ts";
 import { createCamera } from "../src/runtime/camera.ts";
 import { SAFE_AREA } from "../src/runtime/safe-area.ts";
 import { findHits, loadDeny } from "./helpers/deny.ts";
+import { anchors } from "./helpers/markdown.ts";
 import { host, textCtx } from "./kit/helpers.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url)); // animationTool root
@@ -275,19 +276,6 @@ function wrongFlags(text: string, use: Map<string, Set<string>>): { bad: string[
     }
   });
   return { bad, seen };
-}
-
-/** The heading anchors of a markdown text as GitHub makes them (fenced blocks skipped; a repeated heading gets -1, …). */
-function anchors(md: string): Set<string> {
-  const seen = new Map<string, number>();
-  const out = new Set<string>();
-  for (const m of md.replace(/^```[\s\S]*?^```/gm, "").matchAll(/^#{1,6}[ \t]+(.+?)[ \t]*$/gm)) {
-    const base = m[1]!.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
-    const n = seen.get(base) ?? 0;
-    seen.set(base, n + 1);
-    out.add(n ? `${base}-${n}` : base);
-  }
-  return out;
 }
 
 /** What is wrong with each relative link in the prose of the doc at `file` (a missing file or heading), as "<target>: <why>". */

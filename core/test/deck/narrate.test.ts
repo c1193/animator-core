@@ -349,8 +349,8 @@ describe("a run on the narrated fixture", () => {
     // the dry run says what a run would drop and move, and changes nothing
     const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
     expect(dry.code).toBe(0);
-    expect(dry.out).toContain("stale outside this run: thanks/1");
-    expect(dry.out).toContain("--slide thanks");
+    // one clip: the line speaks of it in the singular
+    expect(dry.out).toContain("stale outside this run: thanks/1: audio for an older text (or an entry that does not say which); a run drops its entry, and it is silent until voiced (--slide thanks)");
     expect(dry.out).toContain("old clips: 1 mp3");
     expect(manifestText(s)).toBe(before);
     expect(existsSync(oldDir)).toBe(false);
@@ -397,8 +397,7 @@ describe("runs that stop or fail", () => {
         const r = await narrateWith(s.deck, opts, refuse("fake"));
         expect(r.code).toBe(1);
         expect(r.err).toContain("anim deck narrate: error: welcome Hold 1: this line has no [tag] in front");
-        expect(r.err).toContain("the script check found 1 error");
-        expect(r.err).toContain("nothing is voiced until it passes, --dry-run included");
+        expect(r.err).toContain("anim deck narrate: the script check found 1 error: nothing is voiced while it stands, --dry-run included (anim deck script-check lists it too)");
         expect(r.out).toBe("");
       }
       expect(existsSync(join(s.dir, "narration"))).toBe(false);
@@ -546,6 +545,67 @@ describe("the script check gates every run, and only its errors stop one", () =>
       edit(s, "notes.th.yaml", "Hold 4 (extra): [calm] ข้อนี้ไม่มีบนสไลด์\n\n  ", "");
     }
   }, 30_000);
+
+  test("a slide with no script stops only a run that takes it in; outside the run it is a warning, and any other error still stops", async () => {
+    const THANKS = "thanks: |-\n  Hold 1: [warm] ขอบคุณที่ฟังครับ\n\n";
+    const PUMP = "\n\npump: |-\n  Hold 1: [plain] ปั๊มน้ำข้างแปลง B-12 ใช้ไฟราว 40 kWh ต่อเดือน\n\n  อ้างอิง: บิลค่าไฟของเดือนที่แล้ว\n\n  ห้ามพูด: ชื่อคนที่ดูแลปั๊ม\n";
+    const warned = (slide: string) =>
+      `anim deck narrate: warning: ${slide}: no script: notes.th.yaml has no entry for this slide (outside this run, so it stops nothing; the slide has no clips until it has a script, and a run moves any mp3 of it to ${OLD_CLIPS})`;
+    const stopped = "anim deck narrate: the script check found 1 error: nothing is voiced while it stands, --dry-run included (anim deck script-check lists it too)";
+
+    // both slides voiced first (approved takes when an earlier test has voiced them already: nothing is made then)
+    expect((await narrateWith(s.deck, { slides: ["welcome", "thanks"] }, createFakeProvider())).code).toBe(0);
+
+    // a main slide's script gone: a --slide run of another slide goes on, a run of that slide stops
+    edit(s, "notes.th.yaml", THANKS, "");
+    try {
+      const other = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+      expect(other.code).toBe(0);
+      expect(other.err.split("\n")).toContain(warned("thanks"));
+      expect(other.out).toContain("checked: 0 errors");
+      for (const opts of [{ dryRun: true, slides: ["thanks"] }, { dryRun: true }]) {
+        const own = await narrateWith(s.deck, opts, refuse("fake"));
+        expect(own.code).toBe(1);
+        expect(own.err).toContain("anim deck narrate: error: thanks: no script: notes.th.yaml has no entry for this slide");
+        expect(own.err).toContain(stopped);
+        expect(own.out).toBe("");
+      }
+      // any other error stops the same --slide run that the missing script lets through
+      edit(s, "notes.th.yaml", "[calm] มาดูว่าเราแบ่งกันยังไง", "มาดูว่าเราแบ่งกันยังไง");
+      try {
+        const broken = await narrateWith(s.deck, { dryRun: true, slides: ["rota"] }, refuse("fake"));
+        expect(broken.code).toBe(1);
+        expect(broken.err).toContain("anim deck narrate: error: welcome Hold 1: this line has no [tag] in front");
+        expect(broken.err.split("\n")).toContain(warned("thanks"));
+        expect(broken.err).toContain(stopped);
+      } finally {
+        edit(s, "notes.th.yaml", "มาดูว่าเราแบ่งกันยังไง", "[calm] มาดูว่าเราแบ่งกันยังไง");
+      }
+      // a real run of another slide: nothing sent, and the slide with no script loses its entry and its mp3 moves aside
+      const thanksFile = manifestOf(s)["thanks/1"]!.file;
+      const real = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+      expect(real.code).toBe(0);
+      expect(manifestOf(s)["thanks/1"]).toBeUndefined();
+      expect(existsSync(join(audioOf(s), thanksFile))).toBe(false);
+      expect(existsSync(join(s.dir, OLD_CLIPS, thanksFile))).toBe(true);
+    } finally {
+      edit(s, "notes.th.yaml", "\n\npump: |-", `\n\n${THANKS}pump: |-`);
+    }
+
+    // the appendix slide's script gone: a plain run leaves the appendix out, --all takes it in
+    edit(s, "notes.th.yaml", PUMP, "\n");
+    try {
+      const plain = await narrateWith(s.deck, { dryRun: true }, refuse("fake"));
+      expect(plain.code).toBe(0);
+      expect(plain.err.split("\n")).toContain(warned("pump"));
+      const all = await narrateWith(s.deck, { dryRun: true, all: true }, refuse("fake"));
+      expect(all.code).toBe(1);
+      expect(all.err).toContain("anim deck narrate: error: pump: no script");
+    } finally {
+      edit(s, "notes.th.yaml", "ขอบคุณที่ฟังครับ\n", `ขอบคุณที่ฟังครับ${PUMP}`);
+    }
+    expect(readFileSync(join(s.dir, "notes.th.yaml"), "utf8")).toBe(readFileSync(join(ROOT, "core/test/fixtures/deck/narrated/notes.th.yaml"), "utf8"));
+  }, 60_000);
 });
 
 describe("the owner's rewrite comes before any real audio", () => {
@@ -650,7 +710,7 @@ describe("the owner's rewrite comes before any real audio", () => {
     });
   });
 
-  test("the fake voice needs no line: its tone times the script, it is not audio of it", async () => {
+  test("the fake voice needs no line: its tone tries the mechanics, it is not audio of it", async () => {
     expect(readFileSync(join(s.dir, "notes.th.yaml"), "utf8")).not.toContain("owner-rewrite:");
     const v = spy();
     const r = await narrateWith(s.deck, { slides: ["welcome"] }, v.provider);

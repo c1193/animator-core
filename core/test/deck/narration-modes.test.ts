@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { createModes, cuePoints, LOCKED, NEEDS_SERVER, type Modes, type SlideInfo, type Trace } from "../../src/deck/narration/runtime/modes.ts";
+import { createModes, cuePoints, LOCKED, NEEDS_SERVER, NO_CLIPS, type Modes, type SlideInfo, type Trace } from "../../src/deck/narration/runtime/modes.ts";
 import { createMaster, createNarration, type Narration } from "../../src/deck/narration/runtime/player.ts";
 import type { Manifest } from "../../src/deck/narration/script.ts";
 import type { Pos } from "../../src/deck/runtime/nav.ts";
@@ -103,14 +103,14 @@ afterEach(() => m.dispose());
 describe("cue points", () => {
   test("a block may start once spotlight and caption have landed; the clip is held ahead of the next change", () => {
     const c = cuePoints(marks, video);
-    // A: the spot moves in from 0.05 s for 0.45 s, the caption fades in for 0.3 s; the change after it starts at 60.5/30
+    // A arrives at its mark (0.05) + the spot's 0.45 s move (longer than the caption's 0.3 s fade) + 0.05 s of pad
     expect(c.get("A")!.arrive).toBeCloseTo(1.5 / 30 + 0.45 + 0.05, 3);
-    // held 0.6 s ahead of that change, room for a late read of the clip time and for pause() to take effect
+    // A's hold point: the next change, the clear at 60.5/30 = 2.02, less 0.6
     expect(c.get("A")!.late).toBeCloseTo(60.5 / 30 - 0.6, 3);
     expect(c.get("B")!.arrive).toBeCloseTo(90.5 / 30 + 0.45 + 0.05, 3);
-    // B's spot gives way when C's begins its move onto the last frame (END - 0.45)
+    // B's hold point: C's spot move starts 0.45 s before the last frame, END - 0.45, less 0.6
     expect(c.get("B")!.late).toBeCloseTo(END - 0.45 - 0.6, 3);
-    // C lands on the last frame: nothing to hold for, it is said there
+    // C's mark is the last frame and nothing follows it: an arrive point, no hold point
     expect(c.get("C")!.arrive).toBeCloseTo(END, 3);
     expect(c.get("C")!.late).toBeUndefined();
   });
@@ -408,10 +408,10 @@ describe("demo clips (holds on a video slide)", () => {
     const stopClip = playClip();
     await clock.advance(5);
     expect(sounding()).toEqual(["demo-2-0"]);
-    // the 1 s lead ends after A has landed (0.55 s), so A comes straight after it
+    // lead: 1 s, clip time 0.02 to 1.02; A's arrive point is 0.55 (0.05 + 0.45 + 0.05), behind the clip by then
     await clock.advance(1000);
     expect(sounding()).toEqual(["demo-2-1"]);
-    // A runs 3 s from 1.0 s, past its stretch of the clip: the next change starts at 2.02 s, so the clip holds at 1.42 s
+    // A: 3 s from clip time 1.02; its hold point is 2.02 - 0.6 = 1.42, which the clip reaches 0.4 s into A
     await clock.advance(1000);
     expect(pauses()).toEqual(["pause(true)"]);
     expect(d.t).toBeGreaterThanOrEqual(pts.get("A")!.late!);
@@ -420,11 +420,11 @@ describe("demo clips (holds on a video slide)", () => {
     expect(pauses()).toEqual(["pause(true)"]);
     await clock.advance(100);
     expect(pauses()).toEqual(["pause(true)", "pause(false)"]);
-    // the clip goes on from the frame it was held at: B starts when it lands (3.52 s, some 2.1 s on), lasts 1 s and is
-    // over before its own hold point (4.93 s), so no pause
+    // released at 1.42: B's arrive point is 3.02 + 0.5 = 3.52, so B starts 3.52 - 1.42 = 2.1 s later; it lasts 1 s and
+    // ends near 4.52, short of its hold point 5.98 - 0.45 - 0.6 = 4.93: no second pause
     await clock.advance(2200);
     expect(sounding()).toEqual(["demo-2-2"]);
-    // C is said on the last frame, which comes about 4.5 s after the release
+    // C waits for the last frame, 5.98 - 1.42 = 4.56 s of clip after the release
     await clock.advance(2500);
     expect(pauses()).toHaveLength(2);
     expect(d.pos.playing).toBe(false);
@@ -443,7 +443,7 @@ describe("demo clips (holds on a video slide)", () => {
     clock.setInterval(() => {
       if (!d.pos.playing || d.held) return;
       d.t = Math.min(END, d.t + 0.01);
-      // just short of A's hold point the clip jumps 0.3 s between two reads
+      // 0.02 s before A's hold point, one step moves the clip 0.3 s, as a read that comes late would see it
       if (!late && d.t >= A.late! - 0.02) {
         late = true;
         d.t += 0.3;
@@ -452,7 +452,7 @@ describe("demo clips (holds on a video slide)", () => {
     while (!d.held && clock.now() < 4000) await clock.advance(10);
     expect(late).toBe(true);
     expect(d.held).toBe(true);
-    // A's spotlight and caption start to go at 60.5/30
+    // the clear of A's spot and caption starts at 60.5/30 = 2.02
     expect(d.t).toBeLessThan(60.5 / 30);
   });
 
@@ -467,13 +467,14 @@ describe("demo clips (holds on a video slide)", () => {
     expect(d.t).toBeGreaterThan(pts.get("A")!.late! + 0.25);
     expect(pauses()).toEqual(["pause(true)"]);
     await clock.advance(1000);
-    // A ends after the clip has passed its point: the pause(false) that follows does no harm, and there is no second hold
+    // after K the clip runs on past 1.42 while A plays (clock 1 s to 4 s): no second pause(true) comes
     expect(pauses().filter((p) => p === "pause(true)")).toHaveLength(1);
     stopClip();
   });
 
   test("a block still playing when the clip reaches the next block's hold point (after K let the first go) is held there", async () => {
-    // here A lasts 6 s: K lets it go at 1.8 s, and it is still playing when the clip reaches B's point (4.93 s)
+    // A is 6 s long here, clock 1 s to 7 s. Held at 1.42, the clip is let go by K at clock 1.8 s and reaches B's hold
+    // point 4.93 after 4.93 - 1.42 = 3.51 s more, at clock 5.31 s, with A still playing
     m.dispose();
     const long = manifestOf({ "demo/2/0": { len: 1 }, "demo/2/1": { len: 6, cue: "A" }, "demo/2/2": { len: 1, cue: "B" }, "demo/2/3": { len: 1, cue: "C" } });
     n = createNarration({ load: () => Promise.resolve(long.manifest), base: "/voice/", audio: () => new FakeAudio(clock, long.lengths), timers: clock, master: createMaster(null), sent: long.sent });
@@ -489,7 +490,8 @@ describe("demo clips (holds on a video slide)", () => {
     expect(d.held).toBe(true);
     expect(d.t).toBeGreaterThanOrEqual(pts.get("B")!.late!);
     expect(d.t).toBeLessThan(pts.get("B")!.late! + 0.06);
-    // A ends at 7.0 s; B, whose landing the clip has passed, is said under the same hold; then the clip goes on to C
+    // A ends at clock 7 s; the clip, waiting at 4.93, is past B's arrive point 3.52, so B (1 s) plays at once and the
+    // clip stays held until B ends at clock 8 s; C then lands 5.98 - 4.93 = 1.05 s later
     await clock.advance(1700);
     expect(d.held).toBe(true);
     expect(sounding()).toEqual(["demo-2-2"]);
@@ -525,7 +527,7 @@ describe("demo clips (holds on a video slide)", () => {
     await clock.advance(1200);
     expect(sounding()).toEqual(["demo-2-1"]);
     d.press("x");
-    // in MANUAL the clip runs past A's hold point (1.42 s) into the move towards B
+    // x at clip time 1.22, before A's hold point 1.42; 1.6 s of free play then puts the clip at 2.82
     await clock.advance(1600);
     expect(d.t).toBeGreaterThan(2.7);
     d.press("r");
@@ -533,7 +535,8 @@ describe("demo clips (holds on a video slide)", () => {
     expect(sounding()).toEqual(["demo-2-1"]);
     await clock.advance(200);
     expect(pauses()).toEqual([]);
-    // B's point is still ahead and A (3 s) runs past B's landing, so the clip is held before C's move
+    // A starts again after the 0.5 s lead-in, near clip time 3.32, and its 3 s would take the clip to 6.32: B's hold
+    // point 4.93 lies between, so the clip is held there
     await clock.advance(3000);
     expect(pauses()).toEqual(["pause(true)"]);
     expect(d.t).toBeGreaterThanOrEqual(pts.get("B")!.late!);
@@ -681,7 +684,8 @@ describe("take over and resume", () => {
       d.press("r");
       await clock.advance(600);
       expect(sounding()).toEqual(["demo-2-1"]);
-      // A's point is behind the clip; the next hold is at B's, which A (3 s, said again) still runs past
+      // the clip was held at 1.42 and ran 1 s after x: 2.42, past A's hold point. A starts again 0.5 s after r, near
+      // 2.92, and its 3 s would take the clip to 5.92, past B's hold point 4.93, so the clip is held there
       const held = d.calls.length;
       while (!d.held && d.pos.playing) await clock.advance(10);
       expect(d.calls.slice(held)).toEqual(["pause(true)"]);
@@ -706,7 +710,7 @@ describe("take over and resume", () => {
 });
 
 describe("sound the deck window has not unlocked yet", () => {
-  test("a refused play: the note asks for a key in the deck window, the mode stays, AUTO waits", async () => {
+  test("when the browser blocks a play, the note says what unblocks it; the mode is kept and AUTO makes no press", async () => {
     at(1, 0);
     await narrate();
     d.press("a");
@@ -715,6 +719,7 @@ describe("sound the deck window has not unlocked yet", () => {
     settle();
     await clock.advance(10);
     expect(m.status().note).toBe(LOCKED);
+    expect(LOCKED).toBe("sound blocked until the deck window gets a key press");
     expect(m.mode()).toBe("AUTO");
     await clock.advance(5000);
     expect(advances()).toBe(0);
@@ -767,7 +772,7 @@ describe("keys", () => {
     expect(m.mode()).toBe("NARRATE");
   });
 
-  test("set() and the status listeners", async () => {
+  test("set(), takeOver() and resume() called directly: every change of mode reaches the status listeners", async () => {
     const modes: string[] = [];
     m.on((s) => { if (modes.at(-1) !== s.mode) modes.push(s.mode); });
     m.set("NARRATE");
@@ -792,18 +797,23 @@ describe("keys", () => {
 });
 
 describe("a page with no narration to load (opened from a file, under anim deck check, no clips served)", () => {
+  test("the notes: a page opened from its folder needs the server; a served page without clips needs a narrate run", () => {
+    expect(NEEDS_SERVER).toBe("narration needs anim deck present");
+    expect(NO_CLIPS).toBe("no clips here yet: anim deck narrate makes them");
+  });
+
   test("a mode key only shows a note; only n and a are claimed; nothing plays and nothing is logged", async () => {
     const err = spyOn(console, "error");
     const warn = spyOn(console, "warn");
     try {
+      // no loader at all (file://), then a served page whose manifest fetch fails or gives nothing
       for (const load of [null, () => Promise.reject(new Error("offline")), () => Promise.resolve(null)]) {
         m.dispose();
         setup({ load });
         expect(d.press("n")).toBe(true);
         await clock.advance(10);
         expect(m.mode()).toBe("MANUAL");
-        expect(m.status().note).toBe(NEEDS_SERVER);
-        expect(NEEDS_SERVER).toBe("narration needs anim deck present");
+        expect(m.status().note).toBe(load === null ? NEEDS_SERVER : NO_CLIPS);
         expect(d.press("a")).toBe(true);
         await clock.advance(10);
         expect(m.mode()).toBe("MANUAL");
@@ -866,6 +876,27 @@ describe("stale clips: the script changed after they were voiced", () => {
     expect(sounding()).toEqual(["steps-3"]);
     expect(m.status().stale).toEqual([]);
     expect(m.status().note).toBe("");
+  });
+
+  test("a jump away from a stale hold clears the mark at the jump itself, before the deck has settled anywhere", async () => {
+    m.dispose();
+    setup({ sent: { ...sent, "steps/2": "sent:reworded" } });
+    at(1, 0);
+    await narrate();
+    go({ slide: 1, hold: 1 });
+    await run(100);
+    expect(m.status().stale).toEqual(["steps/2"]);
+    const heard: string[][] = [];
+    m.on((s) => heard.push(s.stale));
+    go({ slide: 0, hold: 0 }, { action: "jump" });
+    // the jump's move event alone: no settle yet, so no run has started on the hold it lands on
+    expect(m.status().stale).toEqual([]);
+    expect(heard.at(-1)).toEqual([]);
+    expect(trace.filter((e) => e.what === "run").map((e) => e.key)).toEqual(["steps/2"]);
+    settle();
+    await clock.advance(5);
+    expect(sounding()).toEqual(["open-1"]);
+    expect(m.status().stale).toEqual([]);
   });
 
   test("one stale block keeps the whole video hold silent, and the clip is never held for it", async () => {

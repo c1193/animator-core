@@ -4,15 +4,17 @@
 // Checked: the placeholders are gone and filled in (a title with quotes, "#", ": " and Thai survives the yaml), the
 // neutral names are renamed, the project's CLAUDE.md points at exactly one PLAYBOOK.md, scenes/core.ts resolves to
 // the deck entry, the decks load, the starter scene mounts with one hold per step, the second-language notes file
-// comes only with a second speech language, the starter notes file parses as a narration script while the starter
-// deck's own notes (no tags) are refused by the parser, and every refusal (a folder that is not empty, `../x`, a name
-// with spaces, a title of more than one line; an unknown, reserved or shared template) exits 2 with nothing written.
+// comes only with a second speech language, the starter notes file parses as a narration script (and the script check
+// names each of its placeholders as an error) while the starter deck's own notes (no tags) are refused by the parser,
+// and every refusal (a folder that is not empty, `../x`, a name with spaces, a title of more than one line; an
+// unknown, reserved or shared template) exits 2 with nothing written.
 import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_LANG, listTemplates, newMain, scaffold } from "../src/cli/new.ts";
+import { checkScript, findingText } from "../src/deck/narration/check.ts";
 import { loadNarration, narrationClips } from "../src/deck/narration/config.ts";
 import { loadDeck } from "../src/deck/spec.ts";
 import { FRAME } from "../src/deck/runtime/motion.ts";
@@ -274,6 +276,21 @@ test("the starter notes.<speech>.yaml parses as a narration script: every placeh
   const { deck, n } = await narrated("speech-th", { lang: "en", speech: "th" }, "th");
   expect(n.parity).toBe(true);
   expect(narrationClips(deck, n).map((c) => c.key)).toEqual(["title/1", "agenda/1", "example/1", "example/2", "end/1"]);
+});
+
+test("the starter script's placeholders are script-check errors: starter text is neither voiced nor taken for the rewrite", async () => {
+  // a project fresh from `anim new` with a speech language of its own, its narration switched on; nothing is voiced
+  const { deck, n } = await narrated("speech-check", { lang: "en", speech: "th" }, "th");
+  const r = await checkScript(deck, n);
+  // one per spoken placeholder line; the paragraph about the whole slide ("Do not say: <…>") is never spoken
+  expect(r.findings.map((f) => `${f.level}: ${findingText(f).replace(/: ".*$/, "")}`)).toEqual([
+    "error: title Hold 1: a placeholder left in the script",
+    "error: agenda Hold 1: a placeholder left in the script",
+    "error: example Hold 1: a placeholder left in the script",
+    "error: example Hold 2: a placeholder left in the script",
+    "error: end Hold 1: a placeholder left in the script",
+  ]);
+  expect(r.findings[0]!.message).toContain('"<the greeting, and who is speaking>"');
 });
 
 test("the starter deck's own notes carry no tags: narrated as they are, they stop at the first hold", async () => {

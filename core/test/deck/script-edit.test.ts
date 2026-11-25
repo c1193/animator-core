@@ -41,6 +41,20 @@ function copy() {
 }
 
 /**
+ * Gives clip `key` of a copy a voiced take as the page sees one: a manifest entry naming an mp3 that is in the audio
+ * folder. The mp3 is an empty stand-in (nothing here plays it) and the entry's `sent` matches no words.
+ */
+function voicedClip(dir: string, key: string) {
+  const audio = join(dir, "narration", "th");
+  mkdirSync(audio, { recursive: true });
+  const file = `${key.replace(/\//g, "-")}-00000000.mp3`;
+  writeFileSync(join(audio, file), "");
+  const path = join(audio, "manifest.json");
+  const m = existsSync(path) ? JSON.parse(read(path)) as Record<string, unknown> : {};
+  writeFileSync(path, JSON.stringify({ ...m, [key]: { file, sent: "000000000000", duration: 1, sentences: [] } }));
+}
+
+/**
  * A one-language narrated deck (its script is the slides' own notes), with a flow mapping and a flow sequence that a
  * YAML printer would lay out differently, and the notes of `welcome` indented by `indent` spaces past their key.
  */
@@ -247,10 +261,8 @@ test("one edit changes only that slide's lines; the reverse edit gives the file 
     expect(r.status).toBe(200);
     expect(r.body.saved).toBe(true);
     expect((r.body.row as { text: string }).text).toBe(edited);
-    // the voiced words changed: one line says the clips are stale, and how to bring them back
-    expect(r.body.stale).toContain("The words of rota changed, so its clips are now stale");
-    expect(r.body.stale).toContain(`anim deck narrate ${c.deck} --slide rota`);
-    expect(r.body.stale).toContain("restart anim deck present");
+    // the words changed, but no clip of the slide was ever voiced: nothing can be stale, and no line says so
+    expect(r.body.stale).toBeUndefined();
     expect(p.logs).toEqual([`saved rota into ${c.notes}`]);
 
     const now = read(c.notes);
@@ -268,8 +280,27 @@ test("one edit changes only that slide's lines; the reverse edit gives the file 
   });
 });
 
+test("the stale line comes only for a slide that had a clip voiced before the save, and says how to bring it back", async () => {
+  const c = copy();
+  voicedClip(c.dir, "rota/2");
+  await withPage(c.deck, async (p) => {
+    const rows = (await p.data()).rows;
+    const rota = rows.find((r) => r.id === "rota")!;
+    const r = await p.post("save", { slide: "rota", before: rota.text, after: rota.text.replace("[warm] ไม่มีใคร", "[warm] จะได้ไม่มีใคร") });
+    expect([r.status, r.body.saved]).toEqual([200, true]);
+    expect(r.body.stale).toContain("The words of rota changed, so its clips are now stale");
+    expect(r.body.stale).toContain(`anim deck narrate ${c.deck} --slide rota`);
+    expect(r.body.stale).toContain("restart anim deck present");
+    // welcome has no voiced clip: its words change with no such line
+    const welcome = rows.find((x) => x.id === "welcome")!;
+    const w = await p.post("save", { slide: "welcome", before: welcome.text, after: welcome.text.replace("[calm] มาดูว่า", "[calm] เรามาดูว่า") });
+    expect([w.status, w.body.saved, w.body.stale]).toEqual([200, true, undefined]);
+  });
+});
+
 test("only changed words make the stale line: a stage line or a paragraph about the whole slide does not, a tag does", async () => {
   const c = copy();
+  voicedClip(c.dir, "rota/1");
   await withPage(c.deck, async (p) => {
     let text = (await p.data()).rows.find((r) => r.id === "rota")!.text;
     const step = async (after: string) => {
@@ -428,6 +459,28 @@ test("Rewrite done is the only way the page writes the owner-rewrite line, and o
     expect(read(c.notes).match(/owner-rewrite/g)?.length).toBe(original.match(/owner-rewrite/g)?.length);
     expect(ownerRewrite(c.notes).date).toBe("2026-05-07");
   }, () => day);
+});
+
+test("Rewrite done is refused while a spoken line still holds a placeholder of the starter script, and nothing is written", async () => {
+  const c = copy();
+  const stripped = read(c.notes).replace(/^# owner-rewrite: \d{4}-\d{2}-\d{2}\n/m, "");
+  writeFileSync(c.notes, stripped.replace("[warm] ขอบคุณที่ฟังครับ", "[warm] <thanks, and the invitation to ask>"));
+  const before = read(c.notes);
+  await withPage(c.deck, async (p) => {
+    const d = await p.data();
+    const seen = Object.fromEntries(d.rows.map((r) => [r.id, r.text]));
+    const r = await p.post("rewrite-done", { seen });
+    expect(r.status).toBe(422);
+    expect(r.body.error).toBe("the script still holds a placeholder of the starter script (thanks Hold 1), and nothing was written: write the words to say in its place, save, then record the rewrite");
+    expect(read(c.notes)).toBe(before);
+    expect(ownerRewrite(c.notes).date).toBeUndefined();
+    // the words written in its place: the rewrite is recorded
+    const thanks = d.rows.find((x) => x.id === "thanks")!;
+    expect((await p.post("save", { slide: "thanks", before: thanks.text, after: thanks.text.replace("<thanks, and the invitation to ask>", "ขอบคุณที่ฟังครับ") })).status).toBe(200);
+    const now = Object.fromEntries((await p.data()).rows.map((x) => [x.id, x.text]));
+    expect((await p.post("rewrite-done", { seen: now })).status).toBe(200);
+    expect(ownerRewrite(c.notes).date).toBe(TODAY);
+  });
 });
 
 test("Rewrite done on a script in deck.yaml writes deck.yaml's header", async () => {
@@ -692,6 +745,9 @@ test("withOwnerRewrite: a header line rewritten in place, a new one below the la
   expect(withOwnerRewrite("# a\n# b\n\nx: 1\n# owner-rewrite: 2020-01-01\n", TODAY)).toBe(`# a\n# b\n# owner-rewrite: ${TODAY}\n\nx: 1\n# owner-rewrite: 2020-01-01\n`);
   expect(withOwnerRewrite("x: 1\n", TODAY)).toBe(`# owner-rewrite: ${TODAY}\n\nx: 1\n`);
   expect(withOwnerRewrite("# a\r\n\r\nx: 1\r\n", TODAY)).toBe(`# a\r\n# owner-rewrite: ${TODAY}\r\n\r\nx: 1\r\n`);
+  // a leading "---" is part of the header, as ownerRewrite reads it: one line, never a second
+  expect(withOwnerRewrite("---\n# a\n# owner-rewrite: 2020-01-01\nx: 1\n", TODAY)).toBe(`---\n# a\n# owner-rewrite: ${TODAY}\nx: 1\n`);
+  expect(withOwnerRewrite("---\n# a\n\nx: 1\n", TODAY)).toBe(`---\n# a\n# owner-rewrite: ${TODAY}\n\nx: 1\n`);
   expect(localDate(new Date(2026, 0, 2, 23, 59))).toBe("2026-01-02");
 });
 
@@ -768,6 +824,7 @@ test("anim deck script-edit: its usage line, and its errors", async () => {
 test.skipIf(!E2E)("in Chrome: a box saved lands in the file; a save against newer text shows it and keeps the box; Rewrite done records the day", async () => {
   const c = copy();
   writeFileSync(c.notes, read(c.notes).replace(/^# owner-rewrite: \d{4}-\d{2}-\d{2}\n/m, ""));
+  voicedClip(c.dir, "rota/2"); // so that a change of rota's words leaves a clip stale
   const s = await scriptEdit(c.deck, { port: 0, today: () => TODAY });
   const browser = await launchBrowser();
   try {

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Window as HappyWindow } from "happy-dom";
 import { CUT_MARK, mountPanel, STYLE_ID, type PanelData } from "../../src/deck/narration/runtime/panel.ts";
-import { createModes, type Status } from "../../src/deck/narration/runtime/modes.ts";
+import { createModes, LOCKED, staleNote, type Status } from "../../src/deck/narration/runtime/modes.ts";
 import { createMaster, createNarration, type Master } from "../../src/deck/narration/runtime/player.ts";
 import { editable, keyName } from "../../src/deck/runtime/keys.ts";
 import type { PresenterPanel } from "../../src/deck/runtime/presenter.ts";
@@ -189,9 +189,9 @@ test("the message line mirrors status().note and is hidden when the note is empt
   mountPanel(h, { modes: m, master: countedMaster() }, DATA);
   h.open();
   expect(visible(".pp-note")).toBe(false);
-  m.put({ note: "sound is locked: press any key in the deck window" });
+  m.put({ note: LOCKED });
   expect(visible(".pp-note")).toBe(true);
-  expect(text(".pp-note")).toBe("sound is locked: press any key in the deck window");
+  expect(text(".pp-note")).toBe(LOCKED);
   m.put({ note: "no clip for rota/3" });
   expect(text(".pp-note")).toBe("no clip for rota/3");
   m.put({ note: "" });
@@ -204,9 +204,10 @@ test("the stale warning lists the current hold's outdated clips for as long as s
   mountPanel(h, { modes: m, master: countedMaster() }, DATA);
   h.open();
   expect(visible(".pp-stale")).toBe(false);
-  m.put({ stale: ["booking/2/1", "booking/2/2"], note: "stale audio for booking/2: not voiced from the script as it is now" });
+  m.put({ stale: ["booking/2/1", "booking/2/2"], note: staleNote("booking/2") });
   expect(visible(".pp-stale")).toBe(true);
-  expect(text(".pp-stale")).toBe("Stale booking/2/1, booking/2/2: voiced from an older script, not played");
+  // the clips may be older or newer than the build: the warning says only that their words differ
+  expect(text(".pp-stale")).toBe("Stale booking/2/1, booking/2/2: voiced from other words than this build's script, not played");
   expect(text(".pp-stale-k")).toBe("Stale");
   expect(visible(".pp-note")).toBe(true);
   // the modes may clear their note while the hold is unchanged; the warning does not depend on it
@@ -451,6 +452,39 @@ test("narrow popup: the mode chips, message line and stale warning are in the bo
   expect(css).toMatch(/\.pp-dock \{ display: contents; \}/);
 });
 
+test("narrow popup: a message line that only repeats the stale warning is marked, and the dock leaves it out", () => {
+  const h = popupHost();
+  const m = stubModes({ mode: "NARRATE" });
+  mountPanel(h, { modes: m, master: countedMaster() }, DATA);
+  h.open();
+  const note = $(".pp-note")!;
+  m.put({ stale: ["rota/2"], note: staleNote("rota/2") });
+  expect(note.classList.contains("is-stale")).toBe(true);
+  // the wide popup still shows both: the class only matters inside the narrow rules
+  expect(visible(".pp-note")).toBe(true);
+  // another note beside the warning is its own news, and so is a stale note once the warning has gone
+  m.put({ note: "back to NARRATE: a key moved the deck" });
+  expect(note.classList.contains("is-stale")).toBe(false);
+  m.put({ stale: [], note: staleNote("rota/2") });
+  expect(note.classList.contains("is-stale")).toBe(false);
+  const css = doc.getElementById(STYLE_ID)!.textContent!;
+  const at = css.indexOf("@media (max-width: 900px)");
+  expect(css.slice(at)).toMatch(/\.pp-dock \.pp-note\.is-stale \{ display: none; \}/);
+  expect(css.slice(0, at)).not.toContain("is-stale");
+});
+
+test("the key reference: every item stays on one line but the long last one, which may wrap in a narrow side panel", () => {
+  const h = popupHost();
+  mountPanel(h, { modes: stubModes(), master: countedMaster() }, DATA);
+  h.open();
+  const items = $$(".pp-leg");
+  expect(items.map((i) => i.classList.contains("is-long"))).toEqual([...items.slice(1).map(() => false), true]);
+  expect(items.at(-1)!.textContent).toContain("pressed again: this hold from its start");
+  const css = doc.getElementById(STYLE_ID)!.textContent!;
+  expect(css).toMatch(/\.pp-leg \{[^}]*white-space: nowrap;/);
+  expect(css).toMatch(/\.pp-leg\.is-long \{[^}]*min-width: 0;[^}]*white-space: normal;/);
+});
+
 test("closing and reopening the popup redraws the same mode, rows and volume, with a single style element", () => {
   const h = popupHost();
   const m = stubModes({ mode: "NARRATE" });
@@ -579,8 +613,8 @@ test("end to end with real modes: a clip voiced from older words plays nothing, 
   await clock.advance(100);
   expect(FakeAudio.sounding()).toEqual([]);
   expect(visible(".pp-stale")).toBe(true);
-  expect(text(".pp-stale")).toBe("Stale rota/2: voiced from an older script, not played");
-  expect(text(".pp-note")).toBe("stale audio for rota/2: not voiced from the script as it is now");
+  expect(text(".pp-stale")).toBe("Stale rota/2: voiced from other words than this build's script, not played");
+  expect(text(".pp-note")).toBe("stale audio for rota/2: voiced from other words than this build's script");
   // hold 3 has no clip at all: the warning goes and the message line reports the missing clip
   d.events({ type: "settled", pos: { slide: 0, hold: 1 } });
   play(2);

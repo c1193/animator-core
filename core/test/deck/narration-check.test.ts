@@ -14,8 +14,8 @@ import {
   type Finding, type ScriptCheck,
 } from "../../src/deck/narration/check.ts";
 import { loadNarration, narrationClips, sentHash } from "../../src/deck/narration/config.ts";
+import { spokenChars, type Manifest } from "../../src/deck/narration/script.ts";
 import { narrate, type NarrateOptions } from "../../src/deck/narration/narrate.ts";
-import type { Manifest } from "../../src/deck/narration/script.ts";
 import { LAYOUTS } from "../../src/deck/runtime/layouts/index.ts";
 import { FRAME } from "../../src/deck/runtime/motion.ts";
 import type { ImageRef, Mark, SlideCtx, SlideResult } from "../../src/deck/runtime/types.ts";
@@ -338,6 +338,20 @@ describe("errors: structural, and they stop narrate", () => {
     expect(lines(en.r)).toEqual([]);
   });
 
+  test("a placeholder in angle brackets left in a spoken line, as the starter script has them; outside speech it is no matter", async () => {
+    const r = await checkWith([["notes.th.yaml", "[warm] ขอบคุณที่ฟังครับ", "[warm] <thanks, and the invitation to ask>"]]);
+    expect(lines(r)).toEqual(['error: thanks Hold 1: a placeholder left in the script: "<thanks, and the invitation to ask>" stands where the words to say go, and the voice would read it out']);
+    // two on one line, the second after a tag, are one error naming the first
+    const two = await checkWith([["notes.th.yaml", "[warm] ขอบคุณที่ฟังครับ", "[warm] <a> ครับ [calm] <b>"]]);
+    expect(lines(two).filter((l) => l.includes("placeholder"))).toEqual(['error: thanks Hold 1: a placeholder left in the script: "<a>" stands where the words to say go, and the voice would read it out']);
+    // a paragraph about the whole slide, or a stage line, is never voiced
+    const aside = await checkWith([
+      ["notes.th.yaml", "ห้ามพูด: ชื่อคนที่ขอให้เปลี่ยน", "ห้ามพูด: <who asked for the change>"],
+      ["notes.th.yaml", "(ชี้ที่ข้อแรก)", "(<point at the first item>)"],
+    ]);
+    expect(lines(aside)).toEqual([]);
+  });
+
   test("a pattern the rules file forbids", async () => {
     const r = await checkWith([["notes.th.yaml", "[warm] ขอบคุณที่ฟังครับ", "[warm] ขอบคุณที่ฟังครับ TODO"]]);
     expect(lines(r)).toEqual(['error: thanks Hold 1: the rules file forbids this in speech: a placeholder left in ("TODO")']);
@@ -485,8 +499,10 @@ describe("warnings: printed, and they stop nothing", () => {
     expect(lines(r)).toEqual([]);
   });
 
-  test("speech over a slide's budget: estimated before audio, the clips' own length after", async () => {
+  test("speech over a slide's budget: estimated before audio, the clips' own length after (a voice other than fake)", async () => {
     const budget: Edit = ["deck.yaml", "    title: The watering rota\n", "    title: The watering rota\n    budget: 0.05\n"];
+    // the check reads the deck's voice and never calls it: no key is needed and nothing is sent
+    const real: Edit = ["voice.yaml", "provider: fake\nmodel: fake-tone\nvoice: tone", "provider: elevenlabs\nmodel: test-model\nvoice: test-voice"];
     const before = await checkWith([budget]);
     expect(lines(before)).toEqual([`warning: rota: the slide's budget is 3 s, and its speech takes about ${Math.round(before.slides[1]!.seconds)} s (estimated at 13 chars/s)`]);
     expect(before.slides[1]!.seconds).toBeGreaterThan(3);
@@ -500,14 +516,37 @@ describe("warnings: printed, and they stop nothing", () => {
     mkdirSync(audio, { recursive: true });
     try {
       writeFileSync(join(audio, "manifest.json"), JSON.stringify(manifest(0.5)));
-      const short = await checkWith([budget]);
+      const short = await checkWith([budget, real]);
       expect(lines(short)).toEqual([]);
       expect([short.slides[1]!.seconds, short.slides[1]!.measured]).toEqual([1.5, 3]);
       writeFileSync(join(audio, "manifest.json"), JSON.stringify(manifest(2)));
-      expect(lines(await checkWith([budget]))).toEqual(["warning: rota: the slide's budget is 3 s, and its speech takes about 6 s (the clips' own length)"]);
+      expect(lines(await checkWith([budget, real]))).toEqual(["warning: rota: the slide's budget is 3 s, and its speech takes about 6 s (the clips' own length)"]);
       // audio voiced from other words does not count: back to the estimate
       writeFileSync(join(audio, "manifest.json"), JSON.stringify(manifest(0.5, () => "0123456789ab")));
-      expect((await checkWith([budget])).slides[1]!.measured).toBe(0);
+      expect((await checkWith([budget, real])).slides[1]!.measured).toBe(0);
+    } finally {
+      rmSync(join(staged.dir, "narration"), { recursive: true, force: true });
+    }
+  });
+
+  test("with the fake voice the speech stays the estimate, marked as such: a test tone's length is not speech time", async () => {
+    const deck = await loadDeck(staged.deck);
+    const n = loadNarration(deck);
+    expect(n.voice.provider).toBe("fake");
+    const rota = narrationClips(deck, n).filter((c) => c.slide === "rota");
+    // entries voiced from today's words, each 9 s long: with any other voice they would be the slide's speech time
+    const m: Manifest = Object.fromEntries(rota.map((c) => [c.key, { file: `${c.key.replace(/\//g, "-")}.mp3`, sent: sentHash(c.tts), duration: 9, sentences: [] }]));
+    const audio = join(staged.dir, "narration", "th");
+    mkdirSync(audio, { recursive: true });
+    try {
+      writeFileSync(join(audio, "manifest.json"), JSON.stringify(m));
+      const r = await checkWith([]);
+      const slide = r.slides.find((x) => x.id === "rota")!;
+      expect(slide.measured).toBe(0);
+      expect(slide.seconds).toBeCloseTo(rota.reduce((a, c) => a + spokenChars(c.tts), 0) / n.charsPerSec, 6);
+      const { out } = await scriptCheckAt(staged.deck, { times: true });
+      expect(out.join("\n")).toMatch(/^rota +3 +3 +~8 s /m);
+      expect(out.find((l) => l.startsWith("main slides:"))).toContain("(estimated at 13 chars/s)");
     } finally {
       rmSync(join(staged.dir, "narration"), { recursive: true, force: true });
     }
@@ -637,6 +676,16 @@ describe("the owner-rewrite line", () => {
     expect(ownerRewrite(fileOf("# owner-rewrite: 2026-13-45\nwelcome: x\n")).problem).toBe('it gives "2026-13-45", which is not a date (YYYY-MM-DD)');
     expect(ownerRewrite(fileOf("welcome: x\n# owner-rewrite: 2026-03-14\n")).problem).toBe("it stands below the first entry, and only the header counts");
   });
+  test("a leading YAML document marker (---) is part of the header, not its end", () => {
+    const after = fileOf(`---\n${ownerRewriteLine("2026-03-14")}\nwelcome: x\n`);
+    expect(ownerRewrite(after)).toEqual({ file: after, date: "2026-03-14" });
+    const comment = fileOf(`# the notes\n--- # the only document\n\n${ownerRewriteLine("2026-03-14")}\nwelcome: x\n`);
+    expect(ownerRewrite(comment)).toEqual({ file: comment, date: "2026-03-14" });
+    // a marker that opens a second document is past the first entry: a line after it is not in the header
+    const second = fileOf(`welcome: x\n---\n${ownerRewriteLine("2026-03-14")}\n`);
+    expect(ownerRewrite(second).problem).toBe("it stands below the first entry, and only the header counts");
+  });
+
   test("the script is the slides' own notes: deck.yaml's header holds the line", async () => {
     const path = deckOf({ "deck.yaml": `${ownerRewriteLine("2026-03-14")}\n${ONE_LANGUAGE()}` });
     const { n, r } = await checkAt(path);
@@ -674,8 +723,8 @@ describe("anim deck script-check", () => {
     const r = await anim("deck", "script-check", staged.deck);
     expect(r.code).toBe(0);
     expect(r.stdout.split("\n").filter(Boolean)).toEqual([
-      "main slides: 4 · holds: 7 · clips: 9 · speech: about 0.3 min (estimated at 13 chars/s) · characters for the voice: 329",
-      "appendix slides: 1 · holds: 1 · clips: 1 · speech: about 0.1 min (estimated at 13 chars/s) · characters for the voice: 66",
+      "main slides: 4 · Hold paragraphs: 7 · clips: 9 · speech: about 0.3 min (estimated at 13 chars/s) · characters for the voice: 329",
+      "appendix slides: 1 · Hold paragraphs: 1 · clips: 1 · speech: about 0.1 min (estimated at 13 chars/s) · characters for the voice: 66",
       `owner-rewrite: 2026-02-03 (${join(staged.dir, "notes.th.yaml")})`,
       `${join(staged.dir, "notes.th.yaml")}: 0 errors, 0 warnings`,
     ]);
@@ -685,7 +734,7 @@ describe("anim deck script-check", () => {
     expect(times.stdout).toMatch(/^rota +3 +3 +~8 s +- +- +\d+$/m);
     expect(times.stdout).toMatch(/^booking +2 +2 +~\d+ s +- +- +\d+$/m);
     expect(times.stdout).not.toMatch(/^welcome /m);
-    expect(times.stdout).toContain("main slides: 2 · holds: 5 · clips: 7");
+    expect(times.stdout).toContain("main slides: 2 · Hold paragraphs: 5 · clips: 7");
   }, 30_000);
 
   test("exit 1 on an error, 2 on an unknown slide or a usage error", async () => {
@@ -696,7 +745,7 @@ describe("anim deck script-check", () => {
       const r = await anim("deck", "script-check", staged.deck);
       expect(r.code).toBe(1);
       expect(r.stdout).toContain("error: thanks Hold 1: this line has no [tag] in front");
-      expect(r.stdout).toContain("1 error, 0 warnings: narrate voices nothing until the errors are fixed");
+      expect(r.stdout).toContain("1 error, 0 warnings: a narrate run stops on them, except on a slide with no script that the run leaves out");
     } finally {
       writeFileSync(notes, before);
     }

@@ -8,7 +8,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { attach, createPresenter, type Presenter } from "../../src/deck/narration/runtime/index.ts";
-import { NEEDS_SERVER } from "../../src/deck/narration/runtime/modes.ts";
+import { NEEDS_SERVER, NO_CLIPS } from "../../src/deck/narration/runtime/modes.ts";
 import { VOLUME_KEY } from "../../src/deck/narration/runtime/player.ts";
 import type { DeckHandle } from "../../src/deck/runtime/player.ts";
 import type { DeckData, Mark, VideoRef } from "../../src/deck/runtime/types.ts";
@@ -95,7 +95,8 @@ test("createPresenter sends nothing on its own; pressing n requests voice/manife
   await settle();
   expect(asked).toEqual(["http://127.0.0.1:4173/voice/manifest.json"]);
   expect(p.modes.mode()).toBe("MANUAL");
-  expect(p.modes.status().note).toBe(NEEDS_SERVER);
+  // served, but no clips there (a deck never narrated): the note names the command that makes them
+  expect(p.modes.status().note).toBe(NO_CLIPS);
 });
 
 test("on a file:// page: no fetch at all, n and a just show the note, x / Escape / r are not claimed, the console stays quiet", async () => {
@@ -119,7 +120,7 @@ test("on a file:// page: no fetch at all, n and a just show the note, x / Escape
   }
 });
 
-test("when fetching voice/ fails (nothing serves it), a changes no mode and nothing is logged", async () => {
+test("when fetching voice/ fails (nothing serves it), a changes no mode, shows the served page's note, and nothing is logged", async () => {
   const err = spyOn(console, "error");
   try {
     const d = fakeDeck(HOLDS);
@@ -129,6 +130,7 @@ test("when fetching voice/ fails (nothing serves it), a changes no mode and noth
     d.press("a");
     await settle();
     expect(p.modes.mode()).toBe("MANUAL");
+    expect(p.modes.status().note).toBe(NO_CLIPS);
     expect(d.calls).toEqual([]);
     expect(err).not.toHaveBeenCalled();
   } finally {
