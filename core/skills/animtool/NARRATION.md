@@ -220,8 +220,8 @@ Both K (the mode stays) and x (you take over) let a waiting clip run on.
 opens or reloads, give it one key press (P will do) before the voice is needed. A clip refused for this leaves the note
 `sound is locked: press any key in the deck window`, and is tried again at the deck window's next key.
 
-**Reloading.** Only the browser's reload button reloads the deck (F5 and Ctrl/Cmd+R are blocked there). The page comes
-back on the same hold, silent and in MANUAL: give the deck window a key press, reopen the presenter with P, then
+**Reloading.** To reload the deck, use the browser's reload button (F5 and Ctrl/Cmd+R are blocked there). The page
+comes back on the same hold, silent and in MANUAL: give the deck window a key press, reopen the presenter with P, then
 choose n or a once more.
 
 ## The popup's control room
