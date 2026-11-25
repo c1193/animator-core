@@ -187,6 +187,9 @@ in. Its CLAUDE.md points at the template's PLAYBOOK.md, the method to follow fro
 that is not a plain folder name (lower-case letters, digits, "-") and a project folder that exists and is not
 empty; nothing is written then. Never runs git: the project becomes a private repo of its own.
 
+Ask the owner for the title, the slides' language and the speech language first: they are written into many of the
+project's files. To change them before any work is in the project, delete its folder and run this again.
+
 Templates: ${built.join(", ") || "none"}${planned.length ? ` (reserved, not built yet: ${planned.join(", ")})` : ""}
 
 Options:
@@ -228,16 +231,26 @@ function parse(argv: string[]) {
   return { help: false as const, template, name, title: values.title, lang: values.lang, speech: values.speech };
 }
 
-/** The next steps, with paths as typed from the working folder when the project is under it. */
-function nextSteps(dir: string, template: string, count: number): string {
-  const r = relative(process.cwd(), dir);
-  const at = r && !r.startsWith("..") && !isAbsolute(r) ? r : dir;
-  return `anim new: ${template} project written: ${at} (${count} files)
+/** A path as typed from the working folder when it is under it, else in full. */
+function shown(p: string): string {
+  const r = relative(process.cwd(), p);
+  return r && !r.startsWith("..") && !isAbsolute(r) ? r : p;
+}
+
+/** What was written and the next steps, in the order of the root CLAUDE.md: the playbook first, then the project's
+ *  CLAUDE.md. */
+function nextSteps(root: string, dir: string, o: { template: string; title: string; lang: string; speech: string }, count: number): string {
+  const at = shown(dir);
+  return `anim new: ${o.template} project written: ${at} (${count} files)
+  Title ${JSON.stringify(o.title)}, slides in ${o.lang}, speech in ${o.speech}.
+  Not what the owner asked for? Before any work is in it, delete the folder and run anim new again with --title,
+  --lang and --speech.
 
 Next:
-  1. Make it a private repo of its own: cd ${at} && git init, then add a private remote.
-     Nothing from it ever goes into core/ or tools/.
-  2. Read ${join(at, "CLAUDE.md")}: it points at the playbook to follow.
+  1. Make it a private repo of its own: cd ${at} && git init, then add the private remote the owner names (ask
+     where it lives and who creates it). Nothing from it ever goes into core/ or tools/.
+  2. Read ${shown(join(root, "core", "templates", o.template, "PLAYBOOK.md"))}, the method, then
+     ${join(at, "CLAUDE.md")}, this project's rules.
   3. Start the playbook's first stage, the brief.
 `;
 }
@@ -257,7 +270,9 @@ export async function newMain(argv: string[], root: string = ROOT): Promise<numb
   }
   try {
     const r = await scaffold({ template: args.template, name: args.name, title: args.title, lang: args.lang, speech: args.speech, root });
-    process.stdout.write(nextSteps(r.dir, args.template, r.files.length));
+    const lang = args.lang ?? DEFAULT_LANG;
+    const shownOpts = { template: args.template, title: args.title ?? args.name, lang, speech: args.speech ?? lang };
+    process.stdout.write(nextSteps(root, r.dir, shownOpts, r.files.length));
     return 0;
   } catch (e) {
     console.error(`anim new: ${e instanceof Error ? e.message : String(e)}`);

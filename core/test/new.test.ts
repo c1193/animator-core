@@ -363,6 +363,11 @@ test("newMain: exit 0, the next steps on stdout, and no git run", async () => {
   expect(r.out).toContain("git init");
   expect(r.out).toContain(join(dir, "CLAUDE.md"));
   expect(r.out).toContain("the brief");
+  // what was written, and how to redo it; the playbook is read before the project's CLAUDE.md, as the root CLAUDE.md says
+  expect(r.out).toContain('Title "Steps", slides in en, speech in th.');
+  const playbook = r.out.indexOf(join(root, "core/templates/presentation/PLAYBOOK.md"));
+  expect(playbook).toBeGreaterThan(0);
+  expect(playbook).toBeLessThan(r.out.indexOf(join(dir, "CLAUDE.md")));
   expect(existsSync(join(dir, ".git"))).toBe(false);
   expect(existsSync(join(dir, "notes.th.yaml"))).toBe(true);
   expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toStartWith("# Steps\n");
@@ -371,5 +376,6 @@ test("newMain: exit 0, the next steps on stdout, and no git run", async () => {
   expect(h.code).toBe(0);
   expect(h.out).toContain("anim new <template> <name> [--title <text>] [--lang <code>] [--speech <code>]");
   expect(h.out).toContain("Templates: presentation (reserved, not built yet: explainer, story-clip)");
+  expect(h.out).toContain("Ask the owner for the title, the slides' language and the speech language first");
   expect(dirname(dir)).toBe(join(root, "project"));
 });
