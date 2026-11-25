@@ -18,9 +18,8 @@ repeat them:
 Truth lives in code; when this file and the code disagree, the code wins:
 - settings, script, check, narrate, script page: `core/src/deck/narration/` (`config.ts`, `script.ts`, `check.ts`,
   `narrate.ts`, `script-edit.ts`)
-- in the browser: `core/src/deck/narration/runtime/modes.ts` (modes and keys),
-  `core/src/deck/narration/runtime/panel.ts` (the control room), `core/src/deck/narration/runtime/player.ts` (the
-  clips)
+- in the browser: the modes and their keys in `core/src/deck/narration/runtime/modes.ts`, the popup's panel in
+  `core/src/deck/narration/runtime/panel.ts`, the clips in `core/src/deck/narration/runtime/player.ts`
 - CLI: `anim deck --help`
 
 ## Set it up
@@ -160,11 +159,11 @@ bun core/src/cli/anim.ts deck present project/<name>/deck.yaml
    speech and the characters a voice would be sent. With `--times` it adds a table per slide against its `budget`.
    Errors (exit 1) block every narrate run; warnings block nothing. Run it after each edit of the script, the lexicon
    or a slide's holds.
-2. **The owner rewrites.** `anim deck script-edit` serves a page on 127.0.0.1 (port 4175, or `--port N`) and prints
-   its address. The page has one box per slide and needs no audio. Save writes that slide back into the script file
-   and checks it again; if the file changed under the page (the AI edited it), the save is refused and the newer text
-   is shown beside the box. Once every box is saved, the Rewrite done button puts today's owner-rewrite line in the
-   header. Editing the file by hand works too, the line included.
+2. **The owner rewrites.** `anim deck script-edit` serves a page at 127.0.0.1, by default on port 4175 (`--port N`
+   picks another), and prints its address. The page has one box per slide and needs no audio. Save writes that slide
+   back into the script file and checks it again; if the file changed under the page (the AI edited it), the save is
+   refused and the newer text is shown beside the box. Once every box is saved, the Rewrite done button puts today's
+   owner-rewrite line in the header. Editing the file by hand works too, the line included.
 3. **Count.** `anim deck narrate` with `--dry-run` sends and writes nothing. It lists each clip as new, from the
    speech cache or kept, with the characters to be sent. It also says when a real run would refuse for want of the
    owner-rewrite line, and still counts.
@@ -181,61 +180,70 @@ bun core/src/cli/anim.ts deck present project/<name>/deck.yaml
 `anim deck narrate` with `--force` skips the owner-rewrite gate and nothing else. Use it only when the owner has
 said so.
 
-## Modes and keys
+## The three modes and their keys
 
-A narrated deck has three modes and starts every page load in MANUAL. The keys work in the deck window and in the
-presenter popup alike.
+Who drives is a mode, and every page load of a narrated deck starts in MANUAL. Each key below works the same in the
+deck window and in the presenter popup.
 
-| key | does |
-|---|---|
-| n | NARRATE: you keep pressing, and every hold the deck arrives at is spoken. The hold already showing when you press n is left to you: no clip plays for it |
-| a | AUTO: each hold is spoken, and then the deck advances on its own, with a pause of 0.6 s inside a slide and 1 s ahead of the next slide. Pressed in MANUAL, the hold already showing is left to you and the deck moves on after half a second; from NARRATE, the hold being said is finished first |
-| n or a, again | pressed while the voice is quiet: the current hold is spoken again from the top |
-| x or Esc | take over: the voice fades out over 0.15 s and you are back in MANUAL, on the same slide, with the interrupted sentence marked in the control room. With the overview open or the screen black, Esc does its usual job (x still takes over) |
-| r | back to the mode you took over from. Still on that hold: the interrupted sentence is said again from its beginning, after half a second of quiet. Moved since: as if the mode had just been switched on |
-| K | the deck's clip pause. On a video slide it also lets go of a clip the voice is holding |
+- **MANUAL:** you speak and you press, and the voice stays silent: the deck works as any deck does.
+- **NARRATE (n):** you still press, and the voice speaks every hold the deck arrives at. Whatever hold is showing
+  when n is pressed stays yours, with no clip.
+- **AUTO (a):** the voice speaks each hold and then moves the deck on by itself, with a 0.6 s pause between two holds
+  of one slide and 1 s before the next slide. Coming from MANUAL, the hold already showing stays yours and the deck
+  moves on half a second later; coming from NARRATE, the voice first finishes the hold it is saying.
 
-**To let the voice open the talk:** n, then a short wait, then n once more (the first hold is spoken), then a. The
-first n fetches the list of clips, and a mode key that comes before that fetch has answered is dropped.
+While a mode is on and the voice is silent, its key pressed again has the current hold spoken from its start.
 
-**When AUTO stops.** It falls back to NARRATE, and the note line says why, when you press a key that moves the deck
-(a starts it again), when it reaches the final hold of the last main slide or any appendix slide, when the screen
-goes black (B) and when the overview (O) opens. If a hold has nothing it may play, the note line says so and AUTO
-goes on 1.5 s later.
+**Taking over.** x (or Esc) fades the voice out within 0.15 s and gives the deck back to you in MANUAL, on the slide
+you are on, and the control room puts a mark on the cut sentence. With the overview up or the screen black, Esc does
+its usual job there and only x takes over. r hands back to the mode you left: if the deck has not moved since, the cut
+sentence is said again from its first word after half a second of silence, and if it has moved, the mode starts as it
+would from its own key.
 
-**Video slides.** In NARRATE and AUTO each block of a hold starts once its caption and spotlight are fully on screen.
-When the clip comes within about 0.6 s of its next change while a block is still being said, the clip waits there
-until the block ends. In MANUAL a press plays the clip as in any deck. K lets a waiting clip run on and keeps the
-mode; x does too, as it takes over.
+**K** is the deck's own clip pause. On a video slide it also releases a clip that the voice is holding back.
 
-**Sound needs a key press.** Chrome keeps a page silent until that page has had a key press. Once the deck window is
-open, or reloaded, give it one key press before the voice is wanted (P will do). A clip the browser refuses leaves
-the note `sound is locked: press any key in the deck window`, and is tried again when the deck window next gets a
-key.
+**Opening the talk with the voice.** The first mode key fetches the list of clips, and a mode key pressed before that
+list has arrived is dropped. So: press n and give it a moment; press n again, and the first hold is spoken; then a,
+and the voice runs the deck.
 
-**After a reload** (the browser's reload button: F5 and Ctrl/Cmd+R are blocked in the deck) the deck is back on the
-same hold, silent and in MANUAL. Give the deck window a key press, reopen the presenter with P, then choose n or a
-again.
+**Where AUTO hands back.** AUTO never moves on from the final hold of the last main slide, from an appendix slide, or
+during a black screen (B) or with the overview (O) up: it falls back to NARRATE there, and the note line gives the
+reason. A key of yours that moves the deck makes it fall back the same way, and a sets it going again. On a hold with
+no clip it may play, the note line says so and AUTO moves on after 1.5 s.
 
-## The control room
+**Video slides.** In MANUAL a press plays the clip, as on any deck. With the voice on (NARRATE or AUTO), each cue block
+of a hold begins once its caption and spotlight are fully on screen, and the clip waits for the voice: if it gets
+within about 0.6 s of its next change while a block is still being said, it stops there until the block is done.
+Both K (the mode stays) and x (you take over) let a waiting clip run on.
 
-The presenter popup (P) of a narrated deck has the control room at the top of its side panel. From the top:
+**Unlocking the sound.** Chrome holds a page silent until that page has had a key press. So each time the deck window
+opens or reloads, give it one key press (P will do) before the voice is needed. A clip refused for this leaves the note
+`sound is locked: press any key in the deck window`, and is tried again at the deck window's next key.
 
-- **The modes:** MANUAL, NARRATE and AUTO with their keys, the one that is on lit up.
-- **The note line:** whatever needs you now: a hold with no clip, sound that is locked, the reason AUTO handed back,
-  `narration needs anim deck present` on a page that cannot fetch the clips. A note about one clip goes once the
-  next clip starts.
-- **Stale:** shown while the hold being narrated has clips made from other words than the deck was built with. They
-  are not played, and the hold is silent.
-- **Volume** of the voice, 0 to 100, 50 at first. The browser keeps it per address the deck is opened at
-  (`localhost` and `127.0.0.1` are two), so rehearse at the address you will present at.
-- **The clip being played**, one row per sentence, the one now said lit up: you can take over mid-clip and carry on
-  in your own words. Once you take over, the sentence that was cut keeps a mark. Between holds the last clip stays,
+**Reloading.** Only the browser's reload button reloads the deck (F5 and Ctrl/Cmd+R are blocked there). The page comes
+back on the same hold, silent and in MANUAL: give the deck window a key press, reopen the presenter with P, then
+choose n or a once more.
+
+## The popup's control room
+
+In a narrated deck the presenter popup (P) carries the control room at the head of its side panel. Its parts, in the
+order they are drawn:
+
+- **Mode:** MANUAL, NARRATE and AUTO with their keys; the one in force is lit.
+- **Note line:** the one thing that needs you now, such as a hold with no clip, locked sound, why AUTO handed back, or
+  `narration needs anim deck present` on a page that cannot fetch the clips. A note about one clip is cleared once
+  the next clip starts.
+- **Stale:** shown while the hold being narrated has clips voiced from other words than the build holds. Those clips
+  are not played, so the hold stays silent; the last paragraph of this file says how to clear it.
+- **Volume:** the voice's level, 0 to 100, starting at 50. The browser stores it per address the deck is opened at
+  (`localhost` and `127.0.0.1` count as two), so rehearse at the address you will present from.
+- **Sentences:** the clip being played, one row per sentence, the one being said lit, so that you can cut in mid-clip
+  and go on in your own words. A sentence cut by a takeover stays marked. Between holds the last clip stays up,
   every row done.
-- **The keys**, as a short legend.
+- **Keys:** a short legend.
 
-A popup under 900 px wide becomes one scrolling column. The mode on, the note line and the Stale line then stay
-pinned along its bottom edge, and the rows scroll with the notes.
+A popup narrower than 900 px turns into one scrolling column: the mode, the note line and the Stale line stay pinned
+along its bottom edge, and the sentence rows scroll with the notes.
 
 ## Credentials
 
@@ -253,11 +261,13 @@ pinned along its bottom edge, and the rows scroll with the notes.
 - **Count before paying:** `anim deck narrate` with `--dry-run`, every time.
 - **An approved take is kept.** A clip whose mp3 and manifest entry match its words is never sent again, speech cache
   or not. The speech cache (`<deck dir>/cache/tts`) also returns any text the same voice has said before.
-- **What costs a new take:** new words in a hold (that hold), a lexicon entry (every clip that holds the term), a
-  changed tag (the tag is part of the text sent, with every voice), and new voice settings or new `processing`
-  (every clip of the slides voiced). The voice stage's
-  [Cost of re-voicing](../../templates/stages/voice.md#cost-of-re-voicing) says the same, except that a deck's
-  narration sends its tags to every voice, so a tag edit is always new text.
+- **What costs a new take:** new words in a hold (that hold), a lexicon entry (every clip that uses the term), a
+  changed tag (the tag is part of the text sent, with every voice), and new voice settings (every clip of the slides
+  voiced). The voice stage's [Cost of re-voicing](../../templates/stages/voice.md#cost-of-re-voicing) says the same,
+  except that a deck's narration sends its tags to every voice, so a tag edit is always new text.
+- **New `processing`** remakes every clip of the slides voiced as well, but from the speech cache, which keys on the
+  voice and the text alone: free while the cache holds the speech, paid only once it is gone (a fresh clone, a
+  cleared cache).
 - **The fake voice is free.** Time the script and rehearse the mechanics with it while the owner's rewrite is open.
 - **The account:** `anim deck narrate` with `--quota` prints the characters used this period on ElevenLabs.
 - **Files:** mp3s the manifest no longer names move to `<deck dir>/cache/narration-old/`, outside git. The approved
@@ -266,27 +276,30 @@ pinned along its bottom edge, and the rows scroll with the notes.
 
 ## The day of the talk
 
-Before the call:
-- `anim deck present` runs on the presenting machine, started after the last change to the script or the lexicon,
-  since it builds the deck as it starts.
-- Judge the sound in Chrome on that machine. A browser inside a virtual machine, a Linux subsystem or a remote
-  session plays through another sound path, which can stutter where the room would not.
-- Place the popup next to the deck window, or on a second screen, so that no window ever hides the deck window
-  completely. Chrome may stop painting a window it believes is hidden: the audience then sees a frozen or blank
-  deck, and the clips lose their timing. On Windows, Chrome started with
-  `--disable-features=CalculateNativeWinOcclusion` keeps painting it.
-- The deck window has had its key press, so its sound is unlocked.
-- In the meeting app, share the deck window (not the popup, not the whole screen) with the computer's sound.
-- Headphones on, and your microphone muted while the voice speaks, so the call does not hear it twice.
-- Notification sounds off: the shared computer sound carries them too.
-- The volume set as in the rehearsal, judged as the audience hears it: a level right in the room can be too loud
-  through a meeting app.
+**The presenting machine.**
+- Judge the sound in Chrome on the machine you present from, not elsewhere: a browser in a virtual machine, a Linux
+  subsystem or a remote session goes through another sound path, which can stutter where the room would not.
+- `anim deck present` runs there, started after the last narrate run (which comes after the last change to the script
+  or the lexicon), since it builds the deck as it starts.
 
-During the talk:
-- If the deck window is reloaded, it returns silent and in MANUAL: a key press there, P, then n or a.
-- If a demo clip and its voice drift apart: x, then step through the clip with your own presses.
+**The two windows.**
+- No window may ever cover the deck window whole: keep the popup beside it or on a second screen. Chrome can stop
+  painting a window it takes to be hidden, and the audience then sees a frozen or blank deck while the clips lose
+  their timing. On Windows, Chrome started with `--disable-features=CalculateNativeWinOcclusion` keeps painting it.
+- Once the deck window is open, give it one key press so that its sound is unlocked.
 
-A script fix on the day: voice the slide (`anim deck narrate` with `--slide <id>`), then stop present and start
+**The meeting app.**
+- Share only the deck window, with the computer's sound included: not the popup, not the whole screen.
+- Notification sounds off, since the shared computer sound carries them as well.
+- Headphones on, and your microphone muted whenever the voice speaks, or the call hears it twice.
+- The volume set as in the rehearsal, judged as the audience hears it: a level that is right in the room can be too
+  loud through a meeting app.
+
+**When something slips mid-talk.**
+- A demo clip and its voice drift apart: x, then step through the clip by hand.
+- The deck window is reloaded: it comes back silent and in MANUAL, so give it a key press, then P, then n or a.
+
+**A script fix on the day.** Voice the slide (`anim deck narrate` with `--slide <id>`), then stop present and start
 it again without `--no-build`, so that the page is built from the new script. A narrate run that changed no words
 (a clip that was missing, new voice settings) needs no restart: reload the deck page with the browser's reload
 button, and it comes back on the same hold with the new clips.

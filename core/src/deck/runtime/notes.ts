@@ -75,10 +75,11 @@ export function slideNotesWarnings(id: string, notes: string | undefined, alt: R
 export interface NoteMark { kind: "say" | "tag" | "stage" | "cue"; text: string }
 
 /**
- * A delivery direction for a voice, in lower-case English: the voice takes it as a direction and never reads it out.
- * The presenter hides it where the notes are a narration script (a deck with meta.notes or meta.narration); any other
- * deck shows its notes as written, tags included. One capture group (the tag) and no `g` flag, so `split` keeps the
- * tags and `test` has no state; a caller that walks every tag builds its own global copy from `TAG.source`.
+ * A delivery direction for a voice, in lower-case English. A model that takes directions (TAG_MODELS in tts/spoken.ts)
+ * follows it; the video pipeline strips it for any other voice, while deck narration sends it as written. The presenter
+ * hides it where the notes are a narration script (a deck with meta.notes or meta.narration); any other deck shows its
+ * notes as written, tags included. One capture group (the tag) and no `g` flag, so `split` keeps the tags and `test`
+ * has no state; a caller that walks every tag builds its own global copy from `TAG.source`.
  */
 export const TAG = /(\[[a-z][a-z ,'-]*\])/;
 /** Each tag with the spaces after it (global: for replace only, never for test). */

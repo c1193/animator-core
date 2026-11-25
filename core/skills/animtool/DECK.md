@@ -543,8 +543,8 @@ lines after it go with the spotlight of that caption) show dimmed and smaller. A
 in its one language; its stage and cue lines stay plain text there.
 
 **Rehearse on the presenting machine:** every slide once at full speed; P and F there; a share of the deck window in
-the real call; and after a demo slide, open the next slide by link, reload, press ← and confirm the demo's last hold
-frame shows, not the clip's first frame.
+the real call; and after a demo slide, open the next slide by link, reload (the browser's reload button), press ← and
+confirm the demo's last hold frame shows, not the clip's first frame.
 
 ## Narration
 
