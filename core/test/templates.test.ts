@@ -11,17 +11,25 @@
 // - no template file names another template's folder, and the shared stages name none;
 // and in the .md docs only:
 // - every relative markdown link resolves, its #anchor included, and stays inside the published core/ and tools/.
-//   Files under a template's scaffold/ are exempt: they are written to be read from project/<name>/;
+//   Files under a template's scaffold/ are written to be read from project/<name>/, so their links are resolved from
+//   there instead (below);
 // - the presentation playbook's stage table lists the agreed stages in order, every row as wide as its header, and it
 //   links the shared voice stage;
 // - core docs are English: Thai script only inside code (a code span or a fenced block). Other text files may carry
 //   speech-language text, so they are not read for this.
+// And in a template's scaffold/ (what the scaffolding command copies into project/<name>/):
+// - the only placeholders are {{name}} {{title}} {{date}} {{template}} {{lang}} {{speech}}, spelled exactly, since the
+//   command replaces them literally; every text file is read, so scaffold yaml and code count too;
+// - every relative link in a scaffold doc resolves when read from project/<name>/: to a scaffold file under the name
+//   it gets on copy (project-CLAUDE.md lands as CLAUDE.md, gitignore as .gitignore), or into core/ or tools/, its
+//   #anchor included. No project folder is created: links are resolved by path alone;
+// - the project's CLAUDE.md points at exactly one PLAYBOOK.md, its own template's, and that file exists.
 // The help spawn is the one of core/test/skill.test.ts. The command regexes are its ones widened to a line wrap; when
 // A7 moves them into core/test/helpers/, this version is the one to keep.
 import { test, expect, beforeAll } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url)); // animationTool root
@@ -392,6 +400,134 @@ test("no template file names another template's folder, and the shared stages na
   expect(all.some((d) => d.owner === SHARED)).toBe(true);
   const bad = all.flatMap((d) => foreignTemplates(d.text, d.path, d.owner, d.scaffold).map((x) => `${d.path} names templates/${x}`));
   expect(bad).toEqual([]);
+});
+
+// ---- the scaffold ---------------------------------------------------------------------------------------------------
+
+/** The scaffold's placeholders. The scaffolding command replaces them literally, so `{{ name }}` would stay as it is. */
+const TOKENS = new Set(["{{name}}", "{{title}}", "{{date}}", "{{template}}", "{{lang}}", "{{speech}}"]);
+const PLACEHOLDER = /\{\{[^{}\n]*\}\}/g;
+/** What is wrong with the placeholders of a text: a {{…}} that is not one of TOKENS, spelled exactly, and a "{{" or
+ *  "}}" left over once the {{…}} are taken out. */
+function placeholderProblems(text: string): string[] {
+  const out = [...text.matchAll(PLACEHOLDER)].map((m) => m[0]).filter((t) => !TOKENS.has(t));
+  for (const m of text.replace(PLACEHOLDER, "").matchAll(/\{\{|\}\}/g)) out.push(`stray ${m[0]}`);
+  return out;
+}
+
+/** The folder a scaffold is read from: project/<name>/ under the root. It is never created. */
+const PROJECT = join(ROOT, "project", "<name>");
+/** Scaffold files stored under a neutral name, so core neither loads nor honours them, and the names they get on copy. */
+const RENAMES = new Map([["project-CLAUDE.md", "CLAUDE.md"], ["gitignore", ".gitignore"]]);
+/** Where a file of a scaffold lands in project/<name>/, from its path under scaffold/. */
+function landed(underScaffold: string): string {
+  const parts = underScaffold.split("/");
+  if (parts.length === 1) parts[0] = RENAMES.get(parts[0]!) ?? parts[0]!;
+  return join(PROJECT, ...parts);
+}
+/** A path inside project/<name>/ as the scaffold file it comes from (null where nothing lands: a neutral name, which
+ *  is renamed on copy), and a path outside it as it is. */
+function sourceOf(scaffold: string, abs: string): string | null {
+  const r = relative(PROJECT, abs);
+  if (r === ".." || r.startsWith(`..${sep}`) || isAbsolute(r)) return abs;
+  const parts = r.split(sep);
+  if (parts.length === 1) {
+    if (RENAMES.has(parts[0]!)) return null;
+    parts[0] = [...RENAMES].find(([, live]) => live === parts[0])?.[0] ?? parts[0]!;
+  }
+  return join(scaffold, ...parts);
+}
+
+/** What is wrong with a relative link in the doc at `underScaffold` of the scaffold folder `scaffold`, read from
+ *  project/<name>/, or null when it resolves: to a scaffold file, or to a file in core/ or tools/. */
+function badScaffoldLink(scaffold: string, underScaffold: string, target: string): string | null {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return null; // https:, mailto:: not a file
+  const hash = target.indexOf("#");
+  const file = hash < 0 ? target : target.slice(0, hash);
+  const anchor = hash < 0 ? "" : decodeURIComponent(target.slice(hash + 1));
+  if (file.startsWith("/")) return "an absolute path";
+  const at = landed(underScaffold);
+  const abs = file === "" ? at : resolve(dirname(at), decodeURI(file));
+  const real = sourceOf(scaffold, abs);
+  if (real === abs && !/^(?:core|tools)\//.test(rel(abs))) return `leaves the project, core/ and tools/ (${rel(abs)})`;
+  if (real === null || !existsSync(real)) return "no such file";
+  if (anchor && real.endsWith(".md") && !anchors(readFileSync(real, "utf8")).has(anchor)) return `no heading #${anchor}`;
+  return null;
+}
+
+/** The PLAYBOOK.md paths a scaffold file names, as links or as text, each resolved from where it lands. */
+function playbooksNamed(text: string, underScaffold: string): string[] {
+  const from = dirname(landed(underScaffold));
+  return [...new Set([...text.matchAll(/[\w./-]*PLAYBOOK\.md/g)].map((m) => resolve(from, m[0])))];
+}
+
+/** The templates that have a scaffold/, by name. */
+const scaffolded = () =>
+  readdirSync(TEMPLATES, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(TEMPLATES, e.name, "scaffold"))).map((e) => e.name).sort();
+
+test("the placeholder check refuses an unknown or misspelt token and stray braces", () => {
+  expect(placeholderProblems("# {{title}}\nproject/{{name}}, {{date}}, {{template}}, {{lang}}, {{speech}}")).toEqual([]);
+  expect(placeholderProblems("{{name}} {{ title }} {{owner}} a }} b {{")).toEqual(["{{ title }}", "{{owner}}", "stray }}", "stray {{"]);
+});
+
+test("the scaffold's placeholders are the six tokens, spelled exactly, and each of them is used", () => {
+  const scaffold = files().filter((d) => d.scaffold);
+  expect(scaffold.map((d) => d.path)).toContain("core/templates/presentation/scaffold/project-CLAUDE.md");
+  expect(scaffold.flatMap((d) => placeholderProblems(d.text).map((p) => `${d.path}: ${p}`))).toEqual([]);
+  const used = new Set(scaffold.flatMap((d) => [...d.text.matchAll(PLACEHOLDER)].map((m) => m[0])));
+  expect([...used].sort()).toEqual([...TOKENS].sort());
+});
+
+test("a scaffold file lands under its live name, and a link from it is resolved from project/<name>/", () => {
+  const sc = join(TEMPLATES, "presentation/scaffold");
+  expect(landed("project-CLAUDE.md")).toBe(join(PROJECT, "CLAUDE.md"));
+  expect(landed("gitignore")).toBe(join(PROJECT, ".gitignore"));
+  expect(landed("scenes/core.ts")).toBe(join(PROJECT, "scenes", "core.ts"));
+  expect(sourceOf(sc, join(PROJECT, "CLAUDE.md"))).toBe(join(sc, "project-CLAUDE.md"));
+  expect(badScaffoldLink(sc, "BRIEF.md", "../../core/templates/presentation/PLAYBOOK.md#3-stage-1-brief-intake")).toBeNull();
+  expect(badScaffoldLink(sc, "BRIEF.md", "RULINGS.md")).toBeNull();
+  expect(badScaffoldLink(sc, "BRIEF.md", "CLAUDE.md")).toBeNull(); // project-CLAUDE.md, under its name on copy
+  expect(badScaffoldLink(sc, "BRIEF.md", "#occasion")).toBeNull();
+  expect(badScaffoldLink(sc, "BRIEF.md", "https://example.com/x")).toBeNull();
+  expect(badScaffoldLink(sc, "BRIEF.md", "../../core/templates/presentation/PLAYBOOK.md#no-such-heading")).toBe("no heading #no-such-heading");
+  expect(badScaffoldLink(sc, "BRIEF.md", "NOPE.md")).toBe("no such file");
+  expect(badScaffoldLink(sc, "BRIEF.md", "project-CLAUDE.md")).toBe("no such file"); // renamed on copy
+  expect(badScaffoldLink(sc, "BRIEF.md", "../other/x.md")).toMatch(/^leaves the project, core\/ and tools\//);
+  expect(badScaffoldLink(sc, "BRIEF.md", "../../README.md")).toMatch(/^leaves the project, core\/ and tools\//);
+});
+
+test("every relative link in a scaffold doc resolves from project/<name>/, #anchor included", () => {
+  const bad: string[] = [];
+  let resolved = 0;
+  for (const t of scaffolded()) {
+    const sc = join(TEMPLATES, t, "scaffold");
+    for (const d of docs().filter((x) => x.scaffold && x.owner === t)) {
+      const under = relative(sc, join(ROOT, d.path)).split(sep).join("/");
+      for (const l of links(d.text)) {
+        const why = badScaffoldLink(sc, under, l.target);
+        if (why) bad.push(`${d.path}:${l.line} ${l.target}: ${why}`);
+        else resolved++;
+      }
+    }
+  }
+  expect(scaffolded()).toContain("presentation");
+  expect(resolved).toBeGreaterThan(5); // found the links, not nothing
+  expect(bad).toEqual([]);
+});
+
+test("the project's CLAUDE.md, read from project/<name>/, points at exactly one PLAYBOOK.md: its own template's", () => {
+  const withClaude = scaffolded().filter((t) => existsSync(join(TEMPLATES, t, "scaffold/project-CLAUDE.md")));
+  expect(withClaude).toContain("presentation");
+  for (const t of withClaude) {
+    const text = readFileSync(join(TEMPLATES, t, "scaffold/project-CLAUDE.md"), "utf8");
+    const own = join(TEMPLATES, t, "PLAYBOOK.md");
+    expect(existsSync(own)).toBe(true);
+    expect(playbooksNamed(text, "project-CLAUDE.md")).toEqual([own]);
+  }
+  // the matcher sees every naming, a bare one included, and folds the same path named twice into one
+  const p = "../../core/templates/presentation/PLAYBOOK.md";
+  expect(playbooksNamed(`[the playbook](${p}#2-working-rules), \`${p}\``, "project-CLAUDE.md")).toEqual([join(TEMPLATES, "presentation/PLAYBOOK.md")]);
+  expect(playbooksNamed(`[the playbook](${p}); see PLAYBOOK.md`, "project-CLAUDE.md")).toHaveLength(2);
 });
 
 // ---- the presentation playbook ----------------------------------------------------------------------------------------

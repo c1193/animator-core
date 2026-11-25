@@ -1,0 +1,54 @@
+# Storyboard: {{title}}
+
+> Built from OUTLINE v<N> · look reference: `dev-look.yaml` (its sheet `out/check/contact.png`, the verdict in
+> `RULINGS.md`) · forms: scene 0 / layout 0 (bullets on at most 3) / diagram 0 / clip 0 / screenshot 0 · status:
+> draft (signed <date> once every card is ticked)
+
+Stage 4 of the [playbook](../../core/templates/presentation/PLAYBOOK.md#6-stage-4-storyboard): what every key press
+will show, in words, before any scene is built. Text cards only, one per slide of the signed outline, no pictures.
+Until the owner has ticked every card: no scene code (the look samples in `dev-look.yaml` aside) and no `deck.yaml`
+content.
+
+**For the owner:** the top of each card is yours: the idea, what the audience sees after each press, and any open
+question. Tick ok, or write the change on the same line. The block under it, "Builder", is the AI's working notes;
+skip it.
+
+## Proof points
+
+How each claim that needs proof is shown, settled here before the build. Missing originals are asked for now.
+
+| Slide | Claim | Shown as (real screenshot, illustration, diagram) | Original from | Status |
+|---|---|---|---|---|
+|  |  |  |  |  |
+
+## Card format
+
+Copy one per slide, in deck order. One numbered line per hold: the hold count is the press count.
+
+```text
+## NN · `slide-id` · m:ss · form
+Idea: <the idea or the picture, in one line>
+1. <what the audience sees after the first press, in plain words>
+2. <after the second press>
+Open: <a question for the owner, or none>
+Owner: [ ] ok  [ ] change:
+
+> Builder (AI only)
+> - Moves: per hold, what moves to get there; one hero action per step; a camera move ends still
+> - Assets: which real screenshot and what to crop | icons | a stand-in named in a manifest | none
+> - Reuses: continues slide NN's picture (`transition: cut`) | new
+> - Cost: S | M | L
+```
+
+A revised card keeps its heading and gets a fresh `Owner:` line; the owner's earlier comment moves into the change
+log below.
+
+---
+
+<!-- Cards start here. -->
+
+## Change log
+
+| Date | Card | Change | Asked by |
+|---|---|---|---|
+| {{date}} | all | file opened | AI |
