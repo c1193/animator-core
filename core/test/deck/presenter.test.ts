@@ -497,6 +497,26 @@ test("a deck without notes in a second language shows its notes as written: a [t
   ]);
 });
 
+test("a narrated deck in one language hides its tags all the same, and has no language chip", async () => {
+  const data = talk();
+  data.narration = { lang: "en", sent: {} };
+  data.slides[0]!.notes = "Hold 1: [calm] Good morning.\n[warm] Say your name first.\n(Pause [calm] here)\n\nHold 2 (agenda): [plain] Here is the hour.\n\n[plain] Do not say: the price.";
+  const deck = await start(data, fakes(data, { open: [1, 2] }));
+  const v = present(deck, data);
+  const root = () => document.getElementById("deck-presenter")!.textContent!;
+  expect(nodes(".p-now .p-para")).toEqual(["Good morning.\nSay your name first.\n(Pause here)"]);
+  expect(nodes(".p-next .p-para")).toEqual(["Here is the hour."]);
+  expect(generalParts()).toEqual([["p-para is-dont", "<p-lead>Do not say:", " the price."]]);
+  expect(root()).not.toMatch(/\[[a-z]/);
+  // one language: no chip, L does nothing, nothing is marked as another language
+  expect(document.querySelector("#deck-presenter .p-flag.is-lang")).toBeNull();
+  const before = document.getElementById("deck-presenter")!.innerHTML;
+  v.cycleLang();
+  expect(document.getElementById("deck-presenter")!.innerHTML).toBe(before);
+  expect(document.documentElement.dataset.notesLang).toBeUndefined();
+  expect(document.querySelector("#deck-presenter [lang]")).toBeNull();
+});
+
 test("overview lists main slides then the appendix and jumps on Enter", async () => {
   const data = talk();
   let ov: Overview | undefined;

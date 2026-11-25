@@ -98,8 +98,13 @@ export interface DeckData {
   lang: string;
   /** the languages of the notes besides `lang`'s (meta.notes), in order; absent when there are none */
   notesLangs?: string[];
-  /** set when the deck is narrated (meta.narration): the language of its script; absent otherwise */
-  narration?: { lang: string };
+  /**
+   * Set when the deck is narrated (meta.narration); absent otherwise. `lang`: the language of its script. `sent`: by
+   * clip key, the hash of the text that clip gives the voice in the script as built (what narrate records as a
+   * manifest entry's `sent`); an entry with another hash, or with none, is stale and never played. A slide whose
+   * script does not parse has no keys here, so it stays silent.
+   */
+  narration?: { lang: string; sent: Record<string, string> };
   brand?: { logo?: ImageRef; footer?: string };
   slides: SlideData[];          // main slides first, then appendix slides
   segments: Record<string, string[]>;

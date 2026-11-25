@@ -1,26 +1,33 @@
 // Live deck build: deck.yaml + scenes → one static folder that Chrome opens from file:// or any static server.
-// Node code. Output, flat: index.html, bundle.js (an IIFE holding the player, the layouts, every scene, the deck's own
-// module when it has one, and the deck data), the bundled fonts, the core css, theme.css when the deck has one,
-// media/. Relative URLs only, no reload client, nothing fetched at run time. The build writes <out>.tmp-<pid> and
-// renames it over <out> at the end, so a failed build leaves the last good one in place.
+// Node code. Output, flat: index.html, bundle.js (an IIFE holding the player, the layouts, every scene, core's
+// narration runtime when the deck is narrated, the deck's own module when it has one, and the deck data), the bundled
+// fonts, the core css, theme.css when the deck has one, media/. Relative URLs only, no reload client, nothing fetched
+// at run time (a narrated deck asks its server for voice/ only once a narration key is pressed). The build writes
+// <out>.tmp-<pid> and renames it over <out> at the end, so a failed build leaves the last good one in place.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { copyFile, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveAssets } from "./media.ts";
+import { loadNarration, scriptOf } from "./narration/config.ts";
+import { sentHash } from "./narration/narrate.ts";
+import { clips } from "./narration/script.ts";
 import type { DeckData } from "./runtime/types.ts";
 import { loadDeck, type LoadedDeck } from "./spec.ts";
 import { collectStrings, segmentDeck } from "./text.ts";
 
 /**
  * `clips`: one line per video slide (`<slide id>: 12.3 MB, 1.9 Mbps, 52.0 s`); `warnings`: a clip above 150 MB, a
- * hold on a moving picture. The callers print both on stderr (stdout carries the folder, serve's JSON, check's issues).
+ * hold on a moving picture, a narrated slide whose script does not parse. The callers print both on stderr (stdout
+ * carries the folder, serve's JSON, check's issues).
  */
 export interface DeckBuild { dir: string; indexHtml: string; slides: { id: string; appendix: boolean }[]; clips: string[]; warnings: string[] }
 
 const CORE = resolve(import.meta.dir, "../..");
 const PLAYER = join(CORE, "src/deck/runtime/player.ts");
 const LAYOUTS_INDEX = join(CORE, "src/deck/runtime/layouts/index.ts");
+/** The narration runtime a narrated deck's bundle attaches (modes, clip player, the presenter's control room). */
+const NARRATION = join(CORE, "src/deck/narration/runtime/index.ts");
 const FONTS_DIR = join(CORE, "fonts");
 /** Linked in this order after fonts.css: deck.css after tokens.css (its --fs-chip wins), then the structure. */
 const CSS: [string, string][] = [
@@ -71,18 +78,28 @@ async function checkScenes(deck: LoadedDeck): Promise<void> {
 /**
  * The bundle's entry: imports startDeck, LAYOUTS and each scene and art scene by absolute path, inlines the deck data and starts
  * the deck on #root. A rejection is written into the page as a visible error box, then rethrown (a page error).
- * With a `runtime` module (meta.runtime), its attach runs once the deck has started (attachRuntime): imported by name,
- * so a module without one fails the bundle. Without one the entry is as it always was.
+ * Once the deck has started (attachRuntime): a `narrated` deck attaches core's narration runtime, given this window,
+ * and then a `runtime` module (meta.runtime) attaches, imported by name, so a module without an attach fails the bundle.
+ * The narration goes first, so its key claims (n, a, x, Esc, r) come before the module's. A deck with neither gets
+ * the entry it always had, and a deck with only a module the same entry as before narration existed.
  */
-function entrySource(data: DeckData, scenes: { key: string; path: string }[], runtime?: string): string {
+function entrySource(data: DeckData, scenes: { key: string; path: string }[], runtime?: string, narrated = false): string {
   const idents = new Map<string, string>();
   for (const s of scenes) if (!idents.has(s.path)) idents.set(s.path, `scene${idents.size}`);
   const imports = [...idents].map(([path, name]) => `import * as ${name} from ${JSON.stringify(path)};`);
+  if (narrated) imports.push(`import { attach as narration } from ${JSON.stringify(NARRATION)};`);
   if (runtime !== undefined) imports.push(`import { attach as deckRuntime } from ${JSON.stringify(runtime)};`);
   const entries = scenes.map((s) => `${JSON.stringify(s.key)}: ${idents.get(s.path)}`);
   const start = "startDeck(root, data as never, modules as never)";
+  const run = !narrated
+    ? (runtime === undefined ? `await ${start};` : `attachRuntime(deckRuntime, await ${start}, data as never);`)
+    : [
+      `const deck = await ${start};`,
+      "attachRuntime((h, d) => narration(h, d, window), deck, data as never);",
+      ...(runtime === undefined ? [] : ["attachRuntime(deckRuntime, deck, data as never);"]),
+    ].join("\n  ");
   return `// GENERATED by core/src/deck/build.ts and deleted after bundling. Do not edit.
-import { ${runtime === undefined ? "startDeck" : "attachRuntime, startDeck"} } from ${JSON.stringify(PLAYER)};
+import { ${runtime === undefined && !narrated ? "startDeck" : "attachRuntime, startDeck"} } from ${JSON.stringify(PLAYER)};
 import { LAYOUTS } from ${JSON.stringify(LAYOUTS_INDEX)};
 ${imports.join("\n")}
 
@@ -101,7 +118,7 @@ function showError(e: unknown): void {
 async function main(): Promise<void> {
   const root = document.getElementById("root");
   if (!root) throw new Error("#root element missing");
-  ${runtime === undefined ? `await ${start};` : `attachRuntime(deckRuntime, await ${start}, data as never);`}
+  ${run}
 }
 
 main().catch((e: unknown) => {
@@ -155,7 +172,7 @@ async function writeFolder(dir: string, deck: LoadedDeck, data: DeckData, copies
   for (const c of copies) await copyFile(c.from, join(dir, c.to));
 
   const entry = join(dir, ENTRY);
-  await Bun.write(entry, entrySource(data, sceneModules(deck), deck.spec.meta.runtime));
+  await Bun.write(entry, entrySource(data, sceneModules(deck), deck.spec.meta.runtime, data.narration !== undefined));
   try {
     await bundle(entry, dir);
   } finally {
@@ -170,6 +187,26 @@ async function writeFolder(dir: string, deck: LoadedDeck, data: DeckData, copies
   const theme = deck.spec.meta.theme;
   if (theme !== undefined) await copyFile(theme, join(dir, "theme.css"));
   await Bun.write(join(dir, "index.html"), indexHtml(data.title, data.lang, theme !== undefined));
+}
+
+/**
+ * A narrated deck's data.narration: the script's language and, by clip key, the hash of the text each clip gives the
+ * voice (narrate's sentHash of the same clips), so the page plays only clips voiced from the script as built. A slide
+ * whose script does not parse (a spoken line with no tag) gets no keys and one warning: it stays silent, and the rest
+ * of the deck builds and narrates. A voice or lexicon file that is not valid fails the build, like any deck.yaml error.
+ */
+export function narrationData(deck: LoadedDeck, warnings: string[] = []): DeckData["narration"] {
+  const n = loadNarration(deck);
+  const script = scriptOf(deck, n);
+  const sent: Record<string, string> = {};
+  for (const s of deck.spec.slides) {
+    try {
+      for (const c of clips(script, [s], n.lexicon)) sent[c.key] = sentHash(c.tts);
+    } catch (e) {
+      warnings.push(`narration: slide "${s.id}" plays no clip, its script does not parse: ${message(e)}`);
+    }
+  }
+  return { lang: n.lang, sent };
 }
 
 /** Moves `tmp` to `out`, replacing an earlier build; on failure the earlier build is put back. */
@@ -195,9 +232,11 @@ export async function buildDeck(deckPath: string, outDir?: string): Promise<Deck
   await checkScenes(deck);
   const segments = await segmentDeck(await collectStrings(deck));
   const { meta } = deck.spec;
+  const warnings = [...assets.warnings];
   const data: DeckData = {
     title: meta.title, size: { w: 1920, h: 1080 }, aspect: meta.aspect, lang: meta.lang,
     ...(meta.notes ? { notesLangs: Object.keys(meta.notes) } : {}),
+    ...(meta.narration ? { narration: narrationData(deck, warnings) } : {}),
     ...(assets.brand ? { brand: assets.brand } : {}),
     slides: assets.slides, segments,
   };
@@ -214,6 +253,6 @@ export async function buildDeck(deckPath: string, outDir?: string): Promise<Deck
   }
   return {
     dir: out, indexHtml: join(out, "index.html"), slides: data.slides.map((s) => ({ id: s.id, appendix: s.appendix })),
-    clips: assets.clips, warnings: assets.warnings,
+    clips: assets.clips, warnings,
   };
 }

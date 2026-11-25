@@ -5,10 +5,15 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { buildDeck, type DeckBuild } from "../../src/deck/build.ts";
+import { buildDeck, narrationData, type DeckBuild } from "../../src/deck/build.ts";
+import { checkDeck } from "../../src/deck/check.ts";
 import { resolveAssets } from "../../src/deck/media.ts";
+import { narrate } from "../../src/deck/narration/narrate.ts";
+import type { Manifest } from "../../src/deck/narration/script.ts";
 import type { ImageRef } from "../../src/deck/runtime/types.ts";
 import { loadDeck } from "../../src/deck/spec.ts";
+import { createFakeProvider } from "../../src/tts/fake.ts";
+import { stageNarrated } from "./narration/stage.ts";
 
 const CORE = resolve(import.meta.dir, "../..");
 const ROOT = resolve(CORE, "..");
@@ -396,7 +401,85 @@ test("meta.runtime: the module is bundled and its attach runs once, after the de
   for (const s of ["__attached", "attachRuntime", "deck: runtime:"]) expect(plain).not.toContain(s);
   const run = await inPage(b, "runtime", "w.__attached", "w.__attached");
   expect(run).toEqual({ out: [{ title: "Runtime fixture", slides: 3, started: true }], errors: [], box: null });
+  // a deck without meta.narration carries none of the narration runtime
+  for (const s of [b, basic]) {
+    const bundle = readFileSync(join(s.dir, "bundle.js"), "utf8");
+    for (const n of ["deck-narration-style", "__presenter", "manifest.json"]) expect(bundle).not.toContain(n);
+  }
 });
+
+test("a narrated deck: the script's language and a hash per clip, the one narrate records as `sent`; the bundle carries the narration runtime", async () => {
+  const staged = await stageNarrated();
+  try {
+    const b = await buildDeck(staged.deck, join(staged.dir, "out", "deck"));
+    // the numbered test clip moves on its holds (warned); the script parses, so nothing about narration
+    expect(b.warnings.filter((w) => w.startsWith("narration"))).toEqual([]);
+    const narration = narrationData(await loadDeck(staged.deck))!;
+    expect(narration.lang).toBe("th");
+    // every clip of every slide, the appendix included
+    expect(Object.keys(narration.sent)).toEqual([
+      "welcome/1", "rota/1", "rota/2", "rota/3", "booking/1", "booking/2/0", "booking/2/1", "booking/2/2", "thanks/1", "pump/1",
+    ]);
+    const js = readFileSync(join(b.dir, "bundle.js"), "utf8");
+    for (const h of Object.values(narration.sent)) expect(js).toContain(`"${h}"`);
+    for (const n of ["deck-narration-style", "__presenter", "manifest.json"]) expect(js).toContain(n);
+
+    // narrate (the fake voice: no key, no cost) records the same hash for each clip it voices
+    const lines: string[] = [];
+    const noKeys = join(staged.dir, "no-keys");
+    mkdirSync(noKeys);
+    const noFetch = (async () => { throw new Error("no request may leave this test"); }) as unknown as typeof fetch;
+    const code = await narrate(staged.deck, {}, { out: (l) => lines.push(l), err: (l) => lines.push(l), provider: createFakeProvider(), credentialDir: noKeys, fetch: noFetch });
+    if (code !== 0) console.log(lines.join("\n"));
+    expect(code).toBe(0);
+    const manifest = JSON.parse(readFileSync(join(staged.dir, "narration/th/manifest.json"), "utf8")) as Manifest;
+    expect(Object.keys(manifest).length).toBe(9);
+    for (const [k, c] of Object.entries(manifest)) expect([k, c.sent]).toEqual([k, narration.sent[k]]);
+  } finally {
+    staged.dispose();
+  }
+}, 120_000);
+
+test("a narrated slide whose script does not parse builds silent: no hash for it, one warning naming it, the rest as usual", async () => {
+  const yaml = `${META}  narration: { lang: en }\nslides:\n  - id: one\n    layout: statement\n    text: One\n    notes: |-\n      Hold 1: [calm] Spoken with a tag.\n  - id: two\n    layout: statement\n    text: Two\n    notes: |-\n      Hold 1: [calm] Spoken with a tag.\n      A line without one.\n`;
+  const deckPath = tempDeck("narrated-broken", yaml);
+  const b = await buildDeck(deckPath);
+  expect(b.warnings).toHaveLength(1);
+  expect(b.warnings[0]).toStartWith('narration: slide "two" plays no clip, its script does not parse: two Hold 1: this line has no [tag] in front');
+  expect(Object.keys(narrationData(await loadDeck(deckPath))!.sent)).toEqual(["one/1"]);
+});
+
+test("in the page, the narration attaches once the deck has started, before the deck's own module, and asks for nothing", async () => {
+  const yaml = `${META}  narration: { lang: en }\n  runtime: own/runtime.ts\nslides:\n  - id: one\n    layout: statement\n    text: One\n    notes: |-\n      Hold 1: [calm] The first words.\n  - id: two\n    layout: statement\n    text: Two\n`;
+  const own = `export function attach(h: any, data: any) {
+  const w = window as any;
+  w.__order = { narrationFirst: !!w.__presenter, started: !!h.state, lang: data.narration.lang, clips: Object.keys(data.narration.sent) };
+}
+`;
+  const b = await buildDeck(tempDeck("narrated-page", yaml, { "own/runtime.ts": own }));
+  const run = await inPage(b, "narrated-page", "w.__order", "({ order: w.__order, mode: w.__presenter.modes.mode(), keys: Object.keys(w.__presenter).sort() })");
+  expect(run).toEqual({
+    out: {
+      order: { narrationFirst: true, started: true, lang: "en", clips: ["one/1"] },
+      mode: "MANUAL",
+      keys: ["cues", "lostCues", "master", "modes", "narration", "trace"],
+    },
+    errors: [],
+    box: null,
+  });
+});
+
+test("anim deck check on the narrated fixture: the narration attaches and makes no request, so nothing fails", async () => {
+  const staged = await stageNarrated();
+  try {
+    // checkDeck throws on any request that fails or answers 400 or more, on a page error and on a console error
+    const c = await checkDeck(staged.deck, join(staged.dir, "out", "check"));
+    expect(c.stills).toHaveLength(8); // welcome 1, rota 3, booking 2, thanks 1, pump 1
+    expect(c.issues).toEqual([]);
+  } finally {
+    staged.dispose();
+  }
+}, 120_000);
 
 test("an attach that throws is reported and the deck runs on; a module without attach fails the build, named", async () => {
   const yaml = `${META}  runtime: own/runtime.ts\nslides:\n  - { id: one, layout: statement, text: One }\n  - { id: two, layout: statement, text: Two }\n`;

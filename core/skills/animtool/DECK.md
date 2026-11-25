@@ -504,6 +504,7 @@ before F, never let the presenter cover the deck window, and share the deck wind
 | F | fullscreen (deck window only) |
 | P | open the presenter, or bring it to the front (deck window only) |
 | L | the presenter's notes in the next language, in a deck with `meta.notes` (nothing in other decks) |
+| N A X R | the narration's modes and takeover, in a deck with `meta.narration` (see "In the deck" under [Narration](#narration)) |
 
 F5 and Ctrl/Cmd+R are blocked; a reload shows the same hold (the URL hash). After a reload, P reconnects the
 presenter (over http the same popup; from `file://` a fresh one replaces it). The presenter is set in the system UI
@@ -515,7 +516,9 @@ hold N (1-based, as in the URL); any other paragraph is about the whole slide an
 slide" box (`Do not say: …` in red, the bold lead of `If asked "…": …`). Notes without any `Hold N` paragraph show
 whole at every hold. The presenter shows the hold's notes large, the next hold's below, the next slide's title, the
 wall clock, the time since the first next press, the time on this slide against its `budget`, the talk ahead or behind the
-summed budgets, a typed number's target, and a red banner when neither window has the keyboard.
+summed budgets, a typed number's target, and a red banner when neither window has the keyboard. In a deck with
+`meta.notes` or `meta.narration` the notes are a narration script, and their `[tags]` are hidden (below); in any
+other deck the notes show as written.
 
 **Notes in a second language.** `meta.notes: { th: notes.th.yaml }` names a file per language (any but `meta.lang`),
 relative to the deck folder, that maps slide ids to notes in the format above (`<id>: |` then the notes). An id that is
@@ -525,7 +528,8 @@ says which is shown, and a reconnected presenter keeps it. Such notes are also a
 `[a tag]` (lower-case English in square brackets: how a voice should say the sentence) is never shown; in a second
 language a line wholly in round brackets (a stage direction) and a line `(▸ caption)` (a cue: on a video slide, the
 lines after it go with the spotlight of that caption) show dimmed and smaller. A whole-slide paragraph that starts with
-`ห้ามพูด` is red, as `Do not say` is.
+`ห้ามพูด` is red, as `Do not say` is. A deck with `meta.narration` and no `meta.notes` hides its tags the same way,
+in its one language; its stage and cue lines stay plain text there.
 
 **Rehearse on the presenting machine:** every slide once at full speed; P and F there; a share of the deck window in
 the real call; and after a demo slide, open the next slide by link, reload, press ← and confirm the demo's last hold
@@ -565,12 +569,13 @@ slides:
 | `port` | the port for presenting the narrated deck (default 4173) |
 
 **The script** is the notes format of "Present": a `Hold N` paragraph is what the voice says at hold N. Every spoken
-line starts with a `[tag]`, which is sent to the voice; the presenter hides tags in a deck with `meta.notes` (see
-"Notes in a second language" under [Present](#present)), and shows them in any other deck. A line wholly in round
-brackets is never spoken. On a video slide a cue line `(▸ caption)` cuts the hold: the speech from it to the next cue
-line (or the hold's end) becomes a separate clip, which waits for that caption. A paragraph that is not `Hold N` is
-about the whole slide and is never voiced. A spoken line without a tag stops every run, because that is what a note
-about the whole slide turns into when the empty line that kept it apart from the hold goes missing.
+line starts with a `[tag]`, which is sent to the voice; the presenter hides tags in a deck with `meta.notes` or
+`meta.narration` (see "Notes in a second language" under [Present](#present)), and shows them in any other deck. A
+line wholly in round brackets is never spoken. On a video slide a cue line `(▸ caption)` cuts the hold: the speech
+from it to the next cue line (or the hold's end) becomes a separate clip, which waits for that caption. A paragraph
+that is not `Hold N` is about the whole slide and is never voiced. A spoken line without a tag stops every run,
+because that is what a note about the whole slide turns into when the empty line that kept it apart from the hold
+goes missing.
 
 ```
 bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --dry-run
@@ -613,13 +618,25 @@ folder. With no `--slide` or `--all` it voices the main slides.
   estimates from character counts, marked `timing: "estimated"` in the manifest, with a warning.
 - **Git.** The audio folder (the approved takes) goes in the project's own repo; `cache/` stays out.
 
+**In the deck.** The build of a narrated deck carries the narration. Its keys work in either window: n (NARRATE: the
+presenter presses, and each hold the deck lands on is spoken), a (AUTO: each hold is spoken, then the deck moves on by
+itself, back to NARRATE on the last main slide, an appendix slide or a press of yours), x or Esc (take over: back to
+MANUAL, the voice stops and the sentence it was in is marked) and r (resume from that sentence); n or a again speaks
+the hold on screen. The presenter popup gets a control room above the whole-slide notes: the modes, a line for what
+needs attention, the volume, and the sentences of the clip being said. Clips play only in a page served over http
+with the audio folder at `voice/` beside it: opened from a folder, or by `anim deck check`, the deck asks for
+nothing, and n or a only shows a note. The build gives the page a hash of each clip's text in the script as built,
+so an mp3 voiced from older words is never played: its hold stays silent, marked stale in the control room, until it
+is voiced again. A slide whose script does not parse is built without clips, with a warning.
+
 ## A deck's own code (`meta.runtime`)
 
-`meta.runtime: runtime.ts` (relative to the deck folder; the file must exist) names a browser module of the deck's own:
-narration, modes, a control room in the presenter. The build bundles it into `bundle.js`, so it runs from `file://` too
-(where Chrome fetches no local file: import data instead, JSON is inlined), and never imports it in Bun. It must export
-`attach`; a module without one fails the build. It takes its types from `core/src/deck/index.ts` (`DeckHandle`,
-`DeckData`, `DeckEvent`, `PresenterPanel`, `Pos`) and its own files by relative path.
+`meta.runtime: runtime.ts` (relative to the deck folder; the file must exist) names a browser module of the deck's own,
+such as a panel in the presenter or keys of its own (narration needs none: `meta.narration` brings core's). The build
+bundles it into `bundle.js`, so it runs from `file://` too (where Chrome fetches no local file: import data instead,
+JSON is inlined), and never imports it in Bun. It must export `attach`; a module without one fails the build. It takes
+its types from `core/src/deck/index.ts` (`DeckHandle`, `DeckData`, `DeckEvent`, `PresenterPanel`, `Pos`) and its own
+files by relative path.
 
 ```ts
 // project/<name>/runtime.ts: where the deck is, in a panel of the presenter, and N as a next press of its own.
@@ -651,7 +668,9 @@ export function attach(h: DeckHandle, data: DeckData) {
 frame is on screen): in the built deck, under `anim deck serve`, and in `anim deck check`, which runs the same bundle, so
 anything the module throws or logs with `console.error` is a check error. An `attach` that throws is reported in the
 console (`deck: runtime: …`) and the deck runs on without it. The function it returns runs at `pagehide` (the deck
-window reloads or closes); nothing else calls it.
+window reloads or closes); nothing else calls it. In a narrated deck core's narration attaches first, so its keys
+come before the module's: n and a always, x and Esc while NARRATE or AUTO is on (Esc not while the overview or the
+black screen is up), r while a takeover can be resumed. The example above never sees an n there.
 
 **The handle** (`DeckHandle`, also `window.__deck`). Positions are 0-based; `Hold N` in notes and the URL is 1-based.
 

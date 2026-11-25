@@ -4,8 +4,10 @@
 // about the whole slide beside them, the next slide's title, the wall clock, the time since the first next press, the
 // time on this slide against its budget and the whole talk against the summed budgets, a typed slide number, and a red
 // banner whenever neither window has the keyboard. Every key typed in it goes to the deck's own key handler. A deck
-// with notes in a second language (meta.notes) gets a chip for the language shown, which L switches. A deck's own
-// code (meta.runtime) may add panels of its own at the top of the side panel (DeckHandle.presenterPanel).
+// with notes in a second language (meta.notes) gets a chip for the language shown, which L switches. In such a deck,
+// and in a narrated one (meta.narration), the notes are a narration script and their [tags] are never shown. A deck's
+// own code (meta.runtime), and the narration's control room, may add panels at the top of the side panel
+// (DeckHandle.presenterPanel).
 // Browser code: it may use timers and the wall clock.
 import { noteMarks, splitNotes, withoutTags, type SlideNotes } from "./notes.ts";
 import type { DeckHandle } from "./player.ts";
@@ -93,13 +95,18 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
   const html = doc.documentElement;
   const main = data.slides.filter((s) => !s.appendix).length;
   const langs = [data.lang, ...(data.notesLangs ?? [])];
-  /** The deck has notes in a second language: L switches them, and the notes of every language are a script (noteMarks). */
-  const script = langs.length > 1;
+  /** The deck has notes in a second language: L switches them, with a chip saying which is shown. */
+  const multi = langs.length > 1;
+  /**
+   * The notes are a script (noteMarks), so a [tag] is never shown: in a deck with notes in a second language (every
+   * language's notes), and in a narrated deck (meta.narration), whose script may be the slides' own notes.
+   */
+  const script = multi || data.narration !== undefined;
   /** Each language's notes, split, by slide: null where a slide has no entry in a second language. */
   const split = new Map(langs.map((l, k) => [l, data.slides.map((s) =>
     k === 0 ? splitNotes(s.notes) : s.notesAlt?.[l] === undefined ? null : splitNotes(s.notesAlt[l]))]));
   // the choice is kept on the popup's document: a render after a reconnect shows the same language, if the deck has it
-  let lang = script && langs.includes(html.dataset.notesLang ?? "") ? html.dataset.notesLang! : data.lang;
+  let lang = multi && langs.includes(html.dataset.notesLang ?? "") ? html.dataset.notesLang! : data.lang;
   /** Slide `i`'s notes in the chosen language, or its own (the first language's) when it has none in that one. */
   const notesOf = (i: number): { n: SlideNotes; lang: string } => {
     const n = split.get(lang)![i];
@@ -115,7 +122,7 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
   doc.title = `Presenter (do not share): ${data.title}`;
   const style = doc.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = script ? CSS + kanit(deck) : CSS;
+  style.textContent = multi ? CSS + kanit(deck) : CSS;
   doc.head.append(style);
 
   const el = (tag: string, cls: string, text?: string) => {
@@ -138,7 +145,7 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
   const flags = top.appendChild(el("div", "p-flags"));
   const blankFlag = flags.appendChild(el("div", "p-flag is-blank", "Screen blank (B)"));
   const ovFlag = flags.appendChild(el("div", "p-flag is-overview", "Overview open (O)"));
-  const langFlag = script ? flags.appendChild(el("div", "p-flag is-lang")) : null;
+  const langFlag = multi ? flags.appendChild(el("div", "p-flag is-lang")) : null;
   const showLang = () => {
     if (langFlag) langFlag.textContent = `${langName(lang)} notes (L)`;
   };
@@ -198,9 +205,9 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
     return m.length === 1 && (m[0]!.kind === "stage" || m[0]!.kind === "cue") ? m[0]! : null;
   };
   /**
-   * A paragraph's words. In a deck with notes in a second language they are a script: a tag is left out with the
-   * spaces after it, wherever it stands (withoutTags), and in a second language (`alt`) a stage or cue line is a
-   * dimmed line of its own. A paragraph with none of that is its text as it is.
+   * A paragraph's words. When the notes are a script (`script`), a tag is left out with the spaces after it, wherever
+   * it stands (withoutTags), and in a second language (`alt`) a stage or cue line is a dimmed line of its own. A
+   * paragraph with none of that is its text as it is.
    */
   const words = (text: string, alt: boolean): (Node | string)[] => {
     if (!script || (withoutTags(text) === text && !(alt && noteMarks(text).some((m) => m.kind !== "say")))) return [text];
@@ -477,7 +484,7 @@ export function renderPresenter(win: Window, data: DeckData, h: DeckHandle, onKe
       goneBanner.hidden = false;
     },
     cycleLang() {
-      if (!script || stopped) return;
+      if (!multi || stopped) return;
       lang = langs[(langs.indexOf(lang) + 1) % langs.length]!;
       html.dataset.notesLang = lang;
       showLang();
