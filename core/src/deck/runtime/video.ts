@@ -14,9 +14,10 @@ import type { Driver, Mark, VideoRef } from "./types.ts";
  * fps: the clip's frame rate (the build encodes every clip at 30); move: the spotlight's move onto a spot (and its
  * fade on and off); fade: a caption change (the old one out in the first half, the new one in the second);
  * frameWait: ms a settle waits for the seeked frame to be presented (browsers that present none while paused);
- * loadWait: ms a settle waits for the clip to load and for a seek to finish, so a broken clip never holds the deck.
+ * loadWait: ms a settle waits for the clip to load and for a seek to finish, so a broken clip never holds the deck;
+ * resubmit: display frames on which a settle, its seek landed, has the clip submit its frame again (videoPart).
  */
-export const VIDEO = { fps: 30, move: MOTION.enter, fade: 0.3, frameWait: 500, loadWait: 5000 } as const;
+export const VIDEO = { fps: 30, move: MOTION.enter, fade: 0.3, frameWait: 500, loadWait: 5000, resubmit: 3 } as const;
 
 export interface RateSpan { from: number; to: number; rate: number }
 export interface CompiledMarks {
@@ -178,7 +179,8 @@ type FrameVideo = HTMLVideoElement & {
  *   per presented frame at a high rate) it pauses and settles on t, so the picture never runs past the hold. A play()
  *   that is refused is tried again once, when the clip can play; refused again, the step jumps to t.
  * - settle(t): pause, seek to t (skipped when the clip already shows t), wait for `seeked` and one presented frame
- *   (at most VIDEO.frameWait ms; none while the slide is hidden), then the timeline to t.
+ *   (at most VIDEO.frameWait ms; none while the slide is hidden), have the clip submit that frame again (resubmit,
+ *   below), then the timeline to t.
  * - cancel(): stops a playTo where it is, paused; togglePause() pauses and resumes the playTo in flight.
  * Every promise resolves, also when a newer call, cancel() or deactivate() supersedes it; a superseded call never
  * moves the timeline again.
@@ -264,13 +266,56 @@ export function videoPart(ref: VideoRef, box: Box): VideoPart {
     return typeof check !== "function" || check.call(video, { visibilityProperty: true, opacityProperty: true });
   }
 
+  /** Resolves at the next display frame, or after VIDEO.frameWait ms (a window that paints none). */
+  function displayFrame(): Promise<void> {
+    const w = win()!;
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        w.cancelAnimationFrame(id);
+        resolve();
+      };
+      const timer = setTimeout(done, VIDEO.frameWait);
+      const id = w.requestAnimationFrame(done);
+    });
+  }
+
+  /** Asks for a frame callback and drops it: Chrome then submits the clip's current frame again (see resubmit). */
+  function ask(): void {
+    if (typeof video.requestVideoFrameCallback === "function") video.cancelVideoFrameCallback?.(video.requestVideoFrameCallback(() => {}));
+  }
+
+  /**
+   * After a seek of the paused clip has landed: ask() on this display frame and the next VIDEO.resubmit − 1, then
+   * resolve one display frame after the last. Chrome (measured on 152 and 158, headless and in a window) drops the
+   * frame a seek presents when the clip's previous frame, often its first, decoded on load a few ms before, still
+   * waits for the compositor's ack: the frame callback reports the seeked frame presented, but the screen keeps the
+   * old one until the clip submits again, at its next frame-callback request or 1 s later. Opened or reloaded on a
+   * hold, up to 4 pages in 10 showed frame 0 when the deck was ready; with this, none in 2,400 (Chrome 158 and the
+   * HyperFrames shell, file:// and http, also a goto onto the slide). An ask() once the frame is on screen does
+   * nothing. False when superseded; nothing while the clip is not on screen.
+   */
+  async function resubmit(my: number): Promise<boolean> {
+    for (let k = 0; k < VIDEO.resubmit; k++) {
+      if (my !== gen) return false;
+      if (!onScreen()) return true;
+      ask();
+      await displayFrame();
+    }
+    return my === gen;
+  }
+
   /** The seek of a settle: resolves when the frame of `t` is on screen (or the waits ran out). False when superseded. */
   async function seek(t: number, my: number): Promise<boolean> {
     pause();
     if (video.readyState < 2 && !video.error) await once(["loadeddata", "error"], VIDEO.loadWait);
     if (my !== gen) return false;
     if (video.error || video.readyState < 2) return true;
-    if (!video.seeking && Math.abs(video.currentTime - t) < 1e-3) return true;
+    if (!video.seeking && Math.abs(video.currentTime - t) < 1e-3) {
+      // the settle that seeked here may have been superseded before its resubmit: one ask() covers that, at once
+      if (onScreen()) ask();
+      return true;
+    }
     let framed = false;
     let seeked = false;
     let frameDone: (() => void) | null = null;
@@ -304,7 +349,7 @@ export function videoPart(ref: VideoRef, box: Box): VideoPart {
       });
     }
     cancelFrame();
-    return my === gen;
+    return resubmit(my);
   }
 
   /** Settles on `t` as call `my`; then resolves that call. */

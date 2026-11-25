@@ -37,6 +37,8 @@ interface FakeState {
   /** seeks finish on their own (seeked, then one presented frame) a macrotask later */
   auto: boolean;
   frames: Map<number, (now: number, meta: { mediaTime: number }) => void>;
+  /** frame callbacks asked for so far (also those cancelled since) */
+  asked: number;
 }
 const STATE = new WeakMap<HTMLVideoElement, FakeState>();
 const KEYS = ["currentTime", "paused", "seeking", "readyState", "playbackRate", "error", "play", "pause", "load", "requestVideoFrameCallback", "cancelVideoFrameCallback", "checkVisibility"];
@@ -46,7 +48,7 @@ let videos: HTMLVideoElement[] = [];
 function state(v: HTMLVideoElement): FakeState {
   let s = STATE.get(v);
   if (!s) {
-    s = { calls: [], t: 0, paused: true, seeking: false, rate: 1, readyState: 4, visible: true, auto: autoSeek, frames: new Map() };
+    s = { calls: [], t: 0, paused: true, seeking: false, rate: 1, readyState: 4, visible: true, auto: autoSeek, frames: new Map(), asked: 0 };
     STATE.set(v, s);
     videos.push(v);
   }
@@ -124,6 +126,7 @@ beforeEach(() => {
       value(this: HTMLVideoElement, cb: (now: number, meta: { mediaTime: number }) => void) {
         const id = ++ids;
         state(this).frames.set(id, cb);
+        state(this).asked++;
         return id;
       },
     },
@@ -372,6 +375,31 @@ test("settle on a hidden clip does not wait for a frame; with none presented it 
   seeked(v);
   await q;
   expect(performance.now() - started).toBeGreaterThanOrEqual(VIDEO.frameWait - 20);
+});
+
+test("once its seek has landed, a settle asks for a frame callback and drops it, on VIDEO.resubmit display frames", async () => {
+  // each request makes Chrome submit the clip's current frame again: the seeked frame it may have dropped (video.ts)
+  const { d, v, s } = driven();
+  const p = d.settle(1.25);
+  seeked(v);
+  await flush();
+  const landed = s.asked;
+  present(v, 37 / 30);
+  await p;
+  expect(s.asked - landed).toBe(VIDEO.resubmit);
+  expect(s.frames.size).toBe(0);
+  // where the clip already is (no seek): one, at once
+  const at = s.asked;
+  expect(await settled(d.settle(1.25))).toBe(true);
+  expect(s.asked - at).toBe(1);
+  // not on screen: only the settle's own frame callback
+  s.visible = false;
+  const hidden = s.asked;
+  const q = d.settle(2);
+  seeked(v);
+  await q;
+  expect(s.asked - hidden).toBe(1);
+  expect(touches(v).at(-1)).toBe("currentTime=2");
 });
 
 test("settle waits for the clip to load before it seeks", async () => {
