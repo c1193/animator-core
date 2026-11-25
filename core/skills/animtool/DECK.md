@@ -578,7 +578,7 @@ slides:
 | `rules` | the deck's rules for its script (yaml), read by the script check: see "The script check" below |
 | `audio` | the clips' folder (default `narration/<lang>`). It belongs to `anim deck narrate` alone: any mp3 in it named like a clip (ending in `-` and 8 hex digits) that the manifest does not name is moved to `<deck dir>/cache/narration-old/` |
 | `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames every clip, so each is made again when its slide is voiced (sent to the voice again when the speech cache no longer has it) |
-| `charsPerSec` | speech rate for timing a script before any audio exists (default: the language's estimate; measure the deck's voice and set it) |
+| `charsPerSec` | speech rate for timing a script before a real voice has made its clips (default: the language's estimate; measure the deck's voice and set it) |
 | `port` | the port `anim deck present` listens on (default 4173; its `--port` wins) |
 
 **The script** is the notes format of "Present": a `Hold N` paragraph is what the voice says at hold N. Every spoken
@@ -591,16 +591,18 @@ because that is what a note about the whole slide turns into when the empty line
 goes missing.
 
 **The script check.** `anim deck script-check` holds the script to the deck and prints one line per finding, then
-the totals (holds, clips, minutes of speech, characters to the voice) and the owner-rewrite line; `--times` adds a
-table per slide, and `--slide` checks only the slides named. `anim deck narrate` runs the same check before every
-run, `--dry-run` included: an error stops it, a warning is printed and stops nothing.
+the totals (the script's Hold paragraphs, clips, minutes of speech, characters to the voice) and the owner-rewrite
+line; `--times` adds a table per slide, and `--slide` checks only the slides named.
+`anim deck narrate` runs the same check before every run, `--dry-run` included: an error stops it, a warning is
+printed and stops nothing. A narrate run treats one error as a warning: a slide with no script yet that the run
+leaves out has no clips to make.
 
 - **Errors** (exit 1): a slide with no script, or with no `Hold N` paragraph; a hold of the slide with no paragraph,
   or a paragraph past its holds; a hold where nothing is said; a hold label that differs from the one in the slide's
   own notes (a script in a language of `meta.notes`); a spoken line with no tag; a square bracket that is not a tag;
-  digits of the language's own script (the voice is sent 0-9); cue lines anywhere but on a video slide, or, on one,
-  cue lines that are not its marks' captions in order (in whichever holds they stand); a pattern the rules file
-  forbids.
+  a placeholder in angle brackets (`<…>`, as the starter script has them) left in a spoken line; digits of the
+  language's own script (the voice is sent 0-9); cue lines anywhere but on a video slide, or, on one, cue lines that
+  are not its marks' captions in order (in whichever holds they stand); a pattern the rules file forbids.
 - **Warnings**: figures and record ids that differ from the slide's own notes (a figure rounded on purpose keeps its
   warning and is voiced as written); own notes that do not follow the slide's holds; the filler rules; speech over a
   slide's `budget`; a tag in a paragraph about the whole slide; round brackets inside a spoken line (they are read
@@ -609,8 +611,9 @@ run, `--dry-run` included: an error stops it, a warning is printed and stops not
   its hold marks, or one more for the clip's end: one more for sure when the last hold mark is a second or more before
   the end. A scene's holds are known only in the browser: there the script is held to the slide's own notes when
   those are its source, and `anim deck check` compares every slide's notes with the holds it counts.
-- **Speech time** is each clip's length in the manifest when its audio was voiced from today's words, else an
-  estimate at `charsPerSec`.
+- **Speech time** is each clip's length in the manifest when its audio was voiced from today's words by a voice other
+  than fake, else an estimate at `charsPerSec`. A test tone's length is not speech time, so with the fake voice every
+  slide stays an estimate, marked as one.
 - **A language with no plug-in** (core has `en` and `th`) gets the generic rules, with a one-line notice.
 
 The rules file holds the deck's own style, which is not the language's. Every key is optional; an unknown key is an
@@ -647,7 +650,8 @@ comment lines above its first entry; deck.yaml's own header when the script is t
 
 With a voice other than `fake`, `anim deck narrate` refuses (exit 1) until that line is there, before it reads a key
 or sends anything; `--force` lifts this one gate, never the script check. `--dry-run` says a real run would refuse,
-and still counts. The fake voice needs no such line: its test tone times the script, it is not audio of it.
+and still counts. The fake voice needs no such line: its test tone tries the mechanics and times nothing, as it is
+not audio of the script. The script is timed with `anim deck script-check <deck.yaml> --times`.
 
 **The script page.** `anim deck script-edit` serves a page where the owner rewrites the script, with no audio needed.
 Open the URL it prints, `http://localhost:<port>/` (port 4175 unless `--port` gives another), in Chrome on the same
@@ -664,20 +668,22 @@ bun core/src/cli/anim.ts deck script-edit project/<name>/deck.yaml
 - **Save** writes that slide's text into the script file at once (the `meta.notes` file, or the slide's `notes` in
   deck.yaml when the script is the slides' own notes), changes no other byte of the file, its comments and the
   entry's `|` or `|-` header included, and checks the slide again. A save that changes nothing writes nothing. When
-  the save changed words the voice says, the page says in one line that the slide's clips are stale: voice that
-  slide again (narrate with `--slide`), then restart present if it is running. A box not saved yet stays as a draft
-  in the browser.
+  the save changed words the voice says on a slide that had clips voiced, the page says in one line that those clips
+  are stale: voice that slide again (narrate with `--slide`), then restart present if it is running. A box not saved
+  yet stays as a draft in the browser.
 - **Two writers.** A save carries the text the page showed. When the file's text for the slide has changed since
-  (the AI edited it), nothing is written: the page shows the file's text beside the box, which keeps the owner's,
+  (the AI edited it), nothing is written: the page shows the file's text under the box, which keeps the owner's,
   and offers to put the file's text in the box or to keep the owner's text for the next save.
 - **Read-only boxes.** A slide with no entry in the script file yet (its first draft goes into the file), an entry
   the page would not write back exactly as it is laid out (indented other than two spaces per level, for instance),
   and the last entry of a file that does not end with a newline are shown but not saved: edit them in the file, or
-  add the newline and reload. A save that would change another slide's script too (an anchored entry that another
-  slide's notes repeat) is refused, and nothing is written.
+  add the newline and reload. A save of an editable box can still be refused, with the reason shown, and then
+  nothing is written: one that would change another slide's script too (an anchored entry that another slide's
+  notes repeat), for instance.
 - **Rewrite done.** No save writes the owner-rewrite line. The page's Rewrite done button, once every box is saved,
   records today's date in the script file's header, and only while the script on disk is the one the page shows.
-  When the page cannot write some entry of the file, it refuses this as well: add the line by hand.
+  When the page cannot write some entry of the file, it refuses this as well: add the line by hand. It also refuses
+  while a spoken line still holds a placeholder of the starter script, which is not the owner's wording.
 - Only `localhost` or `127.0.0.1` at its own port is answered as the Host, and a save is taken only from the page
   itself. It reads no key and sends nothing to a voice.
 
@@ -735,8 +741,9 @@ the hold on screen. The presenter popup gets a control room above the whole-slid
 needs attention, the volume, and one row per sentence of the clip that plays (NARRATION.md has the modes, the keys and
 the control room in full). Clips play only in a page served over http with the audio folder at `voice/` beside it,
 as `anim deck present` and `anim deck serve` serve it. A page opened from its folder (`file://`) asks for nothing:
-n or a only shows a note. A page served without `voice/` makes one request for `voice/manifest.json` at every n or
-a, gets nothing and shows the same note; before the first n or a it requests nothing. The build gives the page a
+n or a only shows a note that narration needs `anim deck present`. A page served with no clips at `voice/` (a deck
+not narrated yet) makes one request for `voice/manifest.json` at every n or a, gets nothing and shows another note:
+there are no clips yet, and `anim deck narrate` makes them. Before the first n or a it requests nothing. The build gives the page a
 hash of each clip's words in the script as built (the narration lexicon applied), and a clip plays only when its
 manifest entry was voiced from those same words. So an mp3 voiced from older words is never played, nor one voiced
 from words newer than the build: its hold stays silent, marked stale in the control room, until the two agree again

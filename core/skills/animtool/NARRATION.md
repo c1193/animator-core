@@ -103,12 +103,14 @@ GardenBoard: { say: Garden Board, why: written as one word it was read as one lo
   a talk spoken in another language than the slides, name that language's notes file in `meta.notes`
   (`notes: { th: notes.th.yaml }`) and set `lang: th`. The script is then that file, the presenter shows both
   languages (L switches), and the check compares each hold's figures and ids with the slide's own notes.
-- **`voice`** left out means the fake voice, with a one-line notice. Keep it until the owner's rewrite: its tones time
-  the script and test the deck, and nothing is paid. No voice id or voice setting is ever written into core.
+- **`voice`** left out means the fake voice, with a one-line notice. Keep it until the owner's rewrite: its tones try
+  the mechanics of the deck (clips, modes, demo slides) and nothing is paid, but a tone is not speech, so its length
+  times nothing. No voice id or voice setting is ever written into core.
 - **`lexicon`** swaps whole terms only. The slide, the notes and the control room keep the written form.
 - **`rules`** (not in the example) is the deck's own style for the script check: forbidden phrases, record ids, a
   filler word. Its format is in DECK.md, under "The script check".
-- **`charsPerSec`** times a script before any audio exists. The default is a rough figure per language: measure the
+- **`charsPerSec`** times a script until a real voice has made its clips, the fake voice's tones included. The script
+  is timed with `anim deck script-check <deck.yaml> --times`. The default is a rough figure per language: measure the
   deck's own voice (characters said per second, with no tags, stage lines or spaces counted) and set it.
 - `audio`, `processing` and `port` are in the table of [DECK.md, Narration](DECK.md#narration).
 
@@ -155,15 +157,17 @@ bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml
 bun core/src/cli/anim.ts deck present project/<name>/deck.yaml
 ```
 
-1. **Check the draft.** `anim deck script-check` prints each finding, then the totals: holds, clips, minutes of
-   speech and the characters a voice would be sent. With `--times` it adds a table per slide against its `budget`.
-   Errors (exit 1) block every narrate run; warnings block nothing. Run it after each edit of the script, the lexicon
-   or a slide's holds.
+1. **Check the draft.** `anim deck script-check` prints each finding, then the totals: the script's Hold paragraphs,
+   clips, minutes of speech and the characters a voice would be sent. With `--times` it adds a table per slide
+   against its `budget`. Errors (exit 1) block every narrate run; warnings block nothing. A slide with no script yet
+   is the one exception: a run that leaves it out only warns about it. Run the check after each edit of the script,
+   the lexicon or a slide's holds.
 2. **The owner rewrites.** `anim deck script-edit` serves a page at 127.0.0.1, by default on port 4175 (`--port N`
    picks another), and prints its address. The page has one box per slide and needs no audio. Save writes that slide
    back into the script file and checks it again; if the file changed under the page (the AI edited it), the save is
-   refused and the newer text is shown beside the box. Once every box is saved, the Rewrite done button puts today's
-   owner-rewrite line in the header. Editing the file by hand works too, the line included.
+   refused and the newer text is shown under the box. Once every box is saved, the Rewrite done button puts today's
+   owner-rewrite line in the header, unless a spoken line still holds a `<…>` placeholder of the starter script.
+   Editing the file by hand works too, the line included.
 3. **Count.** `anim deck narrate` with `--dry-run` sends and writes nothing. It lists each clip as new, from the
    speech cache or kept, with the characters to be sent. It also says when a real run would refuse for want of the
    owner-rewrite line, and still counts.
@@ -196,9 +200,9 @@ While a mode is on and the voice is silent, its key pressed again has the curren
 
 **Taking over.** x (or Esc) fades the voice out within 0.15 s and gives the deck back to you in MANUAL, on the slide
 you are on, and the control room puts a mark on the cut sentence. With the overview up or the screen black, Esc does
-its usual job there and only x takes over. r hands back to the mode you left: if the deck has not moved since, the cut
-sentence is said again from its first word after half a second of silence, and if it has moved, the mode starts as it
-would from its own key.
+its usual job there and only x takes over. r hands back to the mode you left. When the deck is still on, or back on,
+the hold that was cut, the cut sentence is said again from its first word after half a second of silence; on any
+other hold the mode starts as it would from its own key.
 
 **K** is the deck's own clip pause. On a video slide it also releases a clip that the voice is holding back.
 
@@ -218,7 +222,7 @@ Both K (the mode stays) and x (you take over) let a waiting clip run on.
 
 **Unlocking the sound.** Chrome holds a page silent until that page has had a key press. So each time the deck window
 opens or reloads, give it one key press (P will do) before the voice is needed. A clip refused for this leaves the note
-`sound is locked: press any key in the deck window`, and is tried again at the deck window's next key.
+`sound blocked until the deck window gets a key press`, and is tried again at the deck window's next key.
 
 **Reloading.** To reload the deck, use the browser's reload button (F5 and Ctrl/Cmd+R are blocked there). The page
 comes back on the same hold, silent and in MANUAL: give the deck window a key press, reopen the presenter with P, then
@@ -230,8 +234,9 @@ In a narrated deck the presenter popup (P) carries the control room at the head 
 order they are drawn:
 
 - **Mode:** MANUAL, NARRATE and AUTO with their keys; the one in force is lit.
-- **Note line:** the one thing that needs you now, such as a hold with no clip, locked sound, why AUTO handed back, or
-  `narration needs anim deck present` on a page that cannot fetch the clips. A note about one clip is cleared once
+- **Note line:** the one thing that needs you now, such as a hold with no clip, blocked sound or why AUTO handed back.
+  A page opened from its folder, which cannot fetch clips, says `narration needs anim deck present`; a served page
+  with no clips yet says `no clips here yet: anim deck narrate makes them`. A note about one clip is cleared once
   the next clip starts.
 - **Stale:** shown while the hold being narrated has clips voiced from other words than the build holds. Those clips
   are not played, so the hold stays silent; the last paragraph of this file says how to clear it.
@@ -243,7 +248,8 @@ order they are drawn:
 - **Keys:** a short legend.
 
 A popup narrower than 900 px turns into one scrolling column: the mode, the note line and the Stale line stay pinned
-along its bottom edge, and the sentence rows scroll with the notes.
+along its bottom edge (a note line that only repeats the Stale line is left out there), and the sentence rows scroll
+with the notes.
 
 ## Credentials
 
@@ -268,7 +274,8 @@ along its bottom edge, and the sentence rows scroll with the notes.
 - **New `processing`** remakes every clip of the slides voiced as well, but from the speech cache, which keys on the
   voice and the text alone: free while the cache holds the speech, paid only once it is gone (a fresh clone, a
   cleared cache).
-- **The fake voice is free.** Time the script and rehearse the mechanics with it while the owner's rewrite is open.
+- **The fake voice is free.** Rehearse the mechanics with it while the owner's rewrite is open. It times nothing, as a
+  tone is not speech: the script is timed with `anim deck script-check <deck.yaml> --times`.
 - **The account:** `anim deck narrate` with `--quota` prints the characters used this period on ElevenLabs.
 - **Files:** mp3s the manifest no longer names move to `<deck dir>/cache/narration-old/`, outside git. The approved
   clips go in the project's own repo, as a take is never made exactly the same way twice. Core commits no narration
