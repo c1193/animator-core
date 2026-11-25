@@ -11,8 +11,10 @@ and the changes after each gate stay small.
 ## Where things live
 
 A project is its own private git repo at `project/<name>/`, nested in the animationTool root and ignored by core. The
-depth is fixed: a scene reaches core as `../../../core/src/deck/index.ts`. Run every `bun core/src/cli/anim.ts …`
-command from the repo root; below, `anim deck check` is short for `bun core/src/cli/anim.ts deck check`.
+depth is fixed: scenes import core through the project's `scenes/core.ts`, a one-line re-export of
+`../../../core/src/deck/index.ts`, so `./core.ts` is the only import a scene needs and moving a deck changes that one
+line. Run every `bun core/src/cli/anim.ts …` command from the repo root; below, `anim deck check` is short for
+`bun core/src/cli/anim.ts deck check`.
 
 | File | What it holds |
 |---|---|
@@ -68,8 +70,7 @@ core change; a lesson for one deck stays in its `RULINGS.md`.
   [STYLE.md](../../kit/STYLE.md); this playbook does not repeat them.
 - **The face:** the bundled one, with floors of 28 px for text and 2 px for rules, which hold over a screen share.
   Text that does not fit is cut, never shrunk.
-- **Motion:** things build, one hero action per step; a camera move takes at most 0.6 s and ends still; no bounce,
-  spin or full-frame crossfade.
+- **Motion:** things build, one hero action per step; a camera move ends still; no bounce, spin or full-frame crossfade.
 - **Form follows content.** The legend of the outline and the storyboard:
   - scene: a picture that tells a story across presses;
   - `layout <name>`: data in a classic layout (stats, table, timeline, columns, agenda, figure); bullets on at most
@@ -120,7 +121,7 @@ Purpose: every answer that shapes the outline is known before the outline is wri
    owner can accept in one word. Ask for real assets now: original screenshots, not crops of pictures in a brochure.
 5. Open `RULINGS.md` and `PROGRESS.md`.
 
-Gate: every "before outline" question answered.
+Gate: every "before outline" question answered. Before it: no outline.
 
 **Why this gate.** On an earlier deck the questions went out in five batches over four days. Each batch of answers
 reshaped slides that were already built, and the real screenshots, asked for late, were swapped in the night before.
@@ -133,8 +134,7 @@ Purpose: the content, slide by slide, signed off before anything is drawn.
    ([§12](#12-content-rules)) and the brief's hard rules; a pointer to `RULINGS.md` for decisions; a time table per
    section with a running clock against the slot. Then one block per slide, `### NN · id · m:ss · form`: title, what
    is on screen (one line per hold), what to say, what not to say, the source, what changed since the last version.
-   Then the backup slides, a coverage map (each requirement of the brief to its slide; never on screen) and a change
-   log.
+   Then the backup slides, a coverage map (each brief requirement to its slide; never on screen) and a change log.
 2. Optional, offline: Q&A prep from the sources (★: an answer in no source); never on screen or in the presenter.
 3. Verify before the owner reads it: a read-only check by several agents, one angle each: every requirement covered;
    every figure, date and name against its source; claims that overreach (keep delivered, in use, planned and
@@ -163,8 +163,8 @@ Purpose: the owner judges the look on real pixels before it is applied to a whol
    yourself first, then show the owner the sheet and two or three stills.
 4. Record the verdict as one line in `RULINGS.md`. The storyboard cites `dev-look.yaml` as its look reference.
 
-The samples may use neutral, invented content, so this stage can run beside the outline; it closes before the
-storyboard. A change of face or look after this gate is a re-shoot of every scene.
+Gate: the owner's verdict on the pixels. Before it: no storyboard. The samples may use neutral, invented content, so
+this stage can run beside the outline. A change of face or look after this gate is a re-shoot of every scene.
 
 **Why this gate.** On an earlier deck a full deck of plain classic slides was built before the owner saw any of it,
 and it was rejected at first sight as an ordinary slide template. Later the face changed when four scenes existed:
@@ -213,10 +213,9 @@ Purpose: a check-clean deck that matches the storyboard, with notes for every ho
    `anim deck serve project/<name>/deck.yaml` rebuilds and reloads on every change.
 7. Freeze the hold counts: from here a press added or removed changes the script.
 
-A gap in core (a layout that cannot hold the content, a false issue, a missing piece) is a
-[core request](#16-engine-gaps).
+A gap in core (a layout too small for the content, a false issue, a missing piece) is a [core request](#16-engine-gaps).
 
-Gate: check exits 0, the critic's pass, the owner's ok on the sheet, holds frozen.
+Gate: check exits 0, the critic's pass, the owner's ok on the sheet, holds frozen. Before it: no script.
 
 **Why this gate.** On an earlier deck two titles overlapped while one slide faded into the next, text was shrunk to
 fit instead of cut, and gaps in a layout were patched inside the project instead of being asked of core. Each came
@@ -250,8 +249,8 @@ recording made on another operating system broke lines differently from the revi
 
 ## 9. Stage 7: Script
 
-The method is in [the voice stage, Script for the ear](../stages/voice.md#script-for-the-ear); this section holds the
-gate.
+Purpose: a script in the owner's own words, before any audio exists. The method is in
+[the voice stage, Script for the ear](../stages/voice.md#script-for-the-ear); this section holds the gate.
 
 1. The holds are frozen (stage 5). The script is the slides' notes in `deck.yaml`, or `notes.<speech>.yaml` when the
    speech language differs ([DECK.md, Present](../../skills/animtool/DECK.md#present), notes in a second language).
@@ -270,8 +269,8 @@ Every reworded hold was voiced twice, approved takes were thrown away, and the e
 
 ## 10. Stage 8: Voice (narrated decks)
 
-The method is [the voice stage](../stages/voice.md), from the voice settings to the full listen; the commands come
-with the narration tools. The gates, in order, each ok recorded in `RULINGS.md`:
+Purpose: every hold voiced and approved by ear before rehearsal. The method is [the voice stage](../stages/voice.md);
+its commands come with the narration tools. The gates, in order, each ok recorded in `RULINGS.md`:
 
 1. Voice settings and the lexicon copied into the project (from the house pack when present); A/B on short clips only
    when a setting is open.
@@ -298,7 +297,7 @@ Purpose: the deck works on the machine it is presented from, through the real me
 5. Freeze at D-1 18:00. After it: no code, only the text fixes the owner asks for. `PROGRESS.md` names one canonical
    build and one way to start it, with `out/check/deck.pdf` and a known-good build folder as fallbacks.
 
-Gate: rehearsal passed by D-2; freeze at D-1 18:00; no code on the day.
+Gate: rehearsal passed by D-2; freeze at D-1 18:00; no code on the day. Before it: no presenting to an audience.
 
 **Why this gate.** On an earlier deck the freeze slipped: commits went in late on the day before, and two builds with
 different features were running at once until one was named canonical. The rehearsal result was never written down,

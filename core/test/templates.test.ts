@@ -1,19 +1,26 @@
 // The production templates under core/templates/ stay true to the code and to each other. A template is a recipe with
-// no engine code: core/templates/<name>/ holds PLAYBOOK.md, scaffold/ and example/, nothing else. A stage shared by
-// several templates is written once under core/templates/stages/ (not a template) and linked; templates never
-// reference each other. The docs checked are every .md under core/templates/:
-// - every `anim <cmd>` / `anim deck <cmd>` they cite is in the live help, and so is every --flag on such a line. Prose
-//   counts: "anim" is never followed by an ordinary word ("run every `bun core/src/cli/anim.ts …` command from the
-//   repo root", not "run anim from the root");
+// no engine code: core/templates/<name>/ holds PLAYBOOK.md, scaffold/ and example/, nothing else, and nothing but
+// folders sits directly in core/templates/. A stage shared by several templates is written once under
+// core/templates/stages/ (not a template) and linked; templates never reference each other. The files checked are
+// every text file under core/templates/ (.md, .yaml, .ts and the like, so the scaffold's comments count too):
+// - every `anim <cmd>` / `anim deck <cmd>` they cite is in the live help, a command broken across a line wrap
+//   included, and every --flag that goes with a command is in that subcommand's usage line (code files are read in
+//   their comments only). Prose counts: "anim" is never followed by an ordinary word ("run every
+//   `bun core/src/cli/anim.ts …` command from the repo root", not "run anim from the root");
 // - every backticked core/ or tools/ path exists (a placeholder such as <name> or {{name}} is not a path);
+// - no template file names another template's folder, and the shared stages name none;
+// and in the .md docs only:
 // - every relative markdown link resolves, its #anchor included, and stays inside the published core/ and tools/.
 //   Files under a template's scaffold/ are exempt: they are written to be read from project/<name>/;
-// - no template doc names another template's folder, and the shared stages name none;
-// - the presentation playbook's stage table lists the agreed stages in order, and it links the shared voice stage;
-// - core docs are English: Thai script only inside code (a code span or a fenced block).
-// The command regexes and the help spawn are the ones of core/test/skill.test.ts.
+// - the presentation playbook's stage table lists the agreed stages in order, every row as wide as its header, and it
+//   links the shared voice stage;
+// - core docs are English: Thai script only inside code (a code span or a fenced block). Other text files may carry
+//   speech-language text, so they are not read for this.
+// The help spawn is the one of core/test/skill.test.ts. The command regexes are its ones widened to a line wrap; when
+// A7 moves them into core/test/helpers/, this version is the one to keep.
 import { test, expect, beforeAll } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,21 +49,63 @@ beforeAll(async () => {
   [help, deckHelp] = await Promise.all([run(["--help"]), run(["deck", "--help"])]);
 });
 
+/** The space between two words of a command: blanks, or one line break (a hard wrap) with the blanks around it. */
+const WS = String.raw`(?:[ \t]+|[ \t]*\n[ \t]*)`;
 /** Every `anim <word>` / `anim.ts <word>` in the text (prose included: "anim <word>" must always be a command). */
-const ANIM_CMD = /\banim(?:\.ts)?[ \t]+([a-z][a-z0-9-]*)/g;
+const ANIM_CMD = new RegExp(String.raw`\banim(?:\.ts)?${WS}([a-z][a-z0-9-]*)`, "g");
 /** Every `anim deck <word>` (or `anim.ts deck <word>`). */
-const DECK_CMD = /\banim(?:\.ts)?[ \t]+deck[ \t]+([a-z][a-z0-9-]*)/g;
+const DECK_CMD = new RegExp(String.raw`\banim(?:\.ts)?${WS}deck${WS}([a-z][a-z0-9-]*)`, "g");
+/** Every command as one key: "build", "deck check", or "deck" when no word follows it. */
+const CMD = new RegExp(String.raw`\banim(?:\.ts)?${WS}(?:deck${WS}([a-z][a-z0-9-]*)|([a-z][a-z0-9-]*))`, "g");
 /** Subcommands from the help's Usage lines ("  anim build  <video.yaml> …"). */
 const helpCommands = () => new Set([...help.matchAll(/^\s+anim\s+([a-z][a-z0-9-]*)\b/gm)].map((m) => m[1]!));
 /** `anim deck` subcommands from its help's Usage lines ("  anim deck build <deck.yaml> …"). */
 const deckCommands = () => new Set([...deckHelp.matchAll(/^\s+anim deck ([a-z][a-z0-9-]*)\b/gm)].map((m) => m[1]!));
-/** The --flags on one line. */
-const flagsIn = (line: string) => [...line.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map((m) => `--${m[1]}`);
-/** Whether a help text lists option `f`. */
-const listedIn = (h: string, f: string) => new RegExp(`(?<![\\w-])${f}(?![\\w-])`).test(h);
+/** The --flags in a text. */
+const flagsIn = (s: string) => [...s.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map((m) => `--${m[1]}`);
+
+/** Each command's flags, from the Usage lines of the two helps: "  anim build  <video.yaml> [--out <dir>] …" gives
+ *  build its flags, "  anim deck check <deck.yaml> [--out <dir>] [--slide <id>]" gives "deck check" its own. "deck"
+ *  alone takes none. --help goes with every command, so it is not listed here. */
+function usage(): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>([["deck", new Set()]]);
+  for (const m of help.matchAll(/^[ \t]+anim[ \t]+(?!deck\b)([a-z][a-z0-9-]*)\b(.*)$/gm)) out.set(m[1]!, new Set(flagsIn(m[2]!)));
+  for (const m of deckHelp.matchAll(/^[ \t]+anim deck ([a-z][a-z0-9-]*)\b(.*)$/gm)) out.set(`deck ${m[1]}`, new Set(flagsIn(m[2]!)));
+  return out;
+}
+
+/** The --flags in `text` that their command does not take. A flag goes with the last command before it on its line, or
+ *  with the line's first command when none comes before it; a command sits on the line of its last word. Lines with
+ *  no command are not read. `seen` counts the flags that went with a command. */
+function badFlags(text: string, use: Map<string, Set<string>>): { bad: string[]; seen: number } {
+  const cmds = [...text.matchAll(CMD)].map((m) => ({ key: m[1] ? `deck ${m[1]}` : m[2]!, end: m.index! + m[0].length }));
+  const bad: string[] = [];
+  let seen = 0;
+  let start = 0;
+  text.split("\n").forEach((line, i) => {
+    const here = cmds.filter((c) => c.end > start && c.end <= start + line.length);
+    for (const m of here.length ? line.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g) : []) {
+      const at = start + m.index!;
+      const cmd = here.filter((c) => c.end <= at).at(-1) ?? here[0]!;
+      seen++;
+      if (m[0] !== "--help" && !use.get(cmd.key)?.has(m[0])) bad.push(`${i + 1} anim ${cmd.key} ${m[0]}`);
+    }
+    start += line.length + 1;
+  });
+  return { bad, seen };
+}
 
 /** A root-relative path with forward slashes. */
 const rel = (abs: string) => relative(ROOT, abs).split(sep).join("/");
+
+/** The text files a template holds: docs, deck and notes yaml, scene code, config. Media and fonts are not read. */
+const isText = (name: string) => /(?:\.(?:md|ya?ml|ts|js|json|css|html|txt)|(?:^|\.)gitignore)$/.test(name);
+/** Code with everything but its comments blanked (offsets hold): in code, `anim of` is a variable, not a command. */
+function commentsOnly(src: string): string {
+  let out = blank(src);
+  for (const m of src.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g)) out = out.slice(0, m.index!) + m[0] + out.slice(m.index! + m[0].length);
+  return out;
+}
 
 interface Doc {
   /** Root-relative path, core/templates/<owner>/… */
@@ -65,24 +114,50 @@ interface Doc {
   owner: string;
   /** Under a template's scaffold/: written for project/<name>/, so its links are not resolved from here. */
   scaffold: boolean;
+  /** A markdown doc: its links are resolved and its prose is read for language. */
+  md: boolean;
   text: string;
+  /** What the command checks read: the whole text, or a code file's comments. */
+  cmds: string;
 }
 
-/** Every .md under core/templates/, in path order. */
-function docs(): Doc[] {
+/** Every text file under core/templates/, in path order. */
+function files(): Doc[] {
   const out: Doc[] = [];
   const walk = (dir: string) => {
     for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const abs = join(dir, e.name);
       if (e.isDirectory()) walk(abs);
-      else if (e.isFile() && e.name.endsWith(".md")) {
+      else if (e.isFile() && isText(e.name)) {
         const path = rel(abs);
         const parts = path.split("/");
-        out.push({ path, owner: parts[2]!, scaffold: parts[3] === "scaffold", text: readFileSync(abs, "utf8") });
+        const md = e.name.endsWith(".md");
+        const text = readFileSync(abs, "utf8");
+        const cmds = /\.(?:ts|js)$/.test(e.name) ? commentsOnly(text) : text;
+        out.push({ path, owner: parts[2]!, scaffold: parts[3] === "scaffold", md, text, cmds });
       }
     }
   };
   walk(TEMPLATES);
+  return out;
+}
+/** The markdown docs among them. */
+const docs = () => files().filter((d) => d.md);
+
+/** What is wrong with the layout of a templates folder: anything but a folder at its top, a template without
+ *  PLAYBOOK.md or with an entry beyond PLAYBOOK.md, scaffold/ and example/, a PLAYBOOK.md in the shared stages. */
+function layoutProblems(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!e.isDirectory()) out.push(`${e.name}: not a folder`);
+    else if (e.name === SHARED) {
+      if (existsSync(join(dir, SHARED, "PLAYBOOK.md"))) out.push(`${SHARED}/PLAYBOOK.md: the shared stages are not a template`);
+    } else {
+      const inside = readdirSync(join(dir, e.name)).sort();
+      if (!inside.includes("PLAYBOOK.md")) out.push(`${e.name}/: no PLAYBOOK.md`);
+      for (const x of inside) if (!ENTRIES.has(x)) out.push(`${e.name}/${x}: not PLAYBOOK.md, scaffold/ or example/`);
+    }
+  }
   return out;
 }
 
@@ -136,8 +211,8 @@ function badLink(from: string, target: string): string | null {
   return null;
 }
 
-/** The template folders, other than `own` and the shared stages, that a doc names: as text (templates/<x>) or, unless
- *  the doc is a scaffold file, as a relative path that resolves into core/templates/<x>/. */
+/** The template folders, other than `own` and the shared stages, that a file names: as text (templates/<x>) or, unless
+ *  the file is under a scaffold, as a relative path that resolves into core/templates/<x>/. */
 function foreignTemplates(text: string, from: string, own: string, scaffold: boolean): string[] {
   const named = new Set<string>();
   for (const m of text.matchAll(/\btemplates\/([a-z0-9][a-z0-9-]*)/g)) named.add(m[1]!);
@@ -150,53 +225,80 @@ function foreignTemplates(text: string, from: string, own: string, scaffold: boo
   return [...named].filter((x) => x !== own && x !== SHARED).sort();
 }
 
-/** The body rows of the first table whose header row matches `header`, as trimmed cells. */
-function tableRows(md: string, header: RegExp): string[][] {
+/** The first table whose header row matches `header`: its header and body rows, as trimmed cells ("\|" is not a
+ *  cell break). */
+function table(md: string, header: RegExp): { head: string[]; rows: string[][] } {
+  const cells = (l: string) => l.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim());
   const lines = md.split("\n");
   const start = lines.findIndex((l) => header.test(l));
-  if (start < 0) return [];
+  if (start < 0) return { head: [], rows: [] };
   const rows: string[][] = [];
   for (const l of lines.slice(start + 2)) {
     if (!l.trim().startsWith("|")) break;
-    rows.push(l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+    rows.push(cells(l));
   }
-  return rows;
+  return { head: cells(lines[start]!), rows };
 }
 
 const THAI = /[฀-๿]/;
 
 // ---- layout ---------------------------------------------------------------------------------------------------------
 
-test("core/templates: every folder but stages/ is a template, with PLAYBOOK.md and nothing beyond PLAYBOOK.md, scaffold/, example/", () => {
-  const dirs = readdirSync(TEMPLATES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+test("core/templates holds only folders: stages/ and templates, each with PLAYBOOK.md and nothing beyond PLAYBOOK.md, scaffold/, example/", () => {
+  const dirs = readdirSync(TEMPLATES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
   expect(dirs).toContain(SHARED);
-  const templates = dirs.filter((d) => d !== SHARED);
-  expect(templates).toContain("presentation");
-  for (const t of templates) {
-    const entries = readdirSync(join(TEMPLATES, t)).sort();
-    expect({ t, extra: entries.filter((e) => !ENTRIES.has(e)) }).toEqual({ t, extra: [] });
-    expect({ t, playbook: entries.includes("PLAYBOOK.md") }).toEqual({ t, playbook: true });
-  }
-  expect(existsSync(join(TEMPLATES, SHARED, "PLAYBOOK.md"))).toBe(false); // the shared stages are not a template
+  expect(dirs).toContain("presentation");
+  expect(layoutProblems(TEMPLATES)).toEqual([]);
 });
 
-test("the docs are every .md under core/templates/, the playbook and the shared voice stage among them", () => {
-  const paths = docs().map((d) => d.path);
+test("the layout check refuses a file beside the folders, a template without PLAYBOOK.md or with a stray entry, a playbook in stages/", () => {
+  const dir = mkdtempSync(join(tmpdir(), "anim-templates-"));
+  try {
+    writeFileSync(join(dir, "README.md"), "");
+    for (const d of ["good/scaffold", "stray", "empty", SHARED]) mkdirSync(join(dir, d), { recursive: true });
+    for (const f of ["good/PLAYBOOK.md", "stray/PLAYBOOK.md", "stray/notes.txt", `${SHARED}/PLAYBOOK.md`]) writeFileSync(join(dir, f), "");
+    expect(layoutProblems(dir).sort()).toEqual([
+      "README.md: not a folder",
+      "empty/: no PLAYBOOK.md",
+      `${SHARED}/PLAYBOOK.md: the shared stages are not a template`,
+      "stray/notes.txt: not PLAYBOOK.md, scaffold/ or example/",
+    ].sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the files are every text file under core/templates/, the playbook and the shared voice stage among them", () => {
+  const paths = files().map((d) => d.path);
   expect(paths).toContain(PLAYBOOK);
   expect(paths).toContain("core/templates/stages/voice.md");
+  // scaffold yaml, scene code and gitignore are read; media and fonts are not
+  expect(["deck.yaml", "notes.speech.yaml", "core.ts", "gitignore", ".gitignore", "x.json"].every(isText)).toBe(true);
+  expect(["clip.mp4", "logo.png", "face.woff2", "voice.mp3", "deck.pdf"].some(isText)).toBe(false);
+  // code is read in its comments only
+  const code = "for (const anim of xs) run(anim);\n// check: anim deck check dev-example.yaml\n/* anim build */";
+  expect([...commentsOnly(code).matchAll(ANIM_CMD)].map((m) => m[1])).toEqual(["deck", "build"]);
+  expect(commentsOnly(code)).toHaveLength(code.length);
 });
 
 // ---- commands ---------------------------------------------------------------------------------------------------------
 
-test("every `anim <cmd>` and `anim deck <cmd>` in the template docs is a command listed by the help", () => {
+test("the command matchers find a command broken across a line wrap", () => {
+  expect([..."run `anim\nfrom` the root".matchAll(ANIM_CMD)].map((m) => m[1])).toEqual(["from"]);
+  expect([..."  `anim deck\n  check d.yaml`".matchAll(DECK_CMD)].map((m) => m[1])).toEqual(["check"]);
+  expect([..."`bun core/src/cli/anim.ts …` command".matchAll(ANIM_CMD)]).toEqual([]); // "…" is not a word
+  expect([..."anim\n\nfrom".matchAll(ANIM_CMD)]).toEqual([]); // a blank line ends the paragraph
+});
+
+test("every `anim <cmd>` and `anim deck <cmd>` in the template files is a command listed by the help", () => {
   const top = helpCommands();
   const deck = deckCommands();
   expect(top.has("deck")).toBe(true); // parsed the help, not nothing
   expect([...deck]).toEqual(expect.arrayContaining(["build", "check", "serve"]));
   const unknown: string[] = [];
-  for (const d of docs()) {
-    for (const m of d.text.matchAll(ANIM_CMD)) if (!top.has(m[1]!)) unknown.push(`${d.path}:${lineAt(d.text, m.index!)} anim ${m[1]}`);
-    for (const m of d.text.matchAll(DECK_CMD)) if (!deck.has(m[1]!)) unknown.push(`${d.path}:${lineAt(d.text, m.index!)} anim deck ${m[1]}`);
+  for (const d of files()) {
+    for (const m of d.cmds.matchAll(ANIM_CMD)) if (!top.has(m[1]!)) unknown.push(`${d.path}:${lineAt(d.cmds, m.index!)} anim ${m[1]}`);
+    for (const m of d.cmds.matchAll(DECK_CMD)) if (!deck.has(m[1]!)) unknown.push(`${d.path}:${lineAt(d.cmds, m.index!)} anim deck ${m[1]}`);
   }
   expect(unknown).toEqual([]);
   // the playbook cites the deck commands it relies on (found something, not nothing)
@@ -204,19 +306,28 @@ test("every `anim <cmd>` and `anim deck <cmd>` in the template docs is a command
   expect([...new Set([...md.matchAll(DECK_CMD)].map((m) => m[1]!))]).toEqual(expect.arrayContaining(["build", "check", "serve"]));
 });
 
-test("every --flag on an anim command line in the template docs is an option of that command's help", () => {
+test("each command's flags are read from its own usage line", () => {
+  const use = usage();
+  expect([...use.get("deck check")!].sort()).toEqual(["--out", "--slide"]);
+  expect([...use.get("deck serve")!].sort()).toEqual(["--no-watch", "--port"]);
+  expect(use.get("build")!.has("--out")).toBe(true);
+  expect(use.get("build")!.has("--quality")).toBe(false); // render's, not build's
+  // so a flag of another subcommand is refused, wherever it stands on the line
+  expect(badFlags("`anim deck serve d.yaml --slide x`", use).bad).toEqual(["1 anim deck serve --slide"]);
+  expect(badFlags("--out goes with `anim deck serve d.yaml`", use).bad).toEqual(["1 anim deck serve --out"]);
+  expect(badFlags("`anim deck check d.yaml --slide x`, then `anim build v.yaml --out o --help`", use)).toEqual({ bad: [], seen: 3 });
+  expect(badFlags("`anim deck\ncheck d.yaml --port 1`", use).bad).toEqual(["2 anim deck check --port"]); // across a wrap
+  expect(badFlags("--port alone, with no command on the line", use).seen).toBe(0);
+});
+
+test("every --flag that goes with an anim command in the template files is in that command's usage line", () => {
+  const use = usage();
   const bad: string[] = [];
   let seen = 0;
-  for (const d of docs()) {
-    d.text.split("\n").forEach((line, i) => {
-      const cmds = [...line.matchAll(ANIM_CMD)].map((m) => m[1]!);
-      if (cmds.length === 0) return;
-      const helps = [...(cmds.includes("deck") ? [deckHelp] : []), ...(cmds.some((c) => c !== "deck") ? [help] : [])];
-      for (const f of flagsIn(line)) {
-        seen++;
-        if (!helps.some((h) => listedIn(h, f))) bad.push(`${d.path}:${i + 1} ${f}`);
-      }
-    });
+  for (const d of files()) {
+    const r = badFlags(d.cmds, use);
+    seen += r.seen;
+    bad.push(...r.bad.map((b) => `${d.path}:${b}`));
   }
   expect(seen).toBeGreaterThan(0); // found the flags, not nothing
   expect(bad).toEqual([]);
@@ -224,8 +335,8 @@ test("every --flag on an anim command line in the template docs is an option of 
 
 // ---- paths and links ----------------------------------------------------------------------------------------------
 
-test("every backticked core/ or tools/ path in the template docs exists", () => {
-  const cited = docs().flatMap((d) =>
+test("every backticked core/ or tools/ path in the template files exists", () => {
+  const cited = files().flatMap((d) =>
     [...d.text.matchAll(/`((?:core|tools)\/[^`\s]*)`/g)].map((m) => ({ doc: d.path, p: m[1]! })),
   );
   const real = cited.filter((c) => !/[<>{}*]/.test(c.p)); // a placeholder is not a path
@@ -272,10 +383,12 @@ test("the foreign-template matcher finds a named or linked template folder, and 
   // a scaffold file is read from project/<name>/: its relative paths are not resolved from core/templates
   const scaffoldDoc = "core/templates/presentation/scaffold/x.md";
   expect(foreignTemplates("[p](../../core/templates/presentation/PLAYBOOK.md)", scaffoldDoc, "presentation", true)).toEqual([]);
+  // but naming another template's folder is caught there too, in yaml or code as in markdown
+  expect(foreignTemplates("# see core/templates/explainer/scaffold", "core/templates/presentation/scaffold/deck.yaml", "presentation", true)).toEqual(["explainer"]);
 });
 
-test("no template doc names another template's folder, and the shared stages name none", () => {
-  const all = docs();
+test("no template file names another template's folder, and the shared stages name none", () => {
+  const all = files();
   expect(all.some((d) => d.owner === SHARED)).toBe(true);
   const bad = all.flatMap((d) => foreignTemplates(d.text, d.path, d.owner, d.scaffold).map((x) => `${d.path} names templates/${x}`));
   expect(bad).toEqual([]);
@@ -283,12 +396,20 @@ test("no template doc names another template's folder, and the shared stages nam
 
 // ---- the presentation playbook ----------------------------------------------------------------------------------------
 
+test("the table reader keeps the header and finds a row wider or narrower than it", () => {
+  const t = table("intro\n| a | b |\n|---|---|\n| 1 | 2 |\n| 1 | 2 | 3 |\n| `x \\| y` | 4 |\n\nafter", /^\| a /);
+  expect(t.head).toEqual(["a", "b"]);
+  expect(t.rows.map((r) => r.length)).toEqual([2, 3, 2]); // "\|" stays in its cell
+  expect(t.rows.filter((r) => r.length !== t.head.length)).toEqual([["1", "2", "3"]]);
+});
+
 test("the presentation playbook's stage table lists the agreed stages in order, and the playbook links the voice stage", () => {
   const md = readFileSync(join(ROOT, PLAYBOOK), "utf8");
-  const rows = tableRows(md, /^\|\s*#\s*\|\s*Stage\s*\|/);
+  const { head, rows } = table(md, /^\|\s*#\s*\|\s*Stage\s*\|/);
+  expect(head.slice(0, 2)).toEqual(["#", "Stage"]);
   expect(rows.map((r) => r[0])).toEqual(STAGES.map((_, i) => String(i + 1)));
   expect(rows.map((r) => r[1])).toEqual(STAGES);
-  expect(rows.every((r) => r.length === rows[0]!.length)).toBe(true); // no stray "|" splits a row
+  expect(rows.filter((r) => r.length !== head.length)).toEqual([]); // no stray "|" splits a row
   expect(links(md).some((l) => l.target.replace(/#.*$/, "") === "../stages/voice.md")).toBe(true);
 });
 
