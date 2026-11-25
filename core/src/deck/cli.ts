@@ -1,5 +1,6 @@
 // `anim deck …`: the live deck commands. core/src/cli/anim.ts hands everything after "deck" to deckMain before its
-// own parser runs, so the video commands are untouched. Exit codes as anim: 0 ok, 1 check found issues, 2 error.
+// own parser runs, so the video commands are untouched. Exit codes: 0 ok; 1 the deck has something to fix (check's
+// frame issues, or narrate's script and clip failures); 2 an error. DECK_HELP lists the cases.
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildDeck, type DeckBuild } from "./build.ts";
@@ -37,9 +38,11 @@ Commands:
           A clip whose mp3 and manifest entry match its text is an approved take: kept, never sent again.
           An mp3 named for a clip's text with no manifest entry is kept the same way, its entry rebuilt from it.
           Speech is cached in <deck dir>/cache/tts. A clip whose text changed since its audio loses its manifest
-          entry, whichever slides the run voices; mp3s the manifest no longer names move to
-          <deck dir>/cache/narration-old/. A voice other than fake reads its key (credential/ or
-          ANIMTOOL_CREDENTIAL_DIR) only when there is something to send, and for --quota.
+          entry, whichever slides the run voices. The run's slides get today's voice and processing; outside them,
+          audio of today's words from other settings is kept until those slides are voiced, and the run lists it.
+          mp3s the manifest no longer names move to <deck dir>/cache/narration-old/. A voice other than fake
+          reads its key (credential/ or ANIMTOOL_CREDENTIAL_DIR) only when there is something to send, and for
+          --quota.
 
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)

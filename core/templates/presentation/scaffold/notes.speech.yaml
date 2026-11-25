@@ -6,12 +6,13 @@
 # hold, the owner rewrites it in their own words, and no audio of any kind exists before that rewrite is done.
 # A fact that differs from the outline is a mistake here: the outline is the source of record.
 # What a voice reads is each "Hold N:" (or "Hold N (label):") paragraph, numbered and labelled as in deck.yaml. Inside
-# it, three marks are for people and the voice, not the audience:
+# it, three marks are for people and the voice, not the audience. The presenter treats them as below because
+# deck.yaml's meta.notes names this file, which makes these notes a second language of the deck:
 # - a tag such as [calm], lower-case English in square brackets, tells the voice how to say what follows; the
 #   presenter hides it;
 # - a stage direction is a whole line in round brackets: the presenter shows it dimmed, the voice skips it;
 # - on a video slide, a cue line "(▸ <the caption>)" ties the lines below it to the spotlight that carries that
-#   caption.
+#   caption; the presenter shows it dimmed, the voice skips it.
 # Any other paragraph ("Do not say: …") is a note on the slide as a whole: shown, never voiced.
 # Questions the audience may ask are prepared only in OUTLINE.md's offline Q&A prep, never in the notes: the presenter
 # shows every notes paragraph.

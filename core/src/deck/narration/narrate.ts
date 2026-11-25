@@ -18,6 +18,9 @@
 //   and its entry is rebuilt from it, in this run's slides and in every other;
 // - a manifest entry stands only for the text it was made from: a clip whose text has changed since loses its entry,
 //   in this run's slides and in every other, so old audio is never played for new words;
+// - each entry records a short hash of the text the voice was given (`sent`). Outside this run's slides, an entry
+//   whose `sent` is the hash of the clip's text today, but whose mp3 came from another voice or other processing, is
+//   kept with its mp3 as it is, and the run names it; the slides of the run always get today's voice and processing;
 // - mp3s the manifest no longer names move to <deck dir>/cache/narration-old/ (ignored by git), so a project's repo
 //   does not grow with every re-voice.
 // The run begins only once every slide's script has parsed, this run's slides or not. If the voice errors, no new clip
@@ -65,10 +68,20 @@ export function audioHash(tts: string, voice: VoiceRef, p: Processing): string {
   return createHash("sha256").update(`${cacheKey(voice, tts)}|${processKey(p)}`).digest("hex").slice(0, 8);
 }
 
+/** The part of a clip's mp3 name ahead of its hash: slide id, hold, and block when the hold is cut at cue lines. */
+const stem = (c: Clip) => {
+  const block = c.key.split("/")[2];
+  return `${c.slide}-h${c.hold}${block === undefined ? "" : `-${block}`}`;
+};
+
 /** A clip's mp3 name: slide id, hold, block (when the hold is cut at cue lines), then audioHash. */
 export function fileName(c: Clip, voice: VoiceRef, p: Processing): string {
-  const block = c.key.split("/")[2];
-  return `${c.slide}-h${c.hold}${block === undefined ? "" : `-${block}`}-${audioHash(c.tts, voice, p)}.mp3`;
+  return `${stem(c)}-${audioHash(c.tts, voice, p)}.mp3`;
+}
+
+/** A manifest entry's `sent`: 12 hex characters of the sha256 of the text given to the voice, and of nothing else. */
+export function sentHash(tts: string): string {
+  return createHash("sha256").update(tts).digest("hex").slice(0, 12);
 }
 
 /** An ElevenLabs account's character count so far in its billing period, and its allowance. Recent calls may not show yet. */
@@ -198,12 +211,14 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /**
  * listen.html: one page to hear all the manifest's clips, slide by slide, each with its sentences and where they
  * begin. Plain HTML, no JavaScript; the mp3s are linked by bare file name, so the page works opened from the folder.
- * It names the provider, model and settings of the voice, never the voice id.
+ * It names the provider, model and settings of the voice, never the voice id. `older`: the keys of clips kept from
+ * another voice or other processing (their words unchanged), each marked as such.
  */
-export function listenHtml(m: Manifest, o: { lang: string; voice: VoiceRef; processing: Processing }): string {
+export function listenHtml(m: Manifest, o: { lang: string; voice: VoiceRef; processing: Processing; older?: ReadonlySet<string> }): string {
   const keys = Object.keys(m);
   const secs = keys.reduce((s, k) => s + m[k]!.duration, 0);
   const estimated = keys.some((k) => m[k]!.timing === "estimated");
+  const older = keys.filter((k) => o.older?.has(k)).length;
   let body = "";
   let slide = "";
   for (const k of keys) {
@@ -214,7 +229,8 @@ export function listenHtml(m: Manifest, o: { lang: string; voice: VoiceRef; proc
       slide = id;
     }
     const est = e.timing === "estimated" ? " · sentence starts estimated" : "";
-    body += `<section><p><code>${esc(k)}</code> · ${e.duration.toFixed(1)} s${est}${e.cue ? `<br><span class="cue">waits for: ${esc(e.cue)}</span>` : ""}</p>\n`
+    const other = o.older?.has(k) ? " · <strong>made with other voice or processing settings</strong>" : "";
+    body += `<section><p><code>${esc(k)}</code> · ${e.duration.toFixed(1)} s${est}${other}${e.cue ? `<br><span class="cue">waits for: ${esc(e.cue)}</span>` : ""}</p>\n`
       + `<audio controls preload="none" src="${esc(e.file)}"></audio>\n<ol>${e.sentences.map((s) => `<li><span class="t">${s.t.toFixed(2)}</span> ${esc(s.text)}</li>`).join("")}</ol></section>\n`;
   }
   const v = o.voice;
@@ -232,7 +248,7 @@ section{margin:1em 0 1.6em}p{margin:.2em 0}.cue,.t{color:var(--dim)}.t{font:12px
 audio{width:100%;margin:.3em 0}ol{margin:.3em 0;padding-left:1.4em}li{margin:.15em 0}
 </style></head><body>
 <h1>Narration, clip by clip</h1>
-<p>${count(keys.length, "clip")} to hear, ${(secs / 60).toFixed(1)} minutes in all, voiced by ${esc(v.provider)} (model ${esc(v.model)}${esc(settings)}). Every clip is brought to ${p.lufs} LUFS, its peaks held under ${p.peak} dBFS, and opens with a lead-in of ${Math.round(p.head * 1000)} ms. Each sentence is listed with the second at which it begins in the clip${estimated ? " (an estimate from character counts where the voice gave no character times)" : ""}.</p>
+<p>${count(keys.length, "clip")} to hear, ${(secs / 60).toFixed(1)} minutes in all, voiced by ${esc(v.provider)} (model ${esc(v.model)}${esc(settings)}). Every clip is brought to ${p.lufs} LUFS, its peaks held under ${p.peak} dBFS, and opens with a lead-in of ${Math.round(p.head * 1000)} ms.${older ? ` The ${count(older, "clip")} marked below ${older === 1 ? "is an exception: it was" : "are exceptions: they were"} made earlier with another voice or other processing, and kept because ${older === 1 ? "its" : "their"} words are unchanged.` : ""} Each sentence is listed with the second at which it begins in the clip${estimated ? " (an estimate from character counts where the voice gave no character times)" : ""}.</p>
 ${body}</body></html>
 `;
 }
@@ -280,13 +296,35 @@ function moveFile(from: string, to: string): void {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** An old manifest entry is current for a clip when it names the clip's file (same text sent, voice and processing). */
+/**
+ * An old manifest entry is current for a clip when it names the clip's file as named today (its hash covers the words
+ * given to the voice, the voice itself and the processing).
+ */
 const current = (o: ManifestClip | undefined, c: Clip, file: string): o is ManifestClip =>
   isObj(o) && o.file === file && Array.isArray(o.sentences) && o.sentences.length === c.sentences.length;
 
-/** A current entry kept for a clip: its audio and times as they were, the clip's caption and written sentences now. */
+/** `f` is an mp3 name narrate gives this clip under some voice and processing: its stem, a dash, 8 hex digits. */
+const namedFor = (f: unknown, c: Clip): f is string => {
+  if (typeof f !== "string" || !f.startsWith(`${stem(c)}-`)) return false;
+  return /^[0-9a-f]{8}\.mp3$/.test(f.slice(stem(c).length + 1));
+};
+
+/**
+ * An old manifest entry was made from the words the clip has today, whatever voice and processing made it: its
+ * `sent` is the hash of the clip's text sent today, and its file is named for this clip. An entry with no `sent`
+ * (written before narrate recorded it) never counts, since nothing tells which words its mp3 says.
+ */
+const sameWords = (o: ManifestClip | undefined, c: Clip): o is ManifestClip =>
+  isObj(o) && typeof o.sent === "string" && o.sent === sentHash(c.tts) && namedFor(o.file, c)
+  && Array.isArray(o.sentences) && o.sentences.length === c.sentences.length;
+
+/**
+ * An entry kept for a clip (current, or of the same words): its audio and times as they were, the clip's caption,
+ * written sentences and `sent` as they are now. Either way its mp3 says the clip's text of today, so `sent` is that
+ * text's hash, which an entry written before narrate recorded `sent` gains here.
+ */
 const kept = (o: ManifestClip, c: Clip): ManifestClip => ({
-  file: o.file, duration: o.duration, ...(c.cue === undefined ? {} : { cue: c.cue }),
+  file: o.file, sent: sentHash(c.tts), duration: o.duration, ...(c.cue === undefined ? {} : { cue: c.cue }),
   sentences: o.sentences.map((s, i) => ({ t: s.t, text: c.sentences[i]! })), ...(o.timing ? { timing: o.timing } : {}),
 });
 
@@ -364,8 +402,8 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   }
   const onDisk = (f: string) => existsSync(join(n.audio, f));
   const take = (c: Clip) => (current(old[c.key], c, file(c)) && onDisk(file(c)) ? old[c.key] : undefined);
-  // An mp3 named for the clip as it is today, with no current entry: its name hashes the text sent, the voice and the
-  // processing, so it is that clip's take all the same. It is never sent again and never swept; its entry is rebuilt.
+  // An mp3 named for the clip as it is today, with no current entry: today's words, voice and processing all went into
+  // that name, so it is that clip's take all the same. It is never sent again and never swept; its entry is rebuilt.
   const found = (c: Clip) => !take(c) && onDisk(file(c));
   const cached = (c: Clip) => {
     const k = cacheKey(voice, c.tts);
@@ -380,11 +418,15 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   // a clip is made only when no mp3 of its words is here, so nothing already in the audio folder is sent or written over
   const toMake = list.filter((c) => !onDisk(file(c)));
   const toSend = toMake.filter((c) => !cached(c));
-  // clips outside this run with no mp3 of their words today: a run drops their entries. Stale: the entry was made for
-  // other words, another voice or other processing. Gone: the entry is current but its mp3 is not in the folder.
+  // Clips outside this run with no mp3 named as they are today. Older: the entry was made from today's words with
+  // another voice or other processing, and its mp3 is here: a run keeps both as they are. Stale: the entry was made
+  // from other words, or cannot say which (no `sent`): a run drops it. Gone: the entry would stand, but its mp3 is
+  // not in the folder: a run drops it.
   const outside = everyClip.filter((c) => !picked.has(c.slide) && !onDisk(file(c)));
-  const staleOutside = outside.filter((c) => old[c.key] !== undefined && !current(old[c.key], c, file(c)));
-  const goneOutside = outside.filter((c) => current(old[c.key], c, file(c)));
+  const olderOutside = outside.filter((c) => !current(old[c.key], c, file(c)) && sameWords(old[c.key], c) && onDisk(old[c.key]!.file));
+  const older = new Set(olderOutside.map((c) => c.key));
+  const staleOutside = outside.filter((c) => old[c.key] !== undefined && !current(old[c.key], c, file(c)) && !sameWords(old[c.key], c));
+  const goneOutside = outside.filter((c) => !older.has(c.key) && (current(old[c.key], c, file(c)) || sameWords(old[c.key], c)));
   const chars = (cs: Clip[]) => cs.reduce((s, c) => s + c.tts.length, 0).toLocaleString("en");
   const minutes = (cs: Clip[]) => (cs.reduce((s, c) => s + spokenChars(c.tts), 0) / n.charsPerSec / 60).toFixed(1);
   const ids = (cs: Clip[]) => [...new Set(cs.map((c) => c.slide))].join(",");
@@ -395,7 +437,7 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
     const width = Math.max(10, ...list.map((c) => c.key.length));
     for (const c of list) {
       const o = old[c.key];
-      const entry = o === undefined ? "no entry" : current(o, c, file(c)) ? "mp3 missing" : "entry out of date";
+      const entry = o === undefined ? "no entry" : current(o, c, file(c)) ? "mp3 missing" : sameWords(o, c) ? "entry of other voice settings" : "entry out of date";
       const state = take(c) ? "kept: approved take" : found(c) ? "kept: mp3 found, entry to rebuild" : `${cached(c) ? "speech cached" : "NEW"} · ${entry}`;
       io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${state}`);
     }
@@ -404,10 +446,12 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
     io.out(`${scope}: ${count(pick.length, "slide")}, ${count(list.length, "clip")}, ${chars(list)} characters; at ${n.charsPerSec} chars/s the voice takes some ${minutes(list)} min`);
     io.out(`to send to the voice (${voice.provider}): ${count(toSend.length, "clip")}, ${chars(toSend)} characters; from the speech cache: ${toMake.length - toSend.length}; approved takes kept: ${keep.length}; entries rebuilt from their mp3: ${adoptIn.length}`);
     if (adoptOut.length) io.out(`outside this run, entries rebuilt from their mp3: ${keys(adoptOut)} (each mp3 is named for the clip's words today and has no manifest entry; nothing is sent)`);
-    if (staleOutside.length) io.out(`stale outside this run: ${keys(staleOutside)}: audio for an older text or other voice settings; a run drops their entries, and they are silent until voiced (--slide ${ids(staleOutside)})`);
+    if (olderOutside.length) io.out(`other voice settings outside this run: ${keys(olderOutside)}: made from the same words with another voice or other processing; a run leaves their mp3s and entries as they are, and --slide ${ids(olderOutside)} voices them with today's`);
+    if (staleOutside.length) io.out(`stale outside this run: ${keys(staleOutside)}: audio for an older text (or an entry that does not say which); a run drops their entries, and they are silent until voiced (--slide ${ids(staleOutside)})`);
     if (goneOutside.length) io.out(`mp3 missing outside this run: ${keys(goneOutside)}: a run drops their entries, and they are silent until voiced (--slide ${ids(goneOutside)})`);
-    // after a run the manifest names this run's clips and every other clip whose mp3 of today's words is here
-    const named = new Set([...list.map(file), ...everyClip.filter((c) => onDisk(file(c))).map(file)]);
+    // after a run the manifest names this run's clips, every other clip whose mp3 of today's words is here, and the
+    // clips kept from other voice settings
+    const named = new Set([...list.map(file), ...everyClip.filter((c) => onDisk(file(c))).map(file), ...olderOutside.map((c) => old[c.key]!.file)]);
     io.out(`old clips: ${clipFiles().filter((f) => !named.has(f)).length} mp3 no longer in the manifest would move to ${oldDir}`);
     const longest = list.reduce<Clip | undefined>((a, c) => (!a || c.tts.length > a.tts.length ? c : a), undefined);
     if (longest) io.out(`the longest clip is ${longest.key} (${longest.tts.length} characters)`);
@@ -442,8 +486,10 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   const width = Math.max(10, ...list.map((c) => c.key.length));
   const report = (c: Clip, e: ManifestClip, what: string) =>
     io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${e.duration.toFixed(1).padStart(5)} s  ${what}`);
-  const entryOf = (c: Clip, duration: number, times: ReturnType<typeof sentenceTimes>): ManifestClip =>
-    ({ file: file(c), duration, ...(c.cue === undefined ? {} : { cue: c.cue }), sentences: times.sentences, ...(times.estimated ? { timing: "estimated" as const } : {}) });
+  const entryOf = (c: Clip, duration: number, times: ReturnType<typeof sentenceTimes>): ManifestClip => ({
+    file: file(c), sent: sentHash(c.tts), duration, ...(c.cue === undefined ? {} : { cue: c.cue }), sentences: times.sentences,
+    ...(times.estimated ? { timing: "estimated" as const } : {}),
+  });
   for (const c of keep) {
     fresh[c.key] = kept(take(c)!, c);
     report(c, fresh[c.key]!, "kept (approved take)");
@@ -523,18 +569,19 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   });
 
   // The new manifest, in deck order. A clip this run voiced or kept gets that entry. Any other clip keeps its old entry
-  // only if it is still current, made from the words the clip has today; a clip that failed its check gets none. A
-  // hold with no clip is simply silent, whereas a clip of old words would say the wrong thing.
+  // only if it was made from the words the clip has today: a current entry, or, outside this run, one of the same
+  // words from other voice settings. A clip that failed its check gets none. A hold with no clip is simply silent,
+  // whereas a clip of old words would say the wrong thing.
   const bad = new Set(failed.map((f) => f.key));
   const merged: Manifest = {};
   for (const c of everyClip) {
     const o = old[c.key];
-    const e = fresh[c.key] ?? (!bad.has(c.key) && current(o, c, file(c)) ? kept(o, c) : undefined);
+    const e = fresh[c.key] ?? (!bad.has(c.key) && current(o, c, file(c)) ? kept(o, c) : older.has(c.key) ? kept(o!, c) : undefined);
     if (e && onDisk(e.file)) merged[c.key] = e;
   }
   writeFileSync(`${manifestPath}.tmp`, `${JSON.stringify(merged, null, 1)}\n`);
   renameSync(`${manifestPath}.tmp`, manifestPath);
-  writeFileSync(join(n.audio, "listen.html"), listenHtml(merged, { lang: n.lang, voice, processing }));
+  writeFileSync(join(n.audio, "listen.html"), listenHtml(merged, { lang: n.lang, voice, processing, older }));
   // an mp3 of a clip's words today stays even when its entry could not be rebuilt: moving it would only lead to a resend
   const named = new Set([...Object.values(merged).map((e) => e.file), ...adopt.map(file)]);
   const unused = clipFiles().filter((f) => !named.has(f));
@@ -561,11 +608,14 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
     const est = fromMp3.length ? `; sentence starts estimated from the mp3's length for ${keys(fromMp3)} (where the manifest in git has measured times, restoring it from git brings them back)` : "";
     io.err(`${NAME}: ${count(adopted.length, "clip")} had an mp3 in ${n.audio} but no manifest entry (a manifest lost or merged, or a run cut short): ${adopted.length === 1 ? "its entry was" : "their entries were"} rebuilt from the mp3, and nothing was sent${est}`);
   }
+  if (olderOutside.length) {
+    io.err(`${NAME}: outside this run, ${keys(olderOutside)} kept ${olderOutside.length === 1 ? "its mp3" : "their mp3s"} from another voice or other processing, as the words are the same; --slide ${ids(olderOutside)} voices ${olderOutside.length === 1 ? "it" : "them"} with today's`);
+  }
   if (staleOutside.length) {
-    io.err(`${NAME}: outside this run, ${keys(staleOutside)} had audio for an older text or other voice settings, and lost it: silent until voiced (--slide ${ids(staleOutside)})`);
+    io.err(`${NAME}: outside this run, ${keys(staleOutside)} had audio for an older text (or an entry that does not say which), and lost it: silent until voiced (--slide ${ids(staleOutside)})`);
   }
   if (goneOutside.length) {
-    io.err(`${NAME}: outside this run, ${goneOutside.map((c) => `${c.key}: its mp3 (${file(c)}) is gone`).join("; ")} from ${n.audio}, so ${goneOutside.length === 1 ? "its entry is" : "their entries are"} dropped: silent until voiced (--slide ${ids(goneOutside)})`);
+    io.err(`${NAME}: outside this run, ${goneOutside.map((c) => `${c.key}: its mp3 (${old[c.key]!.file}) is gone`).join("; ")} from ${n.audio}, so ${goneOutside.length === 1 ? "its entry is" : "their entries are"} dropped: silent until voiced (--slide ${ids(goneOutside)})`);
   }
   if (unreadable.length) io.err(`${NAME}: ${count(unreadable.length, "clip")} with an mp3 but no manifest entry could not be read, and ${unreadable.length === 1 ? "its mp3 stays" : "their mp3s stay"} where ${unreadable.length === 1 ? "it is" : "they are"} (move one aside to voice it again):\n  ${unreadable.map((f) => `${f.key}: ${f.message}`).join("\n  ")}`);
   if (failed.length) io.err(`${NAME}: no audio for ${count(failed.length, "clip")}, whose check failed once the speech was made:\n  ${failed.map((f) => `${f.key}: ${f.message}`).join("\n  ")}`);

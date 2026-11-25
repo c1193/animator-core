@@ -4,8 +4,9 @@
 // Checked: the placeholders are gone and filled in (a title with quotes, "#", ": " and Thai survives the yaml), the
 // neutral names are renamed, the project's CLAUDE.md points at exactly one PLAYBOOK.md, scenes/core.ts resolves to
 // the deck entry, the decks load, the starter scene mounts with one hold per step, the second-language notes file
-// comes only with a second speech language, the starter script parses for narration in both shapes, and every refusal (a folder that is not empty, `../x`, a name with
-// spaces, a title of more than one line; an unknown, reserved or shared template) exits 2 with nothing written.
+// comes only with a second speech language, the starter notes file parses as a narration script while the starter
+// deck's own notes (no tags) are refused by the parser, and every refusal (a folder that is not empty, `../x`, a name
+// with spaces, a title of more than one line; an unknown, reserved or shared template) exits 2 with nothing written.
 import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -257,20 +258,29 @@ test("scaffold() refuses the same way, with nothing written: the project/ folder
   expect(readdirSync(root)).toEqual(["core"]);
 });
 
-test("the starter script parses as a narration script, from the slides' own notes and from notes.<speech>.yaml", async () => {
-  const root = makeRoot();
-  for (const [name, langs, speech] of [["same-lang", {}, DEFAULT_LANG], ["speech-th", { lang: "en", speech: "th" }, "th"]] as const) {
-    const r = await scaffold({ template: "presentation", name, root, date: DATE, ...langs });
-    const path = join(r.dir, "deck.yaml");
-    const text = readFileSync(path, "utf8");
-    expect(text.split("\nmeta:\n")).toHaveLength(2);
-    // narration switched on, as a project does at the voice stage; the clips are only parsed, nothing is voiced
-    writeFileSync(path, text.replace("\nmeta:\n", `\nmeta:\n  narration: { lang: ${speech} }\n`));
-    const deck = await loadDeck(path);
-    const n = loadNarration(deck);
-    expect([name, n.parity]).toEqual([name, speech !== DEFAULT_LANG]);
-    expect(narrationClips(deck, n).map((c) => c.key)).toEqual(["title/1", "agenda/1", "example/1", "example/2", "end/1"]);
-  }
+/** A scaffolded deck with meta.narration switched on for `speech`, as a project does at the voice stage, loaded. */
+async function narrated(name: string, langs: { lang?: string; speech?: string }, speech: string) {
+  const r = await scaffold({ template: "presentation", name, root: makeRoot(), date: DATE, ...langs });
+  const path = join(r.dir, "deck.yaml");
+  const text = readFileSync(path, "utf8");
+  expect(text.split("\nmeta:\n")).toHaveLength(2);
+  writeFileSync(path, text.replace("\nmeta:\n", `\nmeta:\n  narration: { lang: ${speech} }\n`));
+  const deck = await loadDeck(path);
+  return { deck, n: loadNarration(deck) };
+}
+
+test("the starter notes.<speech>.yaml parses as a narration script: every placeholder line carries a tag", async () => {
+  // the clips are only parsed, nothing is voiced
+  const { deck, n } = await narrated("speech-th", { lang: "en", speech: "th" }, "th");
+  expect(n.parity).toBe(true);
+  expect(narrationClips(deck, n).map((c) => c.key)).toEqual(["title/1", "agenda/1", "example/1", "example/2", "end/1"]);
+});
+
+test("the starter deck's own notes carry no tags: narrated as they are, they stop at the first hold", async () => {
+  // a one-language deck shows its notes as written in the presenter, so the scaffold leaves the tags to the script stage
+  const { deck, n } = await narrated("same-lang", {}, DEFAULT_LANG);
+  expect(n.parity).toBe(false);
+  expect(() => narrationClips(deck, n)).toThrow("title Hold 1: this line has no [tag] in front, so it cannot be voiced");
 });
 
 test("an existing empty project folder is filled in", async () => {

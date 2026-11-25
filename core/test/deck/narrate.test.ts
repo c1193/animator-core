@@ -5,7 +5,7 @@
 // that throws and a fetch that throws, so nothing here can be billed whatever the machine holds.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,11 +13,11 @@ import { run } from "../../src/audio/probe.ts";
 import { FAKE_VOICE, loadNarration, narrationClips, NARRATION_DEFAULTS, type Narration } from "../../src/deck/narration/config.ts";
 import {
   audioHash, decodedSeconds, encode, fileName, listenHtml, loudness, makeAll, narrate, OLD_CLIPS, processKey, sentenceTimes,
-  spokenChars, type NarrateIo, type NarrateOptions, type Processing,
+  sentHash, spokenChars, type NarrateIo, type NarrateOptions, type Processing,
 } from "../../src/deck/narration/narrate.ts";
 import { clips, type Clip, type Manifest } from "../../src/deck/narration/script.ts";
 import { loadDeck } from "../../src/deck/spec.ts";
-import { cacheKey } from "../../src/tts/cache.ts";
+import { cacheKey, synthesizeText } from "../../src/tts/cache.ts";
 import { createFakeProvider } from "../../src/tts/fake.ts";
 import type { TtsProvider } from "../../src/tts/types.ts";
 import { stageNarrated, type Staged } from "./narration/stage.ts";
@@ -57,6 +57,15 @@ function spy(inner: TtsProvider = createFakeProvider()) {
   };
   return { calls, provider };
 }
+
+/** The fake tone with made-up character times (one every 10 ms), as a voice that times its characters gives them. */
+const timed = (): TtsProvider => {
+  const fake = createFakeProvider();
+  return {
+    name: "fake",
+    synthesize: async (text, voice) => ({ ...(await fake.synthesize(text, voice)), charTimes: [...text].map((char, i) => ({ char, start: i * 0.01, end: i * 0.01 + 0.01 })) }),
+  };
+};
 
 /** narrate() with its lines collected, the given provider, no keys and no network. */
 async function narrateWith(deck: string, opts: NarrateOptions, provider: TtsProvider, extra: Partial<NarrateIo> = {}) {
@@ -191,6 +200,12 @@ test("the listen page: every clip in order, escaped, in the script's language, w
   expect(html).toContain("-16 LUFS");
   expect(html).not.toContain("kept-out-of-the-page");
   expect(html).not.toContain("<script");
+  expect(html).not.toContain("other voice or processing settings");
+  // a clip kept from other settings is marked, and the page says the settings above are not its own
+  const marked = listenHtml(m, { lang: "th", voice, processing: P, older: new Set(["b/2/1"]) });
+  expect(marked).toContain("The 1 clip marked below is an exception");
+  expect(marked.match(/made with other voice or processing settings/g)).toHaveLength(1);
+  expect(marked.indexOf("made with other voice or processing settings")).toBeGreaterThan(marked.indexOf("<code>b/2/1</code>"));
 });
 
 describe("loudness", () => {
@@ -479,8 +494,8 @@ describe("runs that stop or fail", () => {
 });
 
 describe("an mp3 in the audio folder with no manifest entry (a manifest lost or merged, a run cut short)", () => {
-  // The mp3's name hashes the text sent, the voice and the processing, so it is that clip's take: it is kept, never
-  // sent again, never moved aside, and its entry is rebuilt.
+  // Nothing but the clip's words, voice and processing of today give an mp3 that name, so it is the clip's take: it
+  // is kept, never sent again, never moved aside, and its entry is rebuilt.
   let s: Staged;
   beforeAll(async () => {
     s = await stageNarrated();
@@ -490,14 +505,6 @@ describe("an mp3 in the audio folder with no manifest entry (a manifest lost or 
   const forget = (o: { cache: boolean }) => {
     rmSync(join(audioOf(s), "manifest.json"));
     if (o.cache) rmSync(join(s.dir, "cache"), { recursive: true, force: true });
-  };
-  /** The fake tone with made-up character times (one every 10 ms), as a voice that times its characters gives them. */
-  const timed = (): TtsProvider => {
-    const fake = createFakeProvider();
-    return {
-      name: "fake",
-      synthesize: async (text, voice) => ({ ...(await fake.synthesize(text, voice)), charTimes: [...text].map((char, i) => ({ char, start: i * 0.01, end: i * 0.01 + 0.01 })) }),
-    };
   };
 
   test("in the run: nothing is sent, the mp3 stays, its entry is rebuilt, and the dry run counts nothing to send", async () => {
@@ -595,6 +602,180 @@ describe("an mp3 in the audio folder with no manifest entry (a manifest lost or 
     expect(readFileSync(join(audioOf(s), broken), "utf8")).toBe("not an mp3");
     expect(existsSync(join(oldDir(), broken))).toBe(false);
     expect(manifestOf(s)["thanks/1"]).toBeUndefined();
+  }, 30_000);
+});
+
+describe("other voice settings: outside the run, a take of the same words stays until its slides are voiced", () => {
+  // Each entry records `sent`, a hash of the words the voice was given. New voice options rename every clip (and
+  // change every speech cache key, so the spy counts what is really sent); the slides of a run are voiced again,
+  // the others keep their takes while their words are the same.
+  let s: Staged;
+  let voiceBefore = "";
+  beforeAll(async () => {
+    s = await stageNarrated();
+    voiceBefore = readFileSync(join(s.dir, "voice.yaml"), "utf8");
+  });
+  afterAll(() => s?.dispose());
+  const oldDir = () => join(s.dir, OLD_CLIPS);
+  /** voice.yaml with options the fake voice ignores but every clip name and speech cache key takes in. */
+  const setSpeed = (speed: number) => writeFileSync(join(s.dir, "voice.yaml"), `${voiceBefore.trimEnd()}\noptions: { speed: ${speed} }\n`);
+  /** The clips voiced in the first run but welcome's: what a run of welcome alone leaves outside. */
+  const OTHERS = [...MAIN.filter((k) => k !== "welcome/1"), "pump/1"];
+
+  test("a --slide run after new voice settings keeps every other slide's mp3 and entry, and names them", async () => {
+    const first = spy();
+    expect((await narrateWith(s.deck, { all: true }, first.provider)).code).toBe(0);
+    expect(first.calls).toHaveLength(MAIN.length + 1);
+    const before = manifestOf(s);
+    const { clips: was } = await narrationOf(s);
+    for (const c of was) expect([c.key, before[c.key]!.sent]).toEqual([c.key, sentHash(c.tts)]);
+
+    setSpeed(1.1);
+    const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toMatch(/^welcome\/1 +\d+ chars  NEW · entry of other voice settings$/m);
+    expect(dry.out).toContain(`other voice settings outside this run: ${OTHERS.join(", ")}: made from the same words`);
+    expect(dry.out).toContain("--slide rota,booking,thanks,pump voices them with today's");
+    expect(dry.out).not.toContain("stale outside this run");
+    expect(dry.out).toContain("old clips: 1 mp3"); // welcome's earlier take, and no other
+    expect(manifestOf(s)).toEqual(before);
+
+    const v = spy();
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(1);
+    const m = manifestOf(s);
+    expect(Object.keys(m)).toEqual([...MAIN, "pump/1"]);
+    const { n, clips: now } = await narrationOf(s);
+    expect(m["welcome/1"]!.file).toBe(fileName(now.find((c) => c.key === "welcome/1")!, n.voice, n.processing));
+    expect(m["welcome/1"]!.file).not.toBe(before["welcome/1"]!.file);
+    for (const key of OTHERS) {
+      expect(m[key]).toEqual(before[key]!);
+      expect(existsSync(join(audioOf(s), m[key]!.file))).toBe(true);
+    }
+    expect(r.err).toContain(`outside this run, ${OTHERS.join(", ")} kept their mp3s from another voice or other processing, as the words are the same; --slide rota,booking,thanks,pump voices them with today's`);
+    expect(r.err).not.toContain("lost it");
+    expect(readdirSync(oldDir())).toEqual([before["welcome/1"]!.file]);
+    const html = readFileSync(join(audioOf(s), "listen.html"), "utf8");
+    expect(html).toContain(`The ${OTHERS.length} clips marked below are exceptions`);
+    expect(html.match(/made with other voice or processing settings/g)).toHaveLength(OTHERS.length);
+  }, 90_000);
+
+  test("a run without --slide voices the kept main clips with today's settings; the appendix stays as it was, named", async () => {
+    const before = manifestOf(s);
+    const v = spy();
+    const r = await narrateWith(s.deck, {}, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(MAIN.length - 1); // welcome is already an approved take of today's settings
+    const m = manifestOf(s);
+    const { n, clips: now } = await narrationOf(s);
+    for (const c of now.filter((x) => MAIN.includes(x.key))) {
+      expect(m[c.key]!.file).toBe(fileName(c, n.voice, n.processing));
+      if (c.key !== "welcome/1") expect(existsSync(join(oldDir(), before[c.key]!.file))).toBe(true);
+    }
+    // pump is in the appendix, outside a run of the main slides: kept, and named so it is not missed
+    expect(m["pump/1"]).toEqual(before["pump/1"]!);
+    expect(r.err).toContain("outside this run, pump/1 kept its mp3 from another voice or other processing, as the words are the same; --slide pump voices it with today's");
+    expect(readFileSync(join(audioOf(s), "listen.html"), "utf8")).toContain("The 1 clip marked below is an exception");
+  }, 90_000);
+
+  test("words changed on a slide outside the run: its entry goes, though the others of other settings stay", async () => {
+    setSpeed(1.2);
+    const before = manifestOf(s);
+    edit(s, "notes.th.yaml", "ขอบคุณที่ฟังครับ", "ขอบคุณทุกคนครับ");
+    try {
+      const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+      expect(dry.code).toBe(0);
+      expect(dry.out).toContain("stale outside this run: thanks/1: audio for an older text");
+      expect(dry.out).toContain(`other voice settings outside this run: ${OTHERS.filter((k) => k !== "thanks/1").join(", ")}: made from the same words`);
+
+      const v = spy();
+      const r = await narrateWith(s.deck, { slides: ["welcome"] }, v.provider);
+      expect(r.code).toBe(0);
+      expect(v.calls).toHaveLength(1);
+      const m = manifestOf(s);
+      expect(m["thanks/1"]).toBeUndefined();
+      expect(existsSync(join(audioOf(s), before["thanks/1"]!.file))).toBe(false);
+      expect(existsSync(join(oldDir(), before["thanks/1"]!.file))).toBe(true);
+      expect(r.err).toContain("outside this run, thanks/1 had audio for an older text");
+      expect(r.err).toContain("--slide thanks)");
+      for (const key of OTHERS.filter((k) => k !== "thanks/1")) expect(m[key]).toEqual(before[key]!);
+    } finally {
+      edit(s, "notes.th.yaml", "ขอบคุณทุกคนครับ", "ขอบคุณที่ฟังครับ");
+    }
+  }, 60_000);
+
+  test("an entry with no `sent` whose file is not named for today cannot show its words are the same, and is dropped", async () => {
+    setSpeed(1.3);
+    const path = join(audioOf(s), "manifest.json");
+    const raw = JSON.parse(manifestText(s)) as Manifest;
+    delete raw["rota/1"]!.sent;
+    writeFileSync(path, JSON.stringify(raw, null, 1));
+    const v = spy();
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(1);
+    const m = manifestOf(s);
+    expect(m["rota/1"]).toBeUndefined();
+    expect(existsSync(join(oldDir(), raw["rota/1"]!.file))).toBe(true);
+    expect(r.err).toContain("outside this run, rota/1 had audio for an older text (or an entry that does not say which)");
+    expect(m["rota/2"]).toEqual(raw["rota/2"]!);
+
+    // an approved take whose entry has no `sent` is kept all the same (its file name vouches for its words) and
+    // gains one
+    const welcome = (await narrationOf(s)).clips.find((c) => c.key === "welcome/1")!;
+    const bare = manifestOf(s);
+    delete bare["welcome/1"]!.sent;
+    writeFileSync(path, JSON.stringify(bare, null, 1));
+    const again = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(again.code).toBe(0);
+    expect(again.out).toMatch(/^welcome\/1 .*kept \(approved take\)$/m);
+    expect(manifestOf(s)["welcome/1"]).toEqual({ ...m["welcome/1"]!, sent: sentHash(welcome.tts) });
+  }, 60_000);
+});
+
+describe("a clip is held to the length of its speech", () => {
+  let s: Staged;
+  beforeAll(async () => {
+    s = await stageNarrated();
+  });
+  afterAll(() => s?.dispose());
+  /** Gives the speech cache's record of a clip's speech a length `by` seconds longer than its wav. */
+  async function lengthen(key: string, by: number) {
+    const { n, clips: all } = await narrationOf(s);
+    const c = all.find((x) => x.key === key)!;
+    const json = join(s.dir, "cache", "tts", `${cacheKey(n.voice, c.tts)}.json`);
+    const rec = JSON.parse(readFileSync(json, "utf8")) as { duration: number };
+    writeFileSync(json, JSON.stringify({ ...rec, duration: rec.duration + by }));
+    return { c, file: fileName(c, n.voice, n.processing) };
+  }
+
+  test("a new mp3 that fails its length check never enters the audio folder: exit 1, no entry, nothing swept", async () => {
+    // the speech is put in the cache as a run puts it (the fake voice, free), then said to be a second longer
+    const { n, clips: all } = await narrationOf(s);
+    await synthesizeText(createFakeProvider(), all.find((x) => x.key === "thanks/1")!.tts, n.voice, join(s.dir, "cache", "tts"));
+    const { file } = await lengthen("thanks/1", 1);
+    const r = await narrateWith(s.deck, { slides: ["thanks"] }, refuse("fake"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("thanks/1: the mp3 decodes to");
+    expect(existsSync(join(audioOf(s), file))).toBe(false);
+    // moved in before its check, it would have been swept to cache/narration-old at the end of the run
+    expect(existsSync(join(s.dir, OLD_CLIPS, file))).toBe(false);
+    expect(existsSync(join(s.dir, "cache", "narrate-tmp"))).toBe(false);
+    expect(manifestOf(s)["thanks/1"]).toBeUndefined();
+  }, 30_000);
+
+  test("an entry rebuilt from its mp3 takes the speech cache's times only when that speech has the mp3's length", async () => {
+    expect((await narrateWith(s.deck, { slides: ["pump"] }, timed())).code).toBe(0);
+    const made = manifestOf(s)["pump/1"]!;
+    expect(made.timing).toBeUndefined();
+    await lengthen("pump/1", 0.5);
+    rmSync(join(audioOf(s), "manifest.json"));
+    const r = await narrateWith(s.deck, { slides: ["pump"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    const e = manifestOf(s)["pump/1"]!;
+    expect([e.file, e.duration, e.timing]).toEqual([made.file, made.duration, "estimated"]);
+    expect(r.err).toContain("sentence starts estimated from the mp3's length for pump/1");
   }, 30_000);
 });
 

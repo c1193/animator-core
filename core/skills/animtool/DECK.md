@@ -560,16 +560,17 @@ slides:
 | `lexicon` | a yaml file: written term → `{ say, why, try }`. The voice gets `say` wherever the term stands as a whole word; the screen and the notes keep the term. Not the video pipeline's `lexicon.yaml` |
 | `rules` | the deck's script-checker rules (yaml) |
 | `audio` | the clips' folder (default `narration/<lang>`). It belongs to `anim deck narrate` alone: any mp3 in it named like a clip (ending in `-` and 8 hex digits) that the manifest does not name is moved to `<deck dir>/cache/narration-old/` |
-| `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames every clip, so each is made again (sent to the voice again when the speech cache no longer has it) |
+| `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames every clip, so each is made again when its slide is voiced (sent to the voice again when the speech cache no longer has it) |
 | `charsPerSec` | speech rate for timing a script before any audio exists (default: the language's estimate; measure the deck's voice and set it) |
 | `port` | the port for presenting the narrated deck (default 4173) |
 
 **The script** is the notes format of "Present": a `Hold N` paragraph is what the voice says at hold N. Every spoken
-line starts with a `[tag]` (sent to the voice, never shown); a line wholly in round brackets is never spoken; on a video
-slide a cue line `(▸ caption)` cuts the hold, and the lines after it are a clip of their own that waits for that
-caption. A paragraph that is not `Hold N` is about the whole slide and is never voiced. A spoken line without a tag
-stops every run, because that is what a note about the whole slide turns into when the empty line that kept it apart
-from the hold goes missing.
+line starts with a `[tag]`, which is sent to the voice; the presenter hides tags in a deck with `meta.notes` (see
+"Notes in a second language" under [Present](#present)), and shows them in any other deck. A line wholly in round
+brackets is never spoken. On a video slide a cue line `(▸ caption)` cuts the hold: the speech from it to the next cue
+line (or the hold's end) becomes a separate clip, which waits for that caption. A paragraph that is not `Hold N` is
+about the whole slide and is never voiced. A spoken line without a tag stops every run, because that is what a note
+about the whole slide turns into when the empty line that kept it apart from the hold goes missing.
 
 ```
 bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --dry-run
@@ -592,15 +593,18 @@ folder. With no `--slide` or `--all` it voices the main slides.
   nothing for it and rebuilds its entry, on every slide, in the run or not. The sentence starts come from the speech
   cache when it holds that take; otherwise they are estimated from the mp3's length, and the run says so: restoring
   `manifest.json` from git brings the measured ones back. To voice such a clip again, move its mp3 out of the folder.
-- **Changed words.** A manifest entry stands only for the text it was made from. When a hold's words change, the next
-  run drops its entry, whichever slides it voices, and names it: the hold is silent until it is voiced again, and old
-  audio never plays for new words. An entry whose mp3 is gone from the folder is dropped and named the same way. mp3s
-  the manifest no longer names move to `<deck dir>/cache/narration-old/`, so the project's repo does not grow with
-  every re-voice.
-- **Changed voice or processing.** A new voice, new voice settings or new processing renames every clip, so every
-  entry is stale at once: a `--slide` run then drops the entries of all the other slides and moves their mp3s aside,
-  and those slides are silent until they are voiced too. Run `--dry-run` first; it lists them. Going back to the
-  earlier voice or processing remakes those clips without sending anything to the voice only while
+- **Changed words.** A manifest entry stands only for the text it was made from. When a hold's words change, a run
+  that voices its slide makes the clip again from the new words; a run of other slides drops its entry and names it,
+  and the hold is silent until it is voiced. Either way old audio never plays for new words. An entry whose mp3 is
+  gone from the folder is dropped and named the same way. mp3s the manifest no longer names move to
+  `<deck dir>/cache/narration-old/`, so the project's repo does not grow with every re-voice.
+- **Changed voice or processing.** A new voice, new voice settings or new processing renames every clip. The slides a
+  run voices get clips in today's voice and processing. On the other slides, a clip whose words are unchanged keeps
+  its mp3 and entry from the earlier settings (each entry records a hash of the words sent, `sent`, to tell); the run
+  lists these clips, as does `--dry-run`, and the listen page marks them. They stay that way until their slides are
+  voiced: by `--slide`, by a run without it (the main slides) or by `--all`. An entry with no `sent` (made before
+  narrate recorded it) cannot show its words are unchanged, so a run of other slides drops it like changed words.
+  Going back to the earlier voice or processing remakes clips without sending anything to the voice only while
   `<deck dir>/cache/tts` still holds that speech.
 - **Keys.** An `elevenlabs` or `gemini` voice reads its key from `credential/` (or `ANIMTOOL_CREDENTIAL_DIR`) only when
   a run has something to send, and for `--quota`; without one the run stops before anything is made and names the

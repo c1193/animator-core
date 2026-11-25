@@ -7,7 +7,10 @@
 import { CUE, STAGE, TAG, splitNotes } from "../runtime/notes.ts";
 import { say, type Lexicon } from "./lexicon.ts";
 
-/** One piece of speech: a whole hold, or one block of a video hold that its cue lines split. */
+/**
+ * What the voice says in one go, as one mp3: a hold, or, on a video slide whose hold has cue lines, the part of that
+ * hold ahead of the first cue line or the part from one cue line to the next.
+ */
 export interface Clip {
   /** `<slide>/<hold>` for a whole hold; `<slide>/<hold>/<n>` when a video hold is cut at its cue lines, n counting the pieces from 0 (piece 0: any speech ahead of the first cue line) */
   key: string;
@@ -24,9 +27,10 @@ export interface Clip {
 /**
  * One clip as narrated: its mp3 (a file name in the audio folder), its length in seconds, the caption it waits on, and
  * when each written sentence starts in it. `timing: "estimated"`: the voice gave no character times, so the sentence
- * starts are shares of the duration, not measured.
+ * starts are shares of the duration, not measured. `sent`: a short hash of the text the voice was given (narrate.ts
+ * sentHash), so a later run can tell audio of the same words made with other voice settings; older entries lack it.
  */
-export interface ManifestClip { file: string; duration: number; cue?: string; sentences: { t: number; text: string }[]; timing?: "estimated" }
+export interface ManifestClip { file: string; sent?: string; duration: number; cue?: string; sentences: { t: number; text: string }[]; timing?: "estimated" }
 /** Narrated clips by Clip.key. */
 export type Manifest = Record<string, ManifestClip>;
 
