@@ -557,8 +557,8 @@ slides:
 | `voice` | a yaml file (`provider`, `model`, `voice`, optional `style` and `options`), or the same mapping inline. Providers: `elevenlabs`, `gemini`, `fake` (a test tone: no key, no cost). A real voice's file belongs to the project, never to core |
 | `lexicon` | a yaml file: written term → `{ say, why, try }`. The voice gets `say` wherever the term stands as a whole word; the screen and the notes keep the term. Not the video pipeline's `lexicon.yaml` |
 | `rules` | the deck's script-checker rules (yaml) |
-| `audio` | the clips' folder (default `narration/<lang>`) |
-| `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames, and so re-voices, every clip |
+| `audio` | the clips' folder (default `narration/<lang>`). It belongs to `anim deck narrate` alone: any mp3 in it named like a clip (ending in `-` and 8 hex digits) that the manifest does not name is moved to `<deck dir>/cache/narration-old/` |
+| `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames every clip, so each is made again (sent to the voice again when the speech cache no longer has it) |
 | `charsPerSec` | speech rate for timing a script before any audio exists (default: the language's estimate; measure the deck's voice and set it) |
 | `port` | the port for presenting the narrated deck (default 4173) |
 
@@ -588,6 +588,11 @@ folder. With no `--slide` or `--all` it voices the main slides.
   run drops its entry, whichever slides it voices, and names it: the hold is silent until it is voiced again, and old
   audio never plays for new words. mp3s the manifest no longer names move to `<deck dir>/cache/narration-old/`, so the
   project's repo does not grow with every re-voice.
+- **Changed voice or processing.** A new voice, new voice settings or new processing renames every clip, so every
+  entry is stale at once: a `--slide` run then drops the entries of all the other slides and moves their mp3s aside,
+  and those slides are silent until they are voiced too. Run `--dry-run` first; it lists them. Going back to the
+  earlier voice or processing remakes those clips without sending anything to the voice only while
+  `<deck dir>/cache/tts` still holds that speech.
 - **Keys.** An `elevenlabs` or `gemini` voice reads its key from `credential/` (or `ANIMTOOL_CREDENTIAL_DIR`), and only
   when a run has something to send; without one the run stops before anything is made and names the missing file.
 - **Sentence times.** An ElevenLabs voice times each character; `gemini` and `fake` do not, so their sentence starts are

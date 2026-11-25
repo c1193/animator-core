@@ -5,7 +5,7 @@
 // that throws and a fetch that throws, so nothing here can be billed whatever the machine holds.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -237,7 +237,7 @@ describe("a run on the narrated fixture", () => {
     expect(r.out).toContain("to send to the voice (fake): 9 clips");
     expect(r.out).toContain("from the speech cache: 0; approved takes kept: 0");
     expect(r.out).toContain("old clips: 0 mp3");
-    expect(r.out).toContain("lexicon: 2 terms; 1 of these clips have a word swapped");
+    expect(r.out).toContain("lexicon: 2 terms, swapping a word in 1 clip of this run");
   }, 30_000);
 
   test("a run voices the main slides: hash-named mp3s, a manifest in deck order, estimated starts flagged once, a listen page", async () => {
@@ -293,6 +293,36 @@ describe("a run on the narrated fixture", () => {
     const m = manifestOf(s);
     expect(Object.keys(m)).toEqual([...MAIN, "pump/1"]);
     for (const key of MAIN) expect(m[key]).toEqual(before[key]!);
+  }, 30_000);
+
+  test("a new spelling that the lexicon turns into the same words sent keeps the take, and the manifest shows the new spelling", async () => {
+    const lexicon = join(s.dir, "narration-lexicon.yaml");
+    const lexiconBefore = readFileSync(lexicon, "utf8");
+    const notes = join(s.dir, "notes.th.yaml");
+    const notesBefore = readFileSync(notes, "utf8");
+    // a second written form of the app's name, sent to the voice as the same Thai word
+    writeFileSync(lexicon, `${lexiconBefore.trimEnd()}\nGarden Board:\n  say: การ์เดนบอร์ด\n  why: the app's name written as two words\n`);
+    try {
+      const before = manifestOf(s)["booking/1"]!;
+      expect(before.sentences.map((x) => x.text)).toEqual(["มาดูการจองใน GardenBoard ครับ"]);
+      const respelt = { ...before, sentences: [{ t: before.sentences[0]!.t, text: "มาดูการจองใน Garden Board ครับ" }] };
+
+      // voiced in this run: kept as an approved take, nothing sent, same file and times, the new wording
+      edit(s, "notes.th.yaml", "มาดูการจองใน GardenBoard ครับ", "มาดูการจองใน Garden Board ครับ");
+      const inRun = await narrateWith(s.deck, { slides: ["booking"] }, refuse("fake"));
+      expect(inRun.code).toBe(0);
+      expect(inRun.out).toMatch(/^booking\/1 .*kept \(approved take\)$/m);
+      expect(manifestOf(s)["booking/1"]).toEqual(respelt);
+
+      // outside the run: the entry carried over by a run of another slide takes the wording of today too
+      edit(s, "notes.th.yaml", "มาดูการจองใน Garden Board ครับ", "มาดูการจองใน GardenBoard ครับ");
+      const outside = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+      expect(outside.code).toBe(0);
+      expect(manifestOf(s)["booking/1"]).toEqual(before);
+    } finally {
+      writeFileSync(lexicon, lexiconBefore);
+      writeFileSync(notes, notesBefore);
+    }
   }, 30_000);
 
   test("changed words: the entry goes even outside the run, its mp3 moves to cache/narration-old, and no old take is kept", async () => {
@@ -403,6 +433,107 @@ describe("runs that stop or fail", () => {
     expect(stopped.code).toBe(2);
     expect(stopped.err).toContain("stopped: HTTP 401 from the voice");
     expect(Object.keys(manifestOf(s))).toEqual(["welcome/1"]);
+  }, 60_000);
+
+  test("a manifest that is not a JSON object of clips stops every run with exit 2 and is left as it is; an entry that is not an object is stale", async () => {
+    const path = join(audioOf(s), "manifest.json");
+    mkdirSync(audioOf(s), { recursive: true });
+    const saved = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+    try {
+      for (const [text, says] of [["{ not json", "is not valid JSON"], ["null", "it holds null"], ["[]", "it holds a list"], ["7", "it holds a number"]] as const) {
+        writeFileSync(path, text);
+        for (const opts of [{ dryRun: true }, { slides: ["welcome"] }]) {
+          const r = await narrateWith(s.deck, opts, refuse("fake"));
+          expect(r.code).toBe(2);
+          expect(r.err).toContain(says);
+          expect(r.err).toContain("move it aside and run again");
+          expect(readFileSync(path, "utf8")).toBe(text);
+        }
+      }
+      writeFileSync(path, JSON.stringify({ "welcome/1": null }));
+      const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+      expect(dry.code).toBe(0);
+      expect(dry.out).toMatch(/^welcome\/1 +\d+ chars  speech cached · manifest stale$/m);
+    } finally {
+      if (saved === undefined) rmSync(path, { force: true });
+      else writeFileSync(path, saved);
+    }
+  }, 30_000);
+});
+
+describe("an ElevenLabs voice with a stand-in key, account and voice", () => {
+  // A credential folder holding a made-up key, a fetch that answers the account request and nothing else, and the
+  // fake tone under the elevenlabs name: what a paying run reports, with nothing leaving the machine.
+  const KEY = "stand-in-key-for-tests";
+  let s: Staged;
+  let keys: string;
+  beforeAll(async () => {
+    s = await stageNarrated();
+    edit(s, "deck.yaml", "voice: voice.yaml", "voice: { provider: elevenlabs, model: test-model, voice: test-voice }");
+    keys = mkdtempSync(join(tmpdir(), "narrate-stand-in-key-"));
+    writeFileSync(join(keys, ".elevenlabs"), `API_KEY=${KEY}\n`);
+  });
+  afterAll(() => {
+    s?.dispose();
+    if (keys) rmSync(keys, { recursive: true, force: true });
+  });
+
+  /** An account whose count goes up 500 characters with every read; `status` other than 200 refuses the read. */
+  function account(status = 200) {
+    const reads: string[] = [];
+    const f = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (!u.endsWith("/user/subscription")) throw new Error(`no request but the account read may leave this test: ${u}`);
+      expect(new Headers(init?.headers).get("xi-api-key")).toBe(KEY);
+      reads.push(u);
+      if (status !== 200) return new Response("busy", { status });
+      return Response.json({ character_count: 1000 + 500 * reads.length, character_limit: 100_000 });
+    }) as unknown as typeof fetch;
+    return { reads, fetch: f };
+  }
+  const tone = () => spy({ ...createFakeProvider(), name: "elevenlabs" });
+  const narrateAs = (opts: NarrateOptions, provider: TtsProvider, f: typeof fetch) => narrateWith(s.deck, opts, provider, { credentialDir: keys, fetch: f });
+
+  test("--quota prints the account's characters and does nothing else", async () => {
+    const acc = account();
+    const v = tone();
+    const r = await narrateAs({ quota: true }, v.provider, acc.fetch);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("ElevenLabs: 1,500 characters spent of 100,000 in this billing period");
+    expect(acc.reads).toHaveLength(1);
+    expect(v.calls).toEqual([]);
+    expect(existsSync(join(s.dir, "narration"))).toBe(false);
+  });
+
+  test("an account that cannot be read before the run stops it: exit 2, nothing sent or made, the key not shown", async () => {
+    const acc = account(503);
+    const v = tone();
+    const r = await narrateAs({}, v.provider, acc.fetch);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("anim deck narrate: the account could not be read before the run: ElevenLabs account: HTTP 503");
+    expect(r.err).toContain("Nothing was sent or made.");
+    expect(`${r.out}\n${r.err}`).not.toContain(KEY);
+    expect(v.calls).toEqual([]);
+    expect(existsSync(join(s.dir, "narration"))).toBe(false);
+    expect(existsSync(join(s.dir, "cache"))).toBe(false);
+  });
+
+  test("a run with clips to send reads the account before and after it; a run with none reads nothing", async () => {
+    const acc = account();
+    const v = tone();
+    const r = await narrateAs({}, v.provider, acc.fetch);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(9);
+    expect(acc.reads).toHaveLength(2);
+    expect(r.out).toMatch(/^read before the run: ElevenLabs: 1,500 characters spent of 100,000 in this billing period; 9 clips \([\d,]+ characters\) to send$/m);
+    expect(r.out).toContain("read after the run: ElevenLabs: 2,000 characters spent of 100,000 in this billing period");
+    expect(`${r.out}\n${r.err}`).not.toContain(KEY);
+
+    const again = account();
+    const rerun = await narrateAs({}, refuse("elevenlabs"), again.fetch);
+    expect(rerun.code).toBe(0);
+    expect(again.reads).toEqual([]);
+    expect(rerun.out).not.toContain("read before the run");
   }, 60_000);
 });
 
