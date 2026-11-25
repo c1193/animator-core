@@ -1,0 +1,4 @@
+# The narrated fixture's voice: the fake provider, a 440 Hz tone of 80 ms per grapheme. No key, no cost.
+provider: fake
+model: fake-tone
+voice: tone

@@ -98,6 +98,8 @@ export interface DeckData {
   lang: string;
   /** the languages of the notes besides `lang`'s (meta.notes), in order; absent when there are none */
   notesLangs?: string[];
+  /** set when the deck is narrated (meta.narration): the language of its script; absent otherwise */
+  narration?: { lang: string };
   brand?: { logo?: ImageRef; footer?: string };
   slides: SlideData[];          // main slides first, then appendix slides
   segments: Record<string, string[]>;

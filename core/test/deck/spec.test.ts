@@ -449,6 +449,75 @@ slides:
   });
 });
 
+test("meta.narration: lang is meta.lang or a language of meta.notes; files resolve against the deck folder, audio even when absent", async () => {
+  const deck = (narration: string, notes = "") => `meta: { title: T, aspect: "16:9", lang: en${notes}, narration: ${narration} }
+slides:
+  - { id: a, layout: statement, text: Hi, notes: "Hold 1: [calm] Hi." }
+`;
+  await inTemp({
+    "own.yaml": deck("{ lang: en }"),
+    "full.yaml": deck(
+      "{ lang: th, voice: voice/v.yaml, lexicon: lex.yaml, rules: rules.yaml, audio: sound/th, processing: { lufs: -18, head: 0.1 }, charsPerSec: 11.5, port: 5000 }",
+      ", notes: { th: notes.th.yaml }",
+    ),
+    "inline.yaml": deck("{ lang: en, voice: { provider: fake, model: fake-tone, voice: tone }, audio: /abs/audio }"),
+    "nulls.yaml": deck("{ lang: en, voice: null, port: null }"),
+    "notes.th.yaml": "a: \"Hold 1: [calm] สวัสดี\"\n",
+    "voice/v.yaml": "provider: fake\nmodel: fake-tone\nvoice: tone\n",
+    "lex.yaml": "# none yet\n",
+    "rules.yaml": "# none yet\n",
+  }, async (tmp) => {
+    expect((await loadDeck(join(tmp, "own.yaml"))).spec.meta.narration).toEqual({ lang: "en" });
+    expect((await loadDeck(join(tmp, "full.yaml"))).spec.meta.narration).toEqual({
+      lang: "th", voice: join(tmp, "voice/v.yaml"), lexicon: join(tmp, "lex.yaml"), rules: join(tmp, "rules.yaml"),
+      audio: join(tmp, "sound/th"), processing: { lufs: -18, head: 0.1 }, charsPerSec: 11.5, port: 5000,
+    });
+    // an inline voice is kept for the narration config to check; an absolute audio path stays
+    expect((await loadDeck(join(tmp, "inline.yaml"))).spec.meta.narration).toEqual({
+      lang: "en", voice: { provider: "fake", model: "fake-tone", voice: "tone" }, audio: "/abs/audio",
+    });
+    // an empty optional field counts as absent
+    expect((await loadDeck(join(tmp, "nulls.yaml"))).spec.meta.narration).toEqual({ lang: "en" });
+    // a deck without it has none
+    expect((await loadDeck(join(F, "basic/deck.yaml"))).spec.meta).not.toHaveProperty("narration");
+  });
+});
+
+test("meta.narration errors are located DeckSpecErrors", async () => {
+  const deck = (narration: string, notes = "") => `meta: { title: T, aspect: "16:9", lang: en${notes}, narration: ${narration} }
+slides:
+  - { id: a, layout: statement, text: Hi }
+`;
+  const th = ", notes: { th: notes.th.yaml }";
+  const cases: [string, string, RegExp][] = [
+    ["scalar", deck("th"), /meta\.narration must be a mapping with lang \(and voice, lexicon, rules, audio, processing, charsPerSec, port\), got "th"/],
+    ["nolang", deck("{ voice: v.yaml }"), /meta\.narration\.lang is required/],
+    ["code", deck("{ lang: Thai }"), /meta\.narration\.lang: "Thai" is not a language code/],
+    ["nonotes", deck("{ lang: th }"), /meta\.narration\.lang: "th" is neither meta\.lang \(en\) nor a language of meta\.notes \(none\)/],
+    ["other", deck("{ lang: fr }", th), /meta\.narration\.lang: "fr" is neither meta\.lang \(en\) nor a language of meta\.notes \(th\)/],
+    ["unknown", deck("{ lang: en, speed: 2 }"), /meta\.narration: unknown field "speed" \(allowed: lang, voice, lexicon, rules, audio, processing, charsPerSec, port\)/],
+    ["voicefile", deck("{ lang: en, voice: none.yaml }"), /meta\.narration\.voice: file not found: .*none\.yaml/],
+    ["voicenum", deck("{ lang: en, voice: 3 }"), /meta\.narration\.voice must be a voice file \(voice\.yaml\) or a mapping \{ provider, model, voice \}, got 3/],
+    ["lexicon", deck("{ lang: en, lexicon: none.yaml }"), /meta\.narration\.lexicon: file not found: .*none\.yaml/],
+    ["rules", deck("{ lang: en, rules: none.yaml }"), /meta\.narration\.rules: file not found: .*none\.yaml/],
+    ["audio", deck("{ lang: en, audio: 5 }"), /meta\.narration\.audio must be text, got 5/],
+    ["procscalar", deck("{ lang: en, processing: loud }"), /meta\.narration\.processing must be a mapping with lufs, peak and\/or head, got "loud"/],
+    ["lufs", deck("{ lang: en, processing: { lufs: 3 } }"), /meta\.narration\.processing\.lufs must be a loudness in LUFS below 0, got 3/],
+    ["peak", deck("{ lang: en, processing: { peak: 1 } }"), /meta\.narration\.processing\.peak must be a peak in dBFS at most 0, got 1/],
+    ["head", deck("{ lang: en, processing: { head: -0.1 } }"), /meta\.narration\.processing\.head must be seconds of silence from 0 to 2, got -0\.1/],
+    ["gain", deck("{ lang: en, processing: { gain: 1 } }"), /meta\.narration\.processing: unknown field "gain"/],
+    ["cps", deck("{ lang: en, charsPerSec: 0 }"), /meta\.narration\.charsPerSec must be a number > 0, got 0/],
+    ["port", deck("{ lang: en, port: 70000 }"), /meta\.narration\.port must be a port number from 0 to 65535, got 70000/],
+  ];
+  await inTemp({ ...Object.fromEntries(cases.map(([name, yaml]) => [`${name}.yaml`, yaml])), "notes.th.yaml": "a: \"Hold 1: [calm] สวัสดี\"\n" }, async (tmp) => {
+    for (const [name, , re] of cases) {
+      const err = await loadDeck(join(tmp, `${name}.yaml`)).then(() => "loaded", (e: unknown) => e);
+      expect(err).toBeInstanceOf(DeckSpecError);
+      expect([name, (err as Error).message]).toEqual([name, expect.stringMatching(new RegExp(`^deck\\.yaml: ${re.source}`))]);
+    }
+  });
+});
+
 test("meta.runtime: the deck's own browser module, relative to the deck folder; it must exist", async () => {
   const deck = (runtime: string) => `meta: { title: T, aspect: "16:9", lang: en, runtime: ${runtime} }
 slides:

@@ -1,0 +1,44 @@
+# The Thai notes of the narrated fixture (deck.yaml beside this file), which are also its narration script. Invented
+# text, for tests only. Each "Hold N" paragraph is what the voice reads at that hold: every spoken line starts with a
+# [tag] (lower-case English, never shown, never spoken), a line wholly in round brackets is a stage direction (shown
+# dimmed, never spoken), and on the video slide a cue line "(▸ caption)" ties the lines below it to that caption.
+# Any other paragraph (ห้ามพูด: …, อ้างอิง: …) is about the whole slide: shown, never voiced.
+# Figures and record ids are the English notes' own (40, B-12), written with the digits 0-9.
+
+welcome: |-
+  Hold 1: [warm] สวัสดีครับ 40 แปลงใช้ก๊อกเดียวกัน
+  [calm] มาดูว่าเราแบ่งกันยังไง
+  (ยิ้ม แล้วรอให้ทุกคนนั่งลง)
+
+rota: |-
+  Hold 1 (slots): [calm] ทั้ง 40 แปลงมีช่วงรดน้ำของตัวเอง
+  (ชี้ที่ข้อแรก)
+
+  Hold 2 (weekly): [plain] ช่วงเวลาเลื่อนทุกสัปดาห์
+  [warm] ไม่มีใครติดช่วงแดดแรง
+
+  Hold 3 (board): [plain] กระดานข้างประตูบอกไว้แล้ว
+
+  ห้ามพูด: ชื่อคนที่ขอให้เปลี่ยน
+
+booking: |-
+  Hold 1: [warm] มาดูการจองใน GardenBoard ครับ
+  (รอให้คลิปขึ้นภาพแรก)
+
+  Hold 2: [plain] เริ่มจากตาราง
+  (▸ Pick a free slot)
+  [calm] เลือกช่วงที่ว่าง
+  (▸ The board shows it at once)
+  [warm] กระดานขึ้นทันที
+
+  ห้ามพูด: ราคาของแอป
+
+thanks: |-
+  Hold 1: [warm] ขอบคุณที่ฟังครับ
+
+pump: |-
+  Hold 1: [plain] ปั๊มน้ำข้างแปลง B-12 ใช้ไฟราว 40 kWh ต่อเดือน
+
+  อ้างอิง: บิลค่าไฟของเดือนที่แล้ว
+
+  ห้ามพูด: ชื่อคนที่ดูแลปั๊ม

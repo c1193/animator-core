@@ -33,6 +33,29 @@ export interface SlideSpec {
  * (`scene`, exporting mount(root, ctx)), exactly one of them. `size` is its share of the content width.
  */
 export interface ArtSpec { src?: string; scene?: string; side: "right" | "left"; size: number }
+/**
+ * meta.narration: the deck is narrated, in `lang`. Paths are absolute after loading. The script is the notes in
+ * `lang`: the meta.notes file of that language, or the slides' own notes when `lang` is meta.lang.
+ * narration/config.ts turns this into the settings the tools use (defaults, the voice read and checked).
+ */
+export interface NarrationSpec {
+  /** meta.lang, or a language of meta.notes */
+  lang: string;
+  /** a voice file (yaml) or an inline voice mapping, checked by narration/config.ts; absent: the fake voice */
+  voice?: string | Record<string, unknown>;
+  /** the pronunciation lexicon (yaml, whole words); never the video pipeline's lexicon.yaml */
+  lexicon?: string;
+  /** the deck's script-checker rules (yaml) */
+  rules?: string;
+  /** the folder of the clips, their manifest and the listen page; it may not exist yet */
+  audio?: string;
+  /** loudness (LUFS), peak (dBFS) and lead-in silence (s) of each clip */
+  processing?: { lufs?: number; peak?: number; head?: number };
+  /** speech rate for timing a script before audio exists, in spoken characters per second */
+  charsPerSec?: number;
+  /** the port a presenting server listens on */
+  port?: number;
+}
 export interface DeckSpec {
   /**
    * notes: a second language's notes file (absolute after loading), by language. runtime: the deck's own browser
@@ -40,7 +63,7 @@ export interface DeckSpec {
    */
   meta: {
     title: string; aspect: "16:9"; lang: string; theme?: string; brand?: { logo?: string; footer?: string }; notes?: Record<string, string>;
-    runtime?: string;
+    runtime?: string; narration?: NarrationSpec;
   };
   slides: SlideSpec[];            // main then appendix
 }
@@ -466,7 +489,7 @@ function metaFile(v: unknown, at: string, dir: string): string {
 function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
   if (!isObj(raw)) fail(`meta is required: a mapping with title, aspect and lang, got ${show(raw)}`);
   const m = raw as Rec;
-  unknownKeys(m, ["title", "aspect", "lang", "theme", "brand", "notes", "runtime"], "meta", fail);
+  unknownKeys(m, ["title", "aspect", "lang", "theme", "brand", "notes", "runtime", "narration"], "meta", fail);
   text(m.title, "meta.title", fail);
   if (m.aspect !== "16:9") fail(`meta.aspect must be "16:9" (the one stage size, 1920×1080), got ${show(m.aspect)}`);
   text(m.lang, "meta.lang", fail);
@@ -510,7 +533,56 @@ function loadMeta(raw: unknown, dir: string): DeckSpec["meta"] {
     meta.notes = notes;
   }
   if (!absent(m.runtime)) meta.runtime = metaFile(m.runtime, "meta.runtime", dir);
+  // after meta.notes: the narration's language is meta.lang or one of those
+  if (!absent(m.narration)) meta.narration = loadNarrationMeta(m.narration, meta, dir);
   return meta;
+}
+
+/** A voice: a path to a voice file, or a mapping that narration/config.ts checks field by field. */
+const voiceRef: Check = (v, at, bad) => {
+  if (typeof v === "string") return text(v, at, bad);
+  if (!isObj(v)) bad(`${at} must be a voice file (voice.yaml) or a mapping { provider, model, voice }, got ${show(v)}`);
+};
+const processingFields = obj({}, {
+  lufs: number((n) => n < 0, "a loudness in LUFS below 0"),
+  peak: number((n) => n <= 0, "a peak in dBFS at most 0"),
+  head: number((n) => n >= 0 && n <= 2, "seconds of silence from 0 to 2"),
+});
+const processing: Check = (v, at, bad) => {
+  if (!isObj(v)) bad(`${at} must be a mapping with lufs, peak and/or head, got ${show(v)}`);
+  processingFields(v, at, bad);
+};
+const NARRATION_OPT: Record<string, Check> = {
+  voice: voiceRef, lexicon: text, rules: text, audio: text, processing,
+  charsPerSec: positive,
+  port: number((n) => Number.isInteger(n) && n >= 0 && n <= 65535, "a port number from 0 to 65535"),
+};
+
+/**
+ * meta.narration: `lang` is required and must be meta.lang (the script is then the slides' own notes) or a language of
+ * meta.notes (the script is that file). voice (a file), lexicon and rules must exist; audio is a folder that a narrate
+ * run creates, so it is only resolved. An inline voice is kept as given for narration/config.ts to check.
+ */
+function loadNarrationMeta(raw: unknown, meta: DeckSpec["meta"], dir: string): NarrationSpec {
+  const at = "meta.narration";
+  if (!isObj(raw)) fail(`${at} must be a mapping with lang (and ${Object.keys(NARRATION_OPT).join(", ")}), got ${show(raw)}`);
+  const o = raw as Rec;
+  obj({ lang: text }, NARRATION_OPT)(o, at, fail);
+  const lang = o.lang as string;
+  const second = Object.keys(meta.notes ?? {});
+  if (lang !== meta.lang && !second.includes(lang)) {
+    if (!LANG.test(lang)) fail(`${at}.lang: "${lang}" is not a language code (en, th, zh-Hant)`);
+    fail(`${at}.lang: "${lang}" is neither meta.lang (${meta.lang}) nor a language of meta.notes (${second.join(", ") || "none"}): the script is the notes in that language`);
+  }
+  const out: NarrationSpec = { lang };
+  if (o.voice !== undefined) out.voice = typeof o.voice === "string" ? metaFile(o.voice, `${at}.voice`, dir) : { ...(o.voice as Rec) };
+  if (o.lexicon !== undefined) out.lexicon = metaFile(o.lexicon, `${at}.lexicon`, dir);
+  if (o.rules !== undefined) out.rules = metaFile(o.rules, `${at}.rules`, dir);
+  if (o.audio !== undefined) out.audio = resolve(dir, o.audio as string);
+  if (o.processing !== undefined) out.processing = { ...(o.processing as NonNullable<NarrationSpec["processing"]>) };
+  if (o.charsPerSec !== undefined) out.charsPerSec = o.charsPerSec as number;
+  if (o.port !== undefined) out.port = o.port as number;
+  return out;
 }
 
 /** A language code for meta.notes: the lang attribute of the notes shown in it. */

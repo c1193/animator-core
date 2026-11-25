@@ -1,0 +1,10 @@
+# The narrated fixture's pronunciation lexicon: a written term (whole words only), what the voice is sent in its place,
+# the reason, and spellings already heard and set aside (try). Not the video pipeline's lexicon.yaml, which has
+# another shape. Invented entries.
+GardenBoard:
+  say: การ์เดนบอร์ด
+  why: the app's name, said as one Thai word so the voice does not spell it out
+kWh:
+  say: กิโลวัตต์ชั่วโมง
+  why: a unit the voice would otherwise read letter by letter
+  try: [กิโลวัตต์]

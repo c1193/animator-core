@@ -1,0 +1,12 @@
+# The narrated fixture's script-checker rules: patterns the script must not hold, the record-id shapes that are
+# compared like numbers between the script and the slides' own notes, and what that comparison leaves out. Invented.
+forbidden:
+  - { re: "\\bTODO\\b", why: a placeholder left in }
+ids: ["\\b[A-Z]-\\d{2}\\b"]
+parity:
+  # lines of the slides' own notes that are not speech
+  skipSource: ["^(Reference only|If asked)\\b"]
+  # tokens of the slides' own notes the script may leave out
+  skip: []
+  # how the script may say a token of the slides' own notes ({ "<token>": "<spoken form>" })
+  sayAs: {}

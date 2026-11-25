@@ -1,0 +1,83 @@
+# The narrated fixture: an invented talk about how a community garden shares its water, four main slides and one in
+# the appendix. The slides' own notes are English; the narration script is the Thai notes (notes.th.yaml), voiced by
+# the fake provider (voice.yaml), so tests pay nothing and need no key. Every text here and beside it is invented.
+# Tests never load this folder in place: core/test/deck/narration/stage.ts copies it into a temporary folder and
+# writes clip.mp4 there (6 s of numbered frames, makeNumberedClip in core/test/deck/helpers-video.ts). The video
+# slide cannot load without it. .gitignore keeps a stray clip.mp4 and narration/ (the audio a narrate run writes)
+# out of git.
+# Holds: welcome 1, rota 3 (build: each, one per item), booking 2 (the hold on the clip's first frame, then the
+# clip's end), thanks 1; in the appendix, pump 1. The Thai script has the same "Hold N" paragraphs, labels and
+# figures as the English notes. booking's second hold has a lead and one block per caption: its cue lines are the
+# captions of the marks, character for character. The captions are 2.5 s apart, the first 1 s in, each with a spot.
+# The Thai lines are kept short: the fake voice gives the main slides' nine clips about 25 s of tone in all (80 ms
+# per grapheme, tags included, plus 0.3 s each), so a run through the whole deck stays well under a minute.
+meta:
+  title: Narrated fixture
+  aspect: "16:9"
+  lang: en
+  notes: { th: notes.th.yaml }
+  narration:
+    lang: th
+    voice: voice.yaml
+    lexicon: narration-lexicon.yaml
+    rules: script-rules.yaml
+
+slides:
+  - id: welcome
+    layout: statement
+    text: One tap for 40 plots
+    sub: How the garden shares its water
+    notes: |-
+      Hold 1: Welcome. Our 40 plots share one tap, and this is how we take turns.
+
+  - id: rota
+    layout: bullets
+    title: The watering rota
+    build: each
+    items:
+      - Every plot has its own watering slot
+      - The slots move on by one each week
+      - The board by the gate shows this week
+    notes: |-
+      Hold 1 (slots): Each of the 40 plots has its own slot to water.
+
+      Hold 2 (weekly): Every week the slots move on by one, so nobody keeps the hottest hour.
+
+      Hold 3 (board): The board by the gate shows the slots for this week.
+
+      Do not say: who asked for the change.
+
+  - id: booking
+    layout: video
+    title: Booking a slot
+    src: clip.mp4
+    marks:
+      - { t: 0, hold: true }
+      - { t: 1, spot: { x: 400, y: 440, w: 560, h: 260 }, caption: Pick a free slot }
+      - { t: 3.5, spot: { x: 960, y: 440, w: 560, h: 260 }, caption: The board shows it at once }
+    notes: |-
+      Hold 1: This is how a plot holder books a slot in GardenBoard.
+
+      Hold 2: We start from this week's table.
+      (▸ Pick a free slot)
+      Pick one slot that is still free.
+      (▸ The board shows it at once)
+      The board shows the booking at once.
+
+  - id: thanks
+    layout: end
+    title: Thank you
+    lines: [Questions are welcome]
+    notes: |-
+      Hold 1: Thank you for listening.
+
+appendix:
+  - id: pump
+    layout: statement
+    text: The pump uses about 40 kWh a month
+    notes: |-
+      Hold 1: The pump by plot B-12 uses about 40 kWh a month.
+
+      Reference only: last month's electricity bill.
+
+      Do not say: who looks after the pump.

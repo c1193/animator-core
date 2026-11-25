@@ -74,14 +74,21 @@ export function slideNotesWarnings(id: string, notes: string | undefined, alt: R
 /** One piece of a notes text read as a narration script (noteMarks). */
 export interface NoteMark { kind: "say" | "tag" | "stage" | "cue"; text: string }
 
-/** A delivery direction for a voice, in lower-case English: never shown, never spoken. */
-const TAG = /(\[[a-z][a-z ,'-]*\])/;
+/**
+ * A delivery direction for a voice, in lower-case English: never shown, never spoken. One capture group (the tag) and
+ * no `g` flag, so `split` keeps the tags and `test` has no state; a caller that walks every tag builds its own global
+ * copy from `TAG.source`.
+ */
+export const TAG = /(\[[a-z][a-z ,'-]*\])/;
 /** Each tag with the spaces after it (global: for replace only, never for test). */
 const TAGS = new RegExp(`${TAG.source}[ \\t]*`, "g");
-/** A line wholly in round brackets: a stage direction for the speaker, never spoken. */
-const STAGE = /^\(.*\)$/;
-/** A line "(▸ caption)": on a video slide, the lines after it are spoken while the clip waits on that caption. */
-const CUE = /^\(▸ .*\)$/;
+/** A line wholly in round brackets: a stage direction for the speaker, never spoken. Test a trimmed line. */
+export const STAGE = /^\(.*\)$/;
+/**
+ * A line "(▸ caption)": on a video slide, the lines after it are spoken while the clip waits on that caption. Test a
+ * trimmed line; the caption is the line less its first three characters and its last.
+ */
+export const CUE = /^\(▸ .*\)$/;
 
 /**
  * The marks of a notes text read as a narration script, in order: each `[tag]`, each stage line and each cue line
