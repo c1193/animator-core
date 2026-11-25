@@ -1,0 +1,454 @@
+// anim deck narrate (core/src/deck/narration/narrate.ts), offline and free: clip names, sentence times,
+// the loudness pass, the failure rules of a run, the listen page, and runs on temporary copies of the narrated fixture
+// (core/test/deck/narration/stage.ts) voiced by the fake provider, a tone. Wherever a run could reach a voice, the
+// provider is a spy; the tests that give a deck a voice with a key also give an empty credential folder, a provider
+// that throws and a fetch that throws, so nothing here can be billed whatever the machine holds.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run } from "../../src/audio/probe.ts";
+import { FAKE_VOICE, loadNarration, narrationClips, NARRATION_DEFAULTS, type Narration } from "../../src/deck/narration/config.ts";
+import {
+  audioHash, decodedSeconds, encode, fileName, listenHtml, loudness, makeAll, narrate, OLD_CLIPS, processKey, sentenceTimes,
+  spokenChars, type NarrateIo, type NarrateOptions, type Processing,
+} from "../../src/deck/narration/narrate.ts";
+import { clips, type Clip, type Manifest } from "../../src/deck/narration/script.ts";
+import { loadDeck } from "../../src/deck/spec.ts";
+import { cacheKey } from "../../src/tts/cache.ts";
+import { createFakeProvider } from "../../src/tts/fake.ts";
+import type { TtsProvider } from "../../src/tts/types.ts";
+import { stageNarrated, type Staged } from "./narration/stage.ts";
+
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url)); // animationTool root
+const P: Processing = { ...NARRATION_DEFAULTS.processing };
+/** The processing key under the default processing, as clip names have always hashed it. */
+const PROCESS_DEFAULT = '{"LUFS":-16,"PEAK_DB":-1.5,"HEAD":0.06,"ENCODE":["-ar","44100","-ac","1","-c:a","libmp3lame","-b:a","128k"],"v":1}';
+/** The fixture's main clips, in deck order (the appendix slide pump is voiced only when asked). */
+const MAIN = ["welcome/1", "rota/1", "rota/2", "rota/3", "booking/1", "booking/2/0", "booking/2/1", "booking/2/2", "thanks/1"];
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+
+/** An empty credential folder for the whole file: no key can be found in it. */
+const NO_KEYS = mkdtempSync(join(tmpdir(), "narrate-no-keys-"));
+afterAll(() => rmSync(NO_KEYS, { recursive: true, force: true }));
+/** A fetch that refuses every request. */
+const noFetch = (async () => {
+  throw new Error("no request may leave this test");
+}) as unknown as typeof fetch;
+/** A provider that must never be asked. */
+const refuse = (name: TtsProvider["name"]): TtsProvider => ({
+  name,
+  synthesize: async () => {
+    throw new Error("the voice must not be called");
+  },
+});
+
+/** The fake provider behind a counter of the texts it was asked to say. */
+function spy(inner: TtsProvider = createFakeProvider()) {
+  const calls: string[] = [];
+  const provider: TtsProvider = {
+    name: inner.name,
+    synthesize: (text, voice) => {
+      calls.push(text);
+      return inner.synthesize(text, voice);
+    },
+  };
+  return { calls, provider };
+}
+
+/** narrate() with its lines collected, the given provider, no keys and no network. */
+async function narrateWith(deck: string, opts: NarrateOptions, provider: TtsProvider, extra: Partial<NarrateIo> = {}) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await narrate(deck, opts, { out: (l) => out.push(l), err: (l) => err.push(l), provider, credentialDir: NO_KEYS, fetch: noFetch, ...extra });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+const audioOf = (s: Staged) => join(s.dir, "narration/th");
+const manifestOf = (s: Staged) => JSON.parse(readFileSync(join(audioOf(s), "manifest.json"), "utf8")) as Manifest;
+const manifestText = (s: Staged) => readFileSync(join(audioOf(s), "manifest.json"), "utf8");
+async function narrationOf(s: Staged): Promise<{ n: Narration; clips: Clip[] }> {
+  const deck = await loadDeck(s.deck);
+  const n = loadNarration(deck);
+  return { n, clips: narrationClips(deck, n) };
+}
+/** Replaces `from` (which must be there) in a file of the staged copy. */
+function edit(s: Staged, file: string, from: string, to: string) {
+  const path = join(s.dir, file);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(from);
+  writeFileSync(path, text.replace(from, to));
+}
+
+describe("clip names", () => {
+  test("the processing key under the default processing is the one clip names have always hashed", () => {
+    expect(processKey(P)).toBe(PROCESS_DEFAULT);
+    expect(processKey({ ...P, head: 0.1 })).not.toBe(PROCESS_DEFAULT);
+  });
+
+  test("a name hashes the cache key of the text sent with the processing key; slide, hold and block lead it", () => {
+    const [whole, lead, block] = clips({ v: "Hold 1: [a] หนึ่ง\n\nHold 2: [a] สอง\n(▸ Pick one)\n[b] สาม" }, [{ id: "v", layout: "video" }]);
+    expect([whole!.key, lead!.key, block!.key]).toEqual(["v/1", "v/2/0", "v/2/1"]);
+    const hash = (tts: string) => createHash("sha256").update(`${cacheKey(FAKE_VOICE, tts)}|${PROCESS_DEFAULT}`).digest("hex").slice(0, 8);
+    expect(audioHash(whole!.tts, FAKE_VOICE, P)).toBe(hash(whole!.tts));
+    expect(fileName(whole!, FAKE_VOICE, P)).toBe(`v-h1-${hash(whole!.tts)}.mp3`);
+    expect(fileName(lead!, FAKE_VOICE, P)).toBe(`v-h2-0-${hash(lead!.tts)}.mp3`);
+    expect(fileName(block!, FAKE_VOICE, P)).toBe(`v-h2-1-${hash(block!.tts)}.mp3`);
+    // another voice, or other processing, renames the clip
+    expect(fileName(whole!, { ...FAKE_VOICE, options: { speed: 1.1 } }, P)).not.toBe(fileName(whole!, FAKE_VOICE, P));
+    expect(fileName(whole!, FAKE_VOICE, { ...P, lufs: -14 })).not.toBe(fileName(whole!, FAKE_VOICE, P));
+  });
+
+  test("only the text sent counts: the lexicon renames the clips it changes, and no other", () => {
+    const lx = { GardenBoard: "การ์เดนบอร์ด", kWh: "กิโลวัตต์ชั่วโมง" };
+    const text = { x: "Hold 1: [calm] เลือกช่วงที่ว่าง\n\nHold 2: [warm] จองใน GardenBoard ครับ" };
+    const [plain1, plain2] = clips(text, [{ id: "x" }]);
+    const [lex1, lex2] = clips(text, [{ id: "x" }], lx);
+    expect(fileName(lex1!, FAKE_VOICE, P)).toBe(fileName(plain1!, FAKE_VOICE, P));
+    expect(fileName(lex2!, FAKE_VOICE, P)).not.toBe(fileName(plain2!, FAKE_VOICE, P));
+  });
+});
+
+describe("sentence times", () => {
+  test("a voice that times its characters: a sentence begins where its tag sits in what was sent, after the lead-in; the script's wording is kept", () => {
+    const lx = { GardenBoard: "การ์เดนบอร์ด" };
+    const script = { x: "Hold 1: [warm] จองใน GardenBoard ครับ [calm] เลือกช่วงที่ว่าง" };
+    const [c] = clips(script, [{ id: "x" }], lx);
+    expect(c!.tts).toBe("[warm] จองใน การ์เดนบอร์ด ครับ [calm] เลือกช่วงที่ว่าง");
+    // fake times: each character 0.1 s after the one before it
+    const charTimes = [...c!.tts].map((char, i) => ({ char, start: i * 0.1, end: i * 0.1 + 0.1 }));
+    const at = c!.tts.indexOf("[calm]");
+    expect(sentenceTimes(c!, { ttsText: c!.tts, charTimes, duration: c!.tts.length * 0.1 }, 0.06)).toEqual({
+      sentences: [{ t: 0.06, text: "จองใน GardenBoard ครับ" }, { t: r3(0.06 + at * 0.1), text: "เลือกช่วงที่ว่าง" }],
+      estimated: false,
+    });
+    // speech made from the script's own words (the lexicon not applied) is refused
+    const written = clips(script, [{ id: "x" }])[0]!.tts;
+    expect(() => sentenceTimes(c!, { ttsText: written, charTimes, duration: 9 }, 0.06)).toThrow(/made from a different text/);
+    expect(() => sentenceTimes(c!, { ttsText: c!.tts, charTimes: charTimes.slice(1), duration: 9 }, 0.06)).toThrow(/character times do not line up/);
+  });
+
+  test("without character times each start is the sentence's share of the spoken characters, and is marked estimated", () => {
+    expect(spokenChars("[warm] ab c\n[calm] d")).toBe(4);
+    const [c] = clips({ x: "Hold 1: [a] กขค [b] งจฉชซ" }, [{ id: "x" }]);
+    // 3 of the 8 spoken characters come before the second sentence
+    expect(sentenceTimes(c!, { ttsText: c!.tts, duration: 4 }, 0.06)).toEqual({
+      sentences: [{ t: 0.06, text: "กขค" }, { t: 1.56, text: "งจฉชซ" }],
+      estimated: true,
+    });
+  });
+});
+
+describe("makeAll", () => {
+  const clip = (key: string): Clip => ({ key, slide: key.split("/")[0]!, hold: 1, tts: `[a] ${key}`, sentences: [key] });
+  const list = ["a/1", "a/2", "b/1", "c/1", "c/2", "d/1"].map(clip);
+
+  test("a clip whose make step throws is listed as failed, and every other clip is still made", async () => {
+    const made: string[] = [];
+    const r = await makeAll(list, async (c) => c.key, async (c, a) => {
+      if (c.key === "a/2") throw new Error("a/2: times out of step");
+      if (c.key === "c/1") throw new Error("encoder failed");
+      return a;
+    }, (_c, m) => made.push(m));
+    expect(made.sort()).toEqual(["a/1", "b/1", "c/2", "d/1"]);
+    // in list order, with the clip's own key taken off the front of its message
+    expect(r.failed).toEqual([{ key: "a/2", message: "times out of step" }, { key: "c/1", message: "encoder failed" }]);
+    expect(r.stopped).toBeUndefined();
+  });
+
+  test("a voice that throws stops the run: the clip in flight finishes, no further clip is started", async () => {
+    const asked: string[] = [];
+    const api = new Error("refused by the voice");
+    const r = await makeAll(list, async (c) => {
+      asked.push(c.key);
+      if (c.key === "a/2") throw api;
+      await Bun.sleep(20);
+      return c.key;
+    }, async (_c, a) => a, () => {});
+    expect(asked).toEqual(["a/1", "a/2"]);
+    expect(r.stopped).toEqual({ error: api });
+    expect(r.failed).toEqual([]);
+  });
+});
+
+test("the listen page: every clip in order, escaped, in the script's language, with the voice settings and no voice id", () => {
+  const m: Manifest = {
+    "a/1": { file: "a-h1-0123abcd.mp3", duration: 2.5, sentences: [{ t: 0.06, text: "<b>&\"" }], timing: "estimated" },
+    "b/2/1": { file: "b-h2-1-89abcdef.mp3", duration: 1.25, cue: "Pick <one>", sentences: [{ t: 0.06, text: "สาม" }] },
+  };
+  const voice = { provider: "elevenlabs" as const, model: "model-one", voice: "kept-out-of-the-page", options: { voice_settings: { stability: 0.5 } } };
+  const html = listenHtml(m, { lang: "th", voice, processing: P });
+  expect(html).toContain('<html lang="th">');
+  expect(html).toContain("2 clips");
+  expect(html.indexOf('src="a-h1-0123abcd.mp3"')).toBeLessThan(html.indexOf('src="b-h2-1-89abcdef.mp3"'));
+  expect(html).toContain("&lt;b&gt;&amp;&quot;");
+  expect(html).toContain("waits for: Pick &lt;one&gt;");
+  expect(html).toContain("sentence starts estimated");
+  expect(html).toContain("model model-one");
+  expect(html).toContain("stability");
+  expect(html).toContain("-16 LUFS");
+  expect(html).not.toContain("kept-out-of-the-page");
+  expect(html).not.toContain("<script");
+});
+
+describe("loudness", () => {
+  const dir = mkdtempSync(join(tmpdir(), "narrate-loudness-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("the fake tone is measured, and encode sets it to the target with the head in front", async () => {
+    const wav = join(dir, "tone.wav");
+    writeFileSync(wav, (await createFakeProvider().synthesize("กขคงจฉชซฌญ", FAKE_VOICE)).audio);
+    const mp3 = join(dir, "tone.mp3");
+    const level = await encode(wav, mp3, P);
+    expect(Math.abs(level.out - P.lufs)).toBeLessThanOrEqual(0.3);
+    const out = await loudness(mp3, P);
+    expect(Math.abs(out.i - P.lufs)).toBeLessThanOrEqual(0.3);
+    const seconds = Number((await run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", wav])).stdout);
+    expect(Math.abs((await decodedSeconds(mp3)) - (seconds + P.head))).toBeLessThanOrEqual(0.01);
+  }, 30_000);
+
+  test("silence has no loudness reading", async () => {
+    const wav = join(dir, "silence.wav");
+    await run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "1", wav]);
+    await expect(loudness(wav, P)).rejects.toThrow(/no measurable loudness/);
+  }, 30_000);
+});
+
+describe("a run on the narrated fixture", () => {
+  let s: Staged;
+  beforeAll(async () => {
+    s = await stageNarrated();
+  });
+  afterAll(() => s?.dispose());
+
+  test("a dry run sends nothing, writes nothing, and counts every main clip as new", async () => {
+    const v = spy();
+    const r = await narrateWith(s.deck, { dryRun: true }, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toEqual([]);
+    expect(existsSync(join(s.dir, "narration"))).toBe(false);
+    expect(existsSync(join(s.dir, "cache"))).toBe(false);
+    expect(r.out).toContain("script: 10 clips on 5 slides");
+    for (const key of MAIN) expect(r.out).toMatch(new RegExp(`^${key} +\\d+ chars  NEW · not in manifest$`, "m"));
+    expect(r.out).not.toMatch(/^pump\//m);
+    expect(r.out).toContain("main: 4 slides, 9 clips");
+    expect(r.out).toContain("to send to the voice (fake): 9 clips");
+    expect(r.out).toContain("from the speech cache: 0; approved takes kept: 0");
+    expect(r.out).toContain("old clips: 0 mp3");
+    expect(r.out).toContain("lexicon: 2 terms; 1 of these clips have a word swapped");
+  }, 30_000);
+
+  test("a run voices the main slides: hash-named mp3s, a manifest in deck order, estimated starts flagged once, a listen page", async () => {
+    const v = spy();
+    const r = await narrateWith(s.deck, {}, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(9);
+    const m = manifestOf(s);
+    expect(Object.keys(m)).toEqual(MAIN);
+    const { n, clips: all } = await narrationOf(s);
+    for (const c of all.filter((c) => MAIN.includes(c.key))) {
+      const e = m[c.key]!;
+      expect(e.file).toBe(fileName(c, n.voice, n.processing));
+      expect(existsSync(join(audioOf(s), e.file))).toBe(true);
+      expect(e.timing).toBe("estimated");
+      expect(e.sentences.map((x) => x.text)).toEqual(c.sentences);
+      expect(e.sentences[0]!.t).toBe(0.06);
+      expect(e.cue).toBe(c.cue);
+    }
+    expect(m["booking/2/1"]!.cue).toBe("Pick a free slot");
+    expect(m["booking/2/2"]!.cue).toBe("The board shows it at once");
+    const welcome = join(audioOf(s), m["welcome/1"]!.file);
+    expect(m["welcome/1"]!.duration).toBeCloseTo(await decodedSeconds(welcome), 3);
+    expect(Math.abs((await loudness(welcome, P)).i - P.lufs)).toBeLessThanOrEqual(0.5);
+    // one warning about the estimated starts, however many clips have them
+    const warnings = r.err.split("\n").filter((l) => l.includes("warning"));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("the fake voice gives no character times");
+    const html = readFileSync(join(audioOf(s), "listen.html"), "utf8");
+    expect(html).toContain('<html lang="th">');
+    for (const key of MAIN) expect(html).toContain(`src="${m[key]!.file}"`);
+  }, 60_000);
+
+  test("a rerun with the speech cache gone sends nothing: every clip is an approved take", async () => {
+    rmSync(join(s.dir, "cache"), { recursive: true, force: true });
+    const before = manifestText(s);
+    const dry = await narrateWith(s.deck, { dryRun: true }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    for (const key of MAIN) expect(dry.out).toMatch(new RegExp(`^${key} +\\d+ chars  kept: approved take$`, "m"));
+    expect(dry.out).toContain("to send to the voice (fake): 0 clips, 0 characters; from the speech cache: 0; approved takes kept: 9");
+    const r = await narrateWith(s.deck, {}, refuse("fake"));
+    expect(r.code).toBe(0);
+    expect(r.out.match(/kept \(approved take\)/g)).toHaveLength(9);
+    expect(manifestText(s)).toBe(before);
+  }, 30_000);
+
+  test("--slide voices only those slides and keeps every other slide's entry; the appendix is voiced when asked", async () => {
+    const before = manifestOf(s);
+    const v = spy();
+    const r = await narrateWith(s.deck, { slides: ["pump"] }, v.provider);
+    expect(r.code).toBe(0);
+    expect(v.calls).toHaveLength(1);
+    const m = manifestOf(s);
+    expect(Object.keys(m)).toEqual([...MAIN, "pump/1"]);
+    for (const key of MAIN) expect(m[key]).toEqual(before[key]!);
+  }, 30_000);
+
+  test("changed words: the entry goes even outside the run, its mp3 moves to cache/narration-old, and no old take is kept", async () => {
+    edit(s, "notes.th.yaml", "ขอบคุณที่ฟังครับ", "ขอบคุณทุกคนครับ");
+    const before = manifestText(s);
+    const oldFile = manifestOf(s)["thanks/1"]!.file;
+    const oldDir = join(s.dir, OLD_CLIPS);
+
+    // the dry run says what a run would drop and move, and changes nothing
+    const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("stale outside this run: thanks/1");
+    expect(dry.out).toContain("--slide thanks");
+    expect(dry.out).toContain("old clips: 1 mp3");
+    expect(manifestText(s)).toBe(before);
+    expect(existsSync(oldDir)).toBe(false);
+
+    // a run of another slide drops the stale entry and moves its mp3; nothing is sent (welcome is an approved take)
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    const m = manifestOf(s);
+    expect(m["thanks/1"]).toBeUndefined();
+    expect(Object.keys(m)).toHaveLength(9);
+    expect(existsSync(join(audioOf(s), oldFile))).toBe(false);
+    expect(existsSync(join(oldDir, oldFile))).toBe(true);
+    expect(r.err).toContain("thanks/1");
+    expect(r.err).toContain("--slide thanks");
+
+    // voiced again, the hold gets a new clip of its own
+    const v = spy();
+    expect((await narrateWith(s.deck, { slides: ["thanks"] }, v.provider)).code).toBe(0);
+    expect(v.calls).toHaveLength(1);
+    expect(manifestOf(s)["thanks/1"]!.file).not.toBe(oldFile);
+    expect(Object.keys(manifestOf(s))).toEqual([...MAIN, "pump/1"]);
+  }, 60_000);
+});
+
+describe("runs that stop or fail", () => {
+  let s: Staged;
+  beforeAll(async () => {
+    s = await stageNarrated();
+  });
+  afterAll(() => s?.dispose());
+
+  test("an unknown slide id: exit 2, nothing written", async () => {
+    const r = await narrateWith(s.deck, { slides: ["welcome", "nope"] }, refuse("fake"));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("no slide with the id");
+    expect(r.err).toContain("nope");
+    expect(existsSync(join(s.dir, "narration"))).toBe(false);
+  });
+
+  test("a spoken line with no tag stops every run, a dry run too, with exit 1 and nothing sent", async () => {
+    edit(s, "notes.th.yaml", "[calm] มาดูว่าเราแบ่งกันยังไง", "มาดูว่าเราแบ่งกันยังไง");
+    try {
+      for (const opts of [{ dryRun: true }, {}, { slides: ["thanks"] }]) {
+        const r = await narrateWith(s.deck, opts, refuse("fake"));
+        expect(r.code).toBe(1);
+        expect(r.err).toContain("welcome Hold 1");
+        expect(r.err).toContain("must parse before anything is voiced");
+      }
+      expect(existsSync(join(s.dir, "narration"))).toBe(false);
+    } finally {
+      edit(s, "notes.th.yaml", "มาดูว่าเราแบ่งกันยังไง", "[calm] มาดูว่าเราแบ่งกันยังไง");
+    }
+  });
+
+  test("no key: a voice with something to send stops before anything is made, naming the missing credential", async () => {
+    edit(s, "deck.yaml", "voice: voice.yaml", "voice: { provider: elevenlabs, model: test-model, voice: test-voice }");
+    try {
+      const r = await narrateWith(s.deck, {}, refuse("elevenlabs"));
+      expect(r.code).toBe(2);
+      expect(r.err).toContain(join(NO_KEYS, ".elevenlabs"));
+      expect(r.err).toContain("ANIMTOOL_CREDENTIAL_DIR");
+      expect(r.err).toContain("Nothing was made");
+      expect(existsSync(join(s.dir, "narration"))).toBe(false);
+      expect(existsSync(join(s.dir, "cache"))).toBe(false);
+      // a dry run needs no key
+      const dry = await narrateWith(s.deck, { dryRun: true }, refuse("elevenlabs"));
+      expect(dry.code).toBe(0);
+      expect(dry.out).toContain("to send to the voice (elevenlabs): 9 clips");
+      // nor can the quota be read without one
+      const quota = await narrateWith(s.deck, { quota: true }, refuse("elevenlabs"));
+      expect(quota.code).toBe(2);
+      expect(quota.err).toContain(".elevenlabs");
+    } finally {
+      edit(s, "deck.yaml", "voice: { provider: elevenlabs, model: test-model, voice: test-voice }", "voice: voice.yaml");
+    }
+    const fake = await narrateWith(s.deck, { quota: true }, refuse("fake"));
+    expect(fake.code).toBe(2);
+    expect(fake.err).toContain("--quota reads an ElevenLabs account, and this deck's voice is fake");
+  });
+
+  test("a clip whose speech fails a check gets no entry (exit 1); an error from the voice stops the run (exit 2) and keeps current entries", async () => {
+    // an empty list of character times for one hold: that clip's check fails once its speech is back
+    const fake = createFakeProvider();
+    const badTimes: TtsProvider = {
+      name: "fake",
+      synthesize: async (text, voice) => ({ ...(await fake.synthesize(text, voice)), ...(text.includes("ขอบคุณ") ? { charTimes: [] } : {}) }),
+    };
+    const failed = await narrateWith(s.deck, { slides: ["welcome", "thanks"] }, badTimes);
+    expect(failed.code).toBe(1);
+    expect(failed.err).toContain("thanks/1: the voice's character times do not line up with the text sent");
+    expect(Object.keys(manifestOf(s))).toEqual(["welcome/1"]);
+
+    const broken: TtsProvider = { name: "fake", synthesize: async () => { throw new Error("HTTP 401 from the voice"); } };
+    const stopped = await narrateWith(s.deck, { slides: ["rota"] }, broken);
+    expect(stopped.code).toBe(2);
+    expect(stopped.err).toContain("stopped: HTTP 401 from the voice");
+    expect(Object.keys(manifestOf(s))).toEqual(["welcome/1"]);
+  }, 60_000);
+});
+
+describe("the CLI", () => {
+  let s: Staged;
+  beforeAll(async () => {
+    s = await stageNarrated();
+  });
+  afterAll(() => s?.dispose());
+
+  async function anim(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+    const p = Bun.spawn([process.execPath, "core/src/cli/anim.ts", ...args], {
+      cwd: ROOT, stdout: "pipe", stderr: "pipe", env: { ...process.env, ANIMTOOL_CREDENTIAL_DIR: NO_KEYS },
+    });
+    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, stdout, stderr };
+  }
+
+  test("anim deck narrate --dry-run prints the clip counts; usage errors exit 2", async () => {
+    const help = await anim("deck", "--help");
+    expect(help.stdout).toContain("anim deck narrate <deck.yaml> [--dry-run] [--slide <id>,<id>... | --all] [--quota]");
+    const dry = await anim("deck", "narrate", s.deck, "--dry-run");
+    expect(dry.code).toBe(0);
+    expect(dry.stdout).toContain("main: 4 slides, 9 clips");
+    expect(dry.stdout).toContain("to send to the voice (fake): 9 clips");
+    const some = await anim("deck", "narrate", s.deck, "--dry-run", "--slide", "rota,pump");
+    expect(some.code).toBe(0);
+    expect(some.stdout).toContain("rota,pump: 2 slides, 4 clips");
+    expect(existsSync(join(s.dir, "narration"))).toBe(false);
+
+    const unknown = await anim("deck", "narrate", s.deck, "--slide", "nope");
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain("no slide with the id");
+    for (const [args, says] of [
+      [["deck", "narrate", s.deck, "--slide", "rota", "--all"], "give --slide or --all, not both"],
+      [["deck", "narrate", s.deck, "--quota", "--dry-run"], "give it alone"],
+      [["deck", "narrate", s.deck, "--out", "x"], "--out is for build and check"],
+      [["deck", "build", s.deck, "--dry-run"], "--dry-run, --all and --quota are for narrate"],
+      [["deck", "narrate", s.deck, "--slide", ","], "--slide takes one or more slide ids"],
+    ] as const) {
+      const r = await anim(...args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(says);
+    }
+    const plain = await anim("deck", "narrate", "core/test/fixtures/deck/basic/deck.yaml", "--dry-run");
+    expect(plain.code).toBe(2);
+    expect(plain.stderr).toContain("meta.narration is not set");
+  }, 60_000);
+});

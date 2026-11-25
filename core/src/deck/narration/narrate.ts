@@ -1,0 +1,474 @@
+// `anim deck narrate`: a narrated deck's script (meta.narration) voiced into clips. Node code.
+// Every clip that narration/script.ts cuts from the script (a whole hold, or one block of a video hold split at its cue
+// lines) becomes an mp3. Beside them go manifest.json (per clip: file, length, caption, when each sentence begins) and
+// listen.html (all of them on one static page, in deck order), in the audio folder (meta.narration.audio, default
+// narration/<lang>).
+//
+// The voice's output lands in the speech cache, <deck dir>/cache/tts, under a key made of the text sent and the voice:
+// the same words in the same voice are bought only once. To make the mp3, the speech is raised or lowered by a single
+// fixed gain to reach the target loudness, its peaks are capped by a limiter, and a little silence is put in front.
+// Nothing compresses it, so the quiet gaps between sentences keep the level the voice gave them. Output: mono mp3,
+// 44.1 kHz, 128 kbit/s. A file's name carries a hash of what went to the voice, which voice, and these settings.
+//
+// What a run keeps, drops and pays for:
+// - an approved take wins: a clip whose mp3 is in the audio folder and whose manifest entry names that file is kept as
+//   it is and never sent to the voice again, with or without the speech cache;
+// - a manifest entry stands only for the text it was made from: a clip whose text has changed since loses its entry,
+//   in this run's slides and in every other, so old audio is never played for new words;
+// - mp3s the manifest no longer names move to <deck dir>/cache/narration-old/ (ignored by git), so a project's repo
+//   does not grow with every re-voice.
+// The run begins only once every slide's script has parsed, this run's slides or not. If the voice errors, no new clip
+// is started; if a clip's own check fails once its speech has come back, that clip stays out of the manifest and the
+// others carry on. The API key is fetched through readCredential, and only when some clip really has to be sent; it
+// is never echoed. --dry-run only reads and reports.
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { run } from "../../audio/probe.ts";
+import { readCredential } from "../../credentials.ts";
+import { cacheKey, synthesizeText } from "../../tts/cache.ts";
+import { errorText } from "../../tts/elevenlabs.ts";
+import { getProvider } from "../../tts/registry.ts";
+import type { CachedAudio, TtsProvider } from "../../tts/types.ts";
+import { mapLimit } from "../../util/map-limit.ts";
+import { TAG } from "../runtime/notes.ts";
+import { loadDeck } from "../spec.ts";
+import { loadNarration, narrationClips, scriptOf, type Narration, type VoiceRef } from "./config.ts";
+import { clips, sentenceStarts, type Clip, type Manifest, type ManifestClip } from "./script.ts";
+
+/** Loudness (LUFS), peak (dBFS) and lead-in silence (s) of every clip: meta.narration.processing with its defaults. */
+export type Processing = Narration["processing"];
+
+const ENCODE = ["-ar", "44100", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "128k"];
+/** Clips voiced at once. */
+const CONCURRENCY = 2;
+const API = "https://api.elevenlabs.io/v1";
+/** A clip's mp3 as narrate names it: `<slide>-h<hold>[-<block>]-<hash8>.mp3`. */
+const CLIP_FILE = /-[0-9a-f]{8}\.mp3$/;
+/** Where mp3s the manifest no longer names go, under the deck folder. */
+export const OLD_CLIPS = join("cache", "narration-old");
+
+/**
+ * The processing settings (loudness, peak, lead-in, encoder) as the string audioHash mixes in. Its shape is fixed:
+ * altering it would give every clip of every deck a new name, and each renamed clip would be sent to the voice, and
+ * paid for, once more.
+ */
+export function processKey(p: Processing): string {
+  return JSON.stringify({ LUFS: p.lufs, PEAK_DB: p.peak, HEAD: p.head, ENCODE, v: 1 });
+}
+
+/** The 8-character hex hash in a clip's file name: sha256 of the speech cache key (text sent and voice) and processKey. */
+export function audioHash(tts: string, voice: VoiceRef, p: Processing): string {
+  return createHash("sha256").update(`${cacheKey(voice, tts)}|${processKey(p)}`).digest("hex").slice(0, 8);
+}
+
+/** A clip's mp3 name: slide id, hold, block (when the hold is cut at cue lines), then audioHash. */
+export function fileName(c: Clip, voice: VoiceRef, p: Processing): string {
+  const block = c.key.split("/")[2];
+  return `${c.slide}-h${c.hold}${block === undefined ? "" : `-${block}`}-${audioHash(c.tts, voice, p)}.mp3`;
+}
+
+/** An ElevenLabs account's character count so far in its billing period, and its allowance. Recent calls may not show yet. */
+export interface Quota { used: number; limit: number }
+
+/** Asks ElevenLabs for the account's Quota (a read, nothing is billed). The key comes from readCredential. */
+export async function subscription(o: { credentialDir?: string; fetch?: typeof fetch } = {}): Promise<Quota> {
+  const key = readCredential("elevenlabs", o.credentialDir).apiKey;
+  const r = await (o.fetch ?? fetch)(`${API}/user/subscription`, { headers: { "xi-api-key": key } });
+  if (!r.ok) throw new Error(`ElevenLabs account: HTTP ${r.status}: ${errorText(await r.text(), key)}`);
+  const j = (await r.json()) as { character_count: number; character_limit: number };
+  return { used: j.character_count, limit: j.character_limit };
+}
+export const quotaLine = (q: Quota) => `ElevenLabs: ${q.used.toLocaleString("en")} characters spent of ${q.limit.toLocaleString("en")} in this billing period`;
+
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+/** "1 clip", "2 clips". */
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** Every tag of a text (a global copy of notes.ts TAG). */
+const TAGS = new RegExp(TAG.source, "g");
+/** Characters a voice says: tags and whitespace left out (the measure of SpeechLang.charsPerSec). */
+export const spokenChars = (s: string) => s.replace(TAGS, "").replace(/\s/g, "").length;
+
+/**
+ * Where each sentence begins in the finished mp3, paired with the sentence as the script writes it. The lexicon only
+ * rewrites words between tags, so every tag of the script is still in the text sent and marks where a sentence opens.
+ * A voice that reports character times (ElevenLabs) gives the time of that tag directly; the lead-in is added. A voice
+ * that reports none (fake, gemini) gets an estimate: the lead-in plus the clip's length scaled by the spoken
+ * characters that come before the sentence, and `estimated` is true. Throws when the speech or its times belong to
+ * another text, or when the starts come out of order.
+ */
+export function sentenceTimes(c: Clip, a: Pick<CachedAudio, "ttsText" | "charTimes" | "duration">, head: number): { sentences: { t: number; text: string }[]; estimated: boolean } {
+  if (a.ttsText !== c.tts) throw new Error(`${c.key}: the speech in the cache was made from a different text`);
+  const ct = a.charTimes;
+  if (ct && (ct.length !== c.tts.length || ct.some((x, i) => x.char !== c.tts[i]))) throw new Error(`${c.key}: the voice's character times do not line up with the text sent`);
+  const starts = sentenceStarts(c.tts);
+  if (starts.length !== c.sentences.length) throw new Error(`${c.key}: the text sent has ${starts.length} sentences, the script ${c.sentences.length}`);
+  const total = spokenChars(c.tts);
+  const at = (i: number): number => {
+    if (ct) return ct[i]!.start;
+    return total ? (a.duration * spokenChars(c.tts.slice(0, i))) / total : 0;
+  };
+  const out = starts.map((s, i) => ({ t: r3(head + at(s.at)), text: c.sentences[i]! }));
+  for (let i = 1; i < out.length; i++) if (out[i]!.t < out[i - 1]!.t) throw new Error(`${c.key}: sentence ${i + 1} would begin ahead of sentence ${i}`);
+  if (out.length && out.at(-1)!.t > head + a.duration) throw new Error(`${c.key}: the last sentence would begin after the clip ends`);
+  return { sentences: out, estimated: !ct };
+}
+
+/**
+ * The mp3's length as a player hears it: the samples ffmpeg decodes, counted. The duration ffprobe reports from the
+ * container is a few tens of milliseconds longer, because it includes the padding the mp3 encoder adds, which a
+ * decoder that honours the encoder's header (as browsers and ffmpeg do) drops.
+ */
+export async function decodedSeconds(mp3: string): Promise<number> {
+  const p = Bun.spawn(["ffmpeg", "-v", "error", "-i", mp3, "-f", "s16le", "-ac", "1", "-ar", "44100", "-"], { stdout: "pipe", stderr: "pipe" });
+  const [pcm, err, code] = await Promise.all([new Response(p.stdout).arrayBuffer(), new Response(p.stderr).text(), p.exited]);
+  if (code !== 0) throw new Error(`ffmpeg exited ${code}: ${err.trim().slice(-500)}`);
+  return pcm.byteLength / 2 / 44100;
+}
+
+/** Integrated loudness (LUFS) and true peak (dBTP) of an audio file, measured by ffmpeg's loudnorm filter. Throws on silence. */
+export async function loudness(file: string, p: Processing): Promise<{ i: number; tp: number }> {
+  const { stderr } = await run(["ffmpeg", "-hide_banner", "-nostats", "-i", file, "-af", `loudnorm=I=${p.lufs}:TP=${p.peak}:print_format=json`, "-f", "null", "-"]);
+  const m = JSON.parse(stderr.slice(stderr.lastIndexOf("{"), stderr.lastIndexOf("}") + 1)) as { input_i: string; input_tp: string };
+  const out = { i: Number(m.input_i), tp: Number(m.input_tp) };
+  if (!Number.isFinite(out.i) || out.i < -60) throw new Error(`${file}: ffmpeg found no measurable loudness (${m.input_i} LUFS): is it silent?`);
+  return out;
+}
+
+/** What encode measured and did: the input's loudness and peak, the gain applied, the output's loudness. */
+export interface Level { i: number; tp: number; gain: number; out: number }
+
+/**
+ * Writes the mp3 of a speech file: gain to the target, limiter, lead-in, encode. Capping the peaks can leave a spiky
+ * clip a little under the target, so the result is measured and, when it is more than 0.3 LU off, encoded once more
+ * with the gain corrected by the difference.
+ */
+export async function encode(wav: string, mp3: string, p: Processing): Promise<Level> {
+  const m = await loudness(wav, p);
+  const pass = async (gain: number) => {
+    const af = [`volume=${gain.toFixed(2)}dB`, `alimiter=limit=${(10 ** (p.peak / 20)).toFixed(4)}:level=false:latency=true`,
+      `adelay=${Math.round(p.head * 1000)}:all=1`].join(",");
+    await run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-af", af, ...ENCODE, mp3]);
+    return (await loudness(mp3, p)).i;
+  };
+  let gain = p.lufs - m.i;
+  let out = await pass(gain);
+  if (Math.abs(out - p.lufs) > 0.3) {
+    gain += p.lufs - out;
+    out = await pass(gain);
+  }
+  return { ...m, gain, out };
+}
+
+/**
+ * Runs `synth` (the voice) and then `make` on every clip, `limit` clips at a time, and hands each result to `done`.
+ * When `synth` throws, the run is `stopped`: clips already under way finish, no other clip starts (a failing voice or
+ * account would only fail again). When `make` throws, only that clip is listed in `failed` and the others go on: its
+ * speech is already cached, so the same check would fail on every rerun and must not block the rest. `failed` keeps
+ * the order of `list`.
+ */
+export async function makeAll<A, M>(list: Clip[], synth: (c: Clip) => Promise<A>, make: (c: Clip, a: A) => Promise<M>,
+  done: (c: Clip, m: M) => void, limit = CONCURRENCY): Promise<{ failed: { key: string; message: string }[]; stopped?: { error: unknown } }> {
+  const failed = new Map<string, string>();
+  let stopped: { error: unknown } | undefined;
+  try {
+    await mapLimit(list, limit, async (c) => {
+      const a = await synth(c);
+      let m: M;
+      try {
+        m = await make(c, a);
+      } catch (e) {
+        const msg = (e as Error)?.message ?? String(e);
+        failed.set(c.key, msg.startsWith(`${c.key}: `) ? msg.slice(c.key.length + 2) : msg);
+        return;
+      }
+      done(c, m);
+    });
+  } catch (e) {
+    stopped = { error: e };
+  }
+  return { failed: list.filter((c) => failed.has(c.key)).map((c) => ({ key: c.key, message: failed.get(c.key)! })), ...(stopped ? { stopped } : {}) };
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * listen.html: one page to hear all the manifest's clips, slide by slide, each with its sentences and where they
+ * begin. Plain HTML, no JavaScript; the mp3s are linked by bare file name, so the page works opened from the folder.
+ * It names the provider, model and settings of the voice, never the voice id.
+ */
+export function listenHtml(m: Manifest, o: { lang: string; voice: VoiceRef; processing: Processing }): string {
+  const keys = Object.keys(m);
+  const secs = keys.reduce((s, k) => s + m[k]!.duration, 0);
+  const estimated = keys.some((k) => m[k]!.timing === "estimated");
+  let body = "";
+  let slide = "";
+  for (const k of keys) {
+    const e = m[k]!;
+    const id = k.split("/")[0]!;
+    if (id !== slide) {
+      body += `<h2>${esc(id)}</h2>\n`;
+      slide = id;
+    }
+    const est = e.timing === "estimated" ? " · sentence starts estimated" : "";
+    body += `<section><p><code>${esc(k)}</code> · ${e.duration.toFixed(1)} s${est}${e.cue ? `<br><span class="cue">waits for: ${esc(e.cue)}</span>` : ""}</p>\n`
+      + `<audio controls preload="none" src="${esc(e.file)}"></audio>\n<ol>${e.sentences.map((s) => `<li><span class="t">${s.t.toFixed(2)}</span> ${esc(s.text)}</li>`).join("")}</ol></section>\n`;
+  }
+  const v = o.voice;
+  const settings = v.options === undefined ? "" : `, settings ${JSON.stringify(v.options)}`;
+  const p = o.processing;
+  return `<!doctype html>
+<html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Narration, clip by clip</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--dim:#666;--rule:#ddd}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--fg:#e8e8e8;--dim:#999;--rule:#333}}
+body{background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif;max-width:860px;margin:0 auto;padding:24px 16px}
+h2{margin:2em 0 .4em;padding-bottom:.2em;border-bottom:1px solid var(--rule)}
+section{margin:1em 0 1.6em}p{margin:.2em 0}.cue,.t{color:var(--dim)}.t{font:12px ui-monospace,monospace;margin-right:.5em}
+audio{width:100%;margin:.3em 0}ol{margin:.3em 0;padding-left:1.4em}li{margin:.15em 0}
+</style></head><body>
+<h1>Narration, clip by clip</h1>
+<p>${keys.length} clips, ${(secs / 60).toFixed(1)} min. Voice: ${esc(v.provider)}, model ${esc(v.model)}${esc(settings)}. Each clip is set to ${p.lufs} LUFS with peaks under ${p.peak} dBFS and ${Math.round(p.head * 1000)} ms of silence at the head. The number before each sentence is where it starts, in seconds${estimated ? " (estimated from character counts where the voice gave no character times)" : ""}.</p>
+${body}</body></html>
+`;
+}
+
+export interface NarrateOptions {
+  /** print what a run would send, keep and move; write nothing, send nothing */
+  dryRun?: boolean;
+  /** these slides only (main or appendix ids) */
+  slides?: string[];
+  /** every slide, the appendix included (default: the main slides) */
+  all?: boolean;
+  /** print the ElevenLabs account's characters used this period, and nothing else */
+  quota?: boolean;
+}
+
+export interface NarrateIo {
+  /** a line of the run's report (stdout) */
+  out(line: string): void;
+  /** a notice, warning or error (stderr) */
+  err(line: string): void;
+  /** the voice's provider (default: tts/registry.ts getProvider for the deck's voice) */
+  provider?: TtsProvider;
+  /** where the key check and the quota read the key (default: readCredential's own: ANIMTOOL_CREDENTIAL_DIR, else credential/) */
+  credentialDir?: string;
+  /** for the ElevenLabs account requests (default: the global fetch) */
+  fetch?: typeof fetch;
+}
+
+const NAME = "anim deck narrate";
+
+/** Moves a file, across file systems too. */
+function moveFile(from: string, to: string): void {
+  try {
+    renameSync(from, to);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+    copyFileSync(from, to);
+    rmSync(from);
+  }
+}
+
+/** An old manifest entry is current for a clip when it names the clip's file (same text sent, voice and processing). */
+const current = (o: ManifestClip | undefined, c: Clip, file: string): o is ManifestClip =>
+  o !== undefined && o.file === file && Array.isArray(o.sentences) && o.sentences.length === c.sentences.length;
+
+/** A current entry kept for a clip: its audio and times as they were, the clip's caption and written sentences now. */
+const kept = (o: ManifestClip, c: Clip): ManifestClip => ({
+  file: o.file, duration: o.duration, ...(c.cue === undefined ? {} : { cue: c.cue }),
+  sentences: o.sentences.map((s, i) => ({ t: s.t, text: c.sentences[i]! })), ...(o.timing ? { timing: o.timing } : {}),
+});
+
+/**
+ * `anim deck narrate`: loads the deck and its narration settings, parses the whole script, then voices the main slides
+ * (or `slides`, or `all`). Returns the exit code: 0 done; 1 the script does not parse, or clips failed a check after
+ * their speech was made; 2 an unknown slide, a missing key, --quota on a voice that is not ElevenLabs, or a run
+ * stopped by an error from the voice. A deck or narration settings that do not load throw a DeckSpecError.
+ */
+export async function narrate(deckPath: string, opts: NarrateOptions, io: NarrateIo): Promise<number> {
+  const deck = await loadDeck(deckPath);
+  const n = loadNarration(deck);
+  for (const notice of n.notices) io.err(notice);
+  const { voice, processing } = n;
+  const keyDir = io.credentialDir;
+
+  if (opts.quota) {
+    if (voice.provider !== "elevenlabs") {
+      io.err(`${NAME}: --quota reads an ElevenLabs account, and this deck's voice is ${voice.provider}`);
+      return 2;
+    }
+    try {
+      io.out(quotaLine(await subscription({ credentialDir: keyDir, fetch: io.fetch })));
+      return 0;
+    } catch (e) {
+      io.err(`${NAME}: --quota: ${(e as Error).message}`);
+      return 2;
+    }
+  }
+
+  const every = deck.spec.slides;
+  const unknown = (opts.slides ?? []).filter((id) => !every.some((s) => s.id === id));
+  if (unknown.length) {
+    io.err(`${NAME}: no slide with the id ${unknown.join(", ")} in ${deck.path}`);
+    return 2;
+  }
+  const pick = opts.slides ? every.filter((s) => opts.slides!.includes(s.id)) : opts.all ? every : every.filter((s) => !s.appendix);
+  const picked = new Set(pick.map((s) => s.id));
+
+  // Every slide's script is parsed now, even for a run of one slide: the manifest is rebuilt from all of them below,
+  // and a broken line on any slide must stop the run while nothing has been sent.
+  let everyClip: Clip[];
+  try {
+    everyClip = narrationClips(deck, n);
+  } catch (e) {
+    io.err(`${NAME}: ${(e as Error).message}`);
+    io.err(`${NAME}: the script (${n.scriptFile}) must parse before anything is voiced, --dry-run included`);
+    return 1;
+  }
+  io.out(`script: ${count(everyClip.length, "clip")} on ${count(new Set(everyClip.map((c) => c.slide)).size, "slide")}, every spoken line tagged (${n.scriptFile})`);
+
+  const list = everyClip.filter((c) => picked.has(c.slide));
+  const nameOf = new Map(everyClip.map((c) => [c.key, fileName(c, voice, processing)]));
+  const file = (c: Clip) => nameOf.get(c.key)!;
+  const ttsDir = join(deck.dir, "cache", "tts");
+  const tmpDir = join(deck.dir, "cache", "narrate-tmp");
+  const oldDir = join(deck.dir, OLD_CLIPS);
+  const manifestPath = join(n.audio, "manifest.json");
+  let old: Manifest = {};
+  if (existsSync(manifestPath)) {
+    try {
+      old = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
+    } catch (e) {
+      io.err(`${NAME}: ${manifestPath} is not valid JSON (${(e as Error).message}): move it aside and run again`);
+      return 2;
+    }
+  }
+  const onDisk = (f: string) => existsSync(join(n.audio, f));
+  const take = (c: Clip) => (current(old[c.key], c, file(c)) && onDisk(file(c)) ? old[c.key] : undefined);
+  const cached = (c: Clip) => {
+    const k = cacheKey(voice, c.tts);
+    return existsSync(join(ttsDir, `${k}.json`)) && existsSync(join(ttsDir, `${k}.wav`));
+  };
+
+  const keep = list.filter((c) => take(c));
+  const toMake = list.filter((c) => !take(c));
+  const toSend = toMake.filter((c) => !cached(c));
+  // clips outside this run whose entry was made for other words, another voice or other processing: a run drops them
+  const staleOutside = everyClip.filter((c) => !picked.has(c.slide) && old[c.key] !== undefined && !current(old[c.key], c, file(c)));
+  const chars = (cs: Clip[]) => cs.reduce((s, c) => s + c.tts.length, 0).toLocaleString("en");
+  const minutes = (cs: Clip[]) => (cs.reduce((s, c) => s + spokenChars(c.tts), 0) / n.charsPerSec / 60).toFixed(1);
+  const ids = (cs: Clip[]) => [...new Set(cs.map((c) => c.slide))].join(",");
+  const clipFiles = () => (existsSync(n.audio) ? readdirSync(n.audio).filter((f) => CLIP_FILE.test(f)) : []);
+
+  if (opts.dryRun) {
+    const width = Math.max(10, ...list.map((c) => c.key.length));
+    for (const c of list) {
+      const o = old[c.key];
+      const entry = o === undefined ? "not in manifest" : current(o, c, file(c)) ? "mp3 missing" : "manifest stale";
+      const state = take(c) ? "kept: approved take" : `${cached(c) ? "speech cached" : "NEW"} · ${entry}`;
+      io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${state}`);
+    }
+    const scope = opts.slides ? opts.slides.join(",") : opts.all ? "all" : "main";
+    io.out("");
+    io.out(`${scope}: ${count(pick.length, "slide")}, ${count(list.length, "clip")}, ${chars(list)} characters, about ${minutes(list)} min of speech at ${n.charsPerSec} chars/s`);
+    io.out(`to send to the voice (${voice.provider}): ${count(toSend.length, "clip")}, ${chars(toSend)} characters; from the speech cache: ${toMake.length - toSend.length}; approved takes kept: ${keep.length}`);
+    if (staleOutside.length) io.out(`stale outside this run: ${staleOutside.map((c) => c.key).join(", ")}: audio for an older text or other voice settings; a run drops their entries, and they are silent until voiced (--slide ${ids(staleOutside)})`);
+    // after a run the manifest names this run's clips and the current entries of every other slide
+    const named = new Set([...list.map(file), ...everyClip.filter((c) => !picked.has(c.slide) && take(c)).map(file)]);
+    io.out(`old clips: ${clipFiles().filter((f) => !named.has(f)).length} mp3 no longer in the manifest would move to ${oldDir}`);
+    const longest = list.reduce<Clip | undefined>((a, c) => (!a || c.tts.length > a.tts.length ? c : a), undefined);
+    if (longest) io.out(`the longest clip is ${longest.key} (${longest.tts.length} characters)`);
+    const written = new Map(clips(scriptOf(deck, n), every).map((c) => [c.key, c.tts]));
+    io.out(`lexicon: ${count(Object.keys(n.lexicon).length, "term")}; ${list.filter((c) => written.get(c.key) !== c.tts).length} of these clips have a word swapped`);
+    return 0;
+  }
+
+  if (toSend.length && voice.provider !== "fake") {
+    try {
+      readCredential(voice.provider, keyDir);
+    } catch (e) {
+      io.err(`${NAME}: the ${voice.provider} voice needs its key to voice ${count(toSend.length, "clip")}, and none was found: ${(e as Error).message} (put API_KEY=… in that file, or point ANIMTOOL_CREDENTIAL_DIR at the folder that holds it). Nothing was made.`);
+      return 2;
+    }
+  }
+  const quotaToo = toSend.length > 0 && voice.provider === "elevenlabs";
+  if (quotaToo) io.out(`before the run, ${quotaLine(await subscription({ credentialDir: keyDir, fetch: io.fetch }))}; it will send ${chars(toSend)} characters in ${count(toSend.length, "clip")}`);
+
+  mkdirSync(n.audio, { recursive: true });
+  const provider = io.provider ?? getProvider(voice);
+  const fresh: Manifest = {};
+  const width = Math.max(10, ...list.map((c) => c.key.length));
+  for (const c of keep) {
+    fresh[c.key] = kept(take(c)!, c);
+    io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${fresh[c.key]!.duration.toFixed(1).padStart(5)} s  kept (approved take)`);
+  }
+  let estimated = false;
+  const make = async (c: Clip, a: CachedAudio): Promise<{ entry: ManifestClip; level?: Level }> => {
+    const times = sentenceTimes(c, a, processing.head);
+    const name = file(c);
+    const mp3 = join(n.audio, name);
+    let level: Level | undefined;
+    if (!existsSync(mp3)) {
+      mkdirSync(tmpDir, { recursive: true });
+      const tmp = join(tmpDir, name);
+      level = await encode(a.wavPath, tmp, processing);
+      moveFile(tmp, mp3);
+    }
+    const duration = r3(await decodedSeconds(mp3));
+    if (Math.abs(duration - (a.duration + processing.head)) > 0.01) {
+      throw new Error(`${c.key}: the mp3 decodes to ${duration} s, not the ${a.duration.toFixed(3)} s of speech plus ${processing.head} s of lead-in`);
+    }
+    if (times.estimated) estimated = true;
+    const entry: ManifestClip = { file: name, duration, ...(c.cue === undefined ? {} : { cue: c.cue }), sentences: times.sentences, ...(times.estimated ? { timing: "estimated" as const } : {}) };
+    return { entry, ...(level ? { level } : {}) };
+  };
+  const { failed, stopped } = await makeAll(toMake, (c) => synthesizeText(provider, c.tts, voice, ttsDir), make, (c, m) => {
+    fresh[c.key] = m.entry;
+    const lv = m.level
+      ? `  level ${m.level.i.toFixed(1)} -> ${m.level.out.toFixed(1)} LUFS (gain ${m.level.gain >= 0 ? "+" : ""}${m.level.gain.toFixed(1)} dB; ${(m.level.tp + m.level.gain).toFixed(1)} dBTP peak ahead of the limiter)`
+      : "  (mp3 already there)";
+    io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${m.entry.duration.toFixed(1).padStart(5)} s  ${count(m.entry.sentences.length, "sentence")}${lv}`);
+  });
+
+  // The new manifest, in deck order. A clip this run voiced or kept gets that entry. Any other clip keeps its old entry
+  // only if it is still current, made from the words the clip has today; a clip that failed its check gets none. A
+  // hold with no clip is simply silent, whereas a clip of old words would say the wrong thing.
+  const bad = new Set(failed.map((f) => f.key));
+  const merged: Manifest = {};
+  for (const c of everyClip) {
+    const o = old[c.key];
+    const e = fresh[c.key] ?? (!bad.has(c.key) && current(o, c, file(c)) ? kept(o, c) : undefined);
+    if (e && onDisk(e.file)) merged[c.key] = e;
+  }
+  writeFileSync(`${manifestPath}.tmp`, `${JSON.stringify(merged, null, 1)}\n`);
+  renameSync(`${manifestPath}.tmp`, manifestPath);
+  writeFileSync(join(n.audio, "listen.html"), listenHtml(merged, { lang: n.lang, voice, processing }));
+  const named = new Set(Object.values(merged).map((e) => e.file));
+  const unused = clipFiles().filter((f) => !named.has(f));
+  if (unused.length) mkdirSync(oldDir, { recursive: true });
+  for (const f of unused) moveFile(join(n.audio, f), join(oldDir, f));
+  rmSync(tmpDir, { recursive: true, force: true });
+
+  const made = toMake.filter((c) => fresh[c.key]);
+  io.out("");
+  io.out(`${made.length} of ${count(toMake.length, "clip")} voiced, ${keep.length} kept; manifest: ${count(Object.keys(merged).length, "clip")}, ${(Object.values(merged).reduce((s, e) => s + e.duration, 0) / 60).toFixed(1)} min${unused.length ? `; ${unused.length} mp3 no longer in it moved to ${oldDir}` : ""}`);
+  io.out(`wrote manifest.json and listen.html to ${n.audio}`);
+  if (quotaToo) {
+    try {
+      io.out(`after the run, ${quotaLine(await subscription({ credentialDir: keyDir, fetch: io.fetch }))}`);
+    } catch (e) {
+      io.err(`${NAME}: warning: the quota after the run could not be read: ${(e as Error).message}`);
+    }
+  }
+  if (estimated) {
+    io.err(`${NAME}: warning: the ${voice.provider} voice gives no character times, so each sentence's start is estimated from its share of the characters (timing: "estimated" in the manifest); a highlight that follows the sentences may run ahead of or behind the voice`);
+  }
+  if (staleOutside.length) {
+    io.err(`${NAME}: outside this run, ${staleOutside.map((c) => c.key).join(", ")} had audio for an older text or other voice settings, and lost it: silent until voiced (--slide ${ids(staleOutside)})`);
+  }
+  if (failed.length) io.err(`${NAME}: no audio for ${count(failed.length, "clip")}, whose check failed once the speech was made:\n  ${failed.map((f) => `${f.key}: ${f.message}`).join("\n  ")}`);
+  if (stopped) io.err(`${NAME}: stopped: ${(stopped.error as Error)?.message ?? String(stopped.error)}`);
+  return stopped ? 2 : failed.length ? 1 : 0;
+}

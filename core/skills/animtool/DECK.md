@@ -19,6 +19,7 @@ Run from the animationTool root. `anim deck build` is short for `bun core/src/cl
 bun core/src/cli/anim.ts deck build project/<name>/deck.yaml [--out <dir>]
 bun core/src/cli/anim.ts deck serve project/<name>/deck.yaml [--port N] [--no-watch]
 bun core/src/cli/anim.ts deck check project/<name>/deck.yaml [--out <dir>] [--slide <id>]
+bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml [--dry-run] [--slide <id>,<id>... | --all] [--quota]
 ```
 
 | command | does |
@@ -26,10 +27,12 @@ bun core/src/cli/anim.ts deck check project/<name>/deck.yaml [--out <dir>] [--sl
 | `anim deck build` | one static folder (default `<deck dir>/out/deck`): index.html, bundle.js, fonts, css, media/. Opens from `file://`; nothing is fetched at run time. Replaces a folder only when it is empty or an earlier deck build |
 | `anim deck serve` | for editing: builds into `<deck dir>/out/deck`, serves it on 127.0.0.1 and prints the URL. A change in the deck folder rebuilds and reloads the page on the same slide; a failed rebuild keeps the last good build and shows the error over it. `--no-watch`: build once, serve, no reload |
 | `anim deck check` | builds into a temp folder, opens it in Chrome, writes a still and audits the frame at every hold of every slide (below) |
+| `anim deck narrate` | voices the narration script of a deck with `meta.narration` into clips, a manifest and a listen page (see "Narration") |
 
-Exit codes: 0 ok, 1 check found issues, 2 error (a loader error names the slide and the field). Clip lines and
-warnings go to stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck with
-video slides needs ffmpeg.
+Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, or clips failed their checks), 2 error (a
+loader error names the slide and the field; narrate: also an unknown slide, a missing key, a run stopped by the voice).
+Clip lines and warnings go to stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build);
+a deck with video slides, or narration, needs ffmpeg.
 
 ## The deck folder
 
@@ -41,7 +44,8 @@ project/<name>/
 ├─ scenes/          scene modules and art scenes (.ts)
 ├─ assets/          icons, pictures, the logo (svg, png, webp, jpg)
 ├─ media/           recorded clips and their marks files
-├─ cache/media/     clip encodes, ignored by git
+├─ narration/<lang>/  voiced clips, manifest.json, listen.html (meta.narration, see "Narration")
+├─ cache/           ignored by git: media/ (clip encodes), tts/ (speech), narration-old/ (clips no longer used)
 └─ out/             deck/ (the build), check/ (stills, contact.png, deck.pdf)
 ```
 
@@ -524,6 +528,71 @@ lines after it go with the spotlight of that caption) show dimmed and smaller. A
 **Rehearse on the presenting machine:** every slide once at full speed; P and F there; a share of the deck window in
 the real call; and after a demo slide, open the next slide by link, reload, press ← and confirm the demo's last hold
 frame shows, not the clip's first frame.
+
+## Narration
+
+A deck can be voiced: a voice reads each hold's script in one language, from clips made ahead of time by
+`anim deck narrate`. `meta.narration` turns it on:
+
+```yaml
+meta:
+  title: Garden water
+  aspect: "16:9"
+  lang: en
+  narration:
+    lang: en                       # the script: meta.lang (the slides' own notes) or a language of meta.notes
+    voice: { provider: fake, model: fake-tone, voice: tone }   # or a voice file; absent: this test tone, with a notice
+slides:
+  - id: welcome
+    layout: statement
+    text: One tap for 40 plots
+    notes: |-
+      Hold 1: [warm] Welcome. Our 40 plots share one tap.
+      [calm] This is how we take turns.
+```
+
+| field | |
+|---|---|
+| `lang` | required. `meta.lang`: the script is the slides' own `notes`. A language of `meta.notes`: the script is that file, and the slides' own notes hold the facts it carries |
+| `voice` | a yaml file (`provider`, `model`, `voice`, optional `style` and `options`), or the same mapping inline. Providers: `elevenlabs`, `gemini`, `fake` (a test tone: no key, no cost). A real voice's file belongs to the project, never to core |
+| `lexicon` | a yaml file: written term → `{ say, why, try }`. The voice gets `say` wherever the term stands as a whole word; the screen and the notes keep the term. Not the video pipeline's `lexicon.yaml` |
+| `rules` | the deck's script-checker rules (yaml) |
+| `audio` | the clips' folder (default `narration/<lang>`) |
+| `processing` | `{ lufs, peak, head }` of every clip (default: -16 LUFS, peaks capped at -1.5 dBFS, a 0.06 s lead-in). A change renames, and so re-voices, every clip |
+| `charsPerSec` | speech rate for timing a script before any audio exists (default: the language's estimate; measure the deck's voice and set it) |
+| `port` | the port for presenting the narrated deck (default 4173) |
+
+**The script** is the notes format of "Present": a `Hold N` paragraph is what the voice says at hold N. Every spoken
+line starts with a `[tag]` (sent to the voice, never shown); a line wholly in round brackets is never spoken; on a video
+slide a cue line `(▸ caption)` cuts the hold, and the lines after it are a clip of their own that waits for that
+caption. A paragraph that is not `Hold N` is about the whole slide and is never voiced. A spoken line without a tag
+stops every run, because that is what a note about the whole slide turns into when the empty line that kept it apart
+from the hold goes missing.
+
+```
+bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --dry-run
+bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --slide welcome,rota
+bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml --all
+```
+
+`anim deck narrate` writes one mp3 per clip, `<slide>-h<hold>[-<block>]-<hash>.mp3`, whose hash changes whenever the
+words sent, the voice or the processing change. Beside them it writes `manifest.json` (each clip's length, caption and
+sentence starts) and `listen.html` (a page that plays them all, slide by slide, for the ear check), in the audio
+folder. With no `--slide` or `--all` it voices the main slides.
+
+- **Cost.** `--dry-run` first, always: it sends and writes nothing, and shows per clip whether a run would send it to
+  the voice, take it from the speech cache (`<deck dir>/cache/tts`) or keep it, with the totals and the count of old
+  mp3s that would move. A clip whose mp3 and manifest entry match its text is an approved take: it is kept and never
+  sent again, cache or no cache. `--quota` prints the characters used this period on an ElevenLabs account.
+- **Changed words.** A manifest entry stands only for the text it was made from. When a hold's words change, the next
+  run drops its entry, whichever slides it voices, and names it: the hold is silent until it is voiced again, and old
+  audio never plays for new words. mp3s the manifest no longer names move to `<deck dir>/cache/narration-old/`, so the
+  project's repo does not grow with every re-voice.
+- **Keys.** An `elevenlabs` or `gemini` voice reads its key from `credential/` (or `ANIMTOOL_CREDENTIAL_DIR`), and only
+  when a run has something to send; without one the run stops before anything is made and names the missing file.
+- **Sentence times.** An ElevenLabs voice times each character; `gemini` and `fake` do not, so their sentence starts are
+  estimates from character counts, marked `timing: "estimated"` in the manifest, with a warning.
+- **Git.** The audio folder (the approved takes) goes in the project's own repo; `cache/` stays out.
 
 ## A deck's own code (`meta.runtime`)
 

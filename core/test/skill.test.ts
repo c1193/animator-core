@@ -124,16 +124,18 @@ test("DECK.md cites only real anim commands, and every anim deck command", () =>
   const unknown = [...new Set([...md.matchAll(ANIM_CMD)].map((m) => m[1]!))].filter((c) => !helpCommands().has(c));
   expect(unknown).toEqual([]);
   const real = deckCommands();
-  expect([...real].sort()).toEqual(["build", "check", "serve"]); // parsed the help, not nothing
+  expect([...real].sort()).toEqual(["build", "check", "narrate", "serve"]); // parsed the help, not nothing
   const cited = new Set([...md.matchAll(DECK_CMD)].map((m) => m[1]!));
-  expect([...cited].sort()).toEqual([...real].sort()); // all three documented, nothing else
+  expect([...cited].sort()).toEqual([...real].sort()); // all of them documented, nothing else
 });
 
 test("every --flag on an anim command line in DECK.md is an option of that command's help", () => {
   const md = deckMd();
-  const deckFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+(build|serve|check)\b/);
+  const deckFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+(build|serve|check|narrate)\b/);
   expect(deckFlags.size).toBeGreaterThan(2);
   expect([...deckFlags].filter((f) => !listedIn(deckHelp)(f))).toEqual([]);
+  // narrate is cited with every flag it takes
+  expect([...flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+narrate\b/)].sort()).toEqual(["--all", "--dry-run", "--quota", "--slide"]);
   const videoFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+(build|check|render)\b/);
   expect([...videoFlags].filter((f) => !listedIn(help)(f))).toEqual([]);
 });
