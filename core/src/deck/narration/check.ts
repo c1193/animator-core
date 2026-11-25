@@ -240,7 +240,7 @@ export async function slideHolds(s: SlideSpec): Promise<{ holds: Holds } | { why
 /** The header line of a script file that records the owner's rewrite, for a date (YYYY-MM-DD). */
 export const ownerRewriteLine = (date: string) => `# owner-rewrite: ${date}`;
 /** A comment line `# owner-rewrite: <value>` (trimmed), the value in group 1. */
-const REWRITE = /^#\s*owner-rewrite\s*:\s*(.*?)\s*$/;
+export const REWRITE = /^#\s*owner-rewrite\s*:\s*(.*?)\s*$/;
 
 /** What a script file's header says of the owner's rewrite. */
 export interface OwnerRewrite {

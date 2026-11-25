@@ -124,21 +124,22 @@ test("DECK.md cites only real anim commands, and every anim deck command", () =>
   const unknown = [...new Set([...md.matchAll(ANIM_CMD)].map((m) => m[1]!))].filter((c) => !helpCommands().has(c));
   expect(unknown).toEqual([]);
   const real = deckCommands();
-  expect([...real].sort()).toEqual(["build", "check", "narrate", "present", "script-check", "serve"]); // parsed the help, not nothing
+  expect([...real].sort()).toEqual(["build", "check", "narrate", "present", "script-check", "script-edit", "serve"]); // parsed the help, not nothing
   const cited = new Set([...md.matchAll(DECK_CMD)].map((m) => m[1]!));
   expect([...cited].sort()).toEqual([...real].sort()); // all of them documented, nothing else
 });
 
 test("every --flag on an anim command line in DECK.md is an option of that command's help", () => {
   const md = deckMd();
-  const deckFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+(build|serve|check|narrate|present|script-check)\b/);
+  const deckFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+(build|serve|check|narrate|present|script-check|script-edit)\b/);
   expect(deckFlags.size).toBeGreaterThan(2);
   expect([...deckFlags].filter((f) => !listedIn(deckHelp)(f))).toEqual([]);
   // narrate is cited with every flag it takes
   expect([...flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+narrate\b/)].sort()).toEqual(["--all", "--dry-run", "--force", "--quota", "--slide"]);
-  // and present with both of its, script-check with both of its
+  // and present with both of its, script-check with both of its, script-edit with its one
   expect([...flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+present\b/)].sort()).toEqual(["--no-build", "--port"]);
   expect([...flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+script-check\b/)].sort()).toEqual(["--slide", "--times"]);
+  expect([...flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+script-edit\b/)].sort()).toEqual(["--port"]);
   const videoFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+(build|check|render)\b/);
   expect([...videoFlags].filter((f) => !listedIn(help)(f))).toEqual([]);
 });

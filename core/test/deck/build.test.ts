@@ -533,7 +533,7 @@ test("anim build/check/render behave as before", async () => {
   expect(noFile.stderr).toContain("anim render <video.yaml>");
   const help = await anim("--help");
   expect(help.code).toBe(0);
-  for (const line of ["anim build  <video.yaml>", "anim check  <video.yaml>", "anim render <video.yaml>", "anim deck   build|serve|check|narrate|present|script-check <deck.yaml>"]) {
+  for (const line of ["anim build  <video.yaml>", "anim check  <video.yaml>", "anim render <video.yaml>", "anim deck   build|serve|check|narrate|present|script-check|script-edit <deck.yaml>"]) {
     expect(help.stdout).toContain(line);
   }
   const unknown = await anim("explode", "x.yaml");

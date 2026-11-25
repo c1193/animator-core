@@ -329,7 +329,7 @@ test("anim deck present: its usage line and options, and their errors", async ()
     [["present", deck, "--out", join(work, "x")], "--out is for build and check (present builds into <deck dir>/out/deck)"],
     [["present", deck, "--no-watch"], "--no-watch is for serve"],
     [["serve", deck, "--no-build"], "--no-build is for present"],
-    [["build", deck, "--port", "1"], "--port is for serve and present"],
+    [["build", deck, "--port", "1"], "--port is for serve, present and script-edit"],
     [["present", join(unbuilt, "deck.yaml"), "--no-build", "--port", "0"], "anim deck present: no built deck in"],
   ] as const) {
     const r = await run(...args);

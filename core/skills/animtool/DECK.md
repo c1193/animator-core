@@ -22,6 +22,7 @@ bun core/src/cli/anim.ts deck check project/<name>/deck.yaml [--out <dir>] [--sl
 bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml [--dry-run] [--slide <id>,<id>... | --all] [--quota] [--force]
 bun core/src/cli/anim.ts deck present project/<name>/deck.yaml [--port N] [--no-build]
 bun core/src/cli/anim.ts deck script-check project/<name>/deck.yaml [--times] [--slide <id>,<id>...]
+bun core/src/cli/anim.ts deck script-edit project/<name>/deck.yaml [--port N]
 ```
 
 | command | does |
@@ -32,14 +33,16 @@ bun core/src/cli/anim.ts deck script-check project/<name>/deck.yaml [--times] [-
 | `anim deck narrate` | voices the narration script of a deck with `meta.narration` into clips, a manifest and a listen page (see "Narration") |
 | `anim deck present` | for the talk: builds into `<deck dir>/out/deck` and serves it on 127.0.0.1 with a narrated deck's clips at `voice/`, then prints `http://localhost:<port>/` (see "Narration") |
 | `anim deck script-check` | checks the narration script against the deck and the deck's rules, and prints the speech time; writes nothing (see "The script check" under "Narration") |
+| `anim deck script-edit` | a page on 127.0.0.1 where the owner rewrites the script slide by slide, each save written straight into the script file; prints `http://localhost:<port>/` (see "The script page" under "Narration") |
 
 Exit codes: 0 ok, 1 check found issues (script-check: errors in the script; narrate: the script check found errors,
 no owner-rewrite line for a voice other than fake, clips failed their checks, or an mp3 with no manifest entry could
 not be read), 2 error (a loader error names the slide and the field; narrate and script-check: also an unknown slide
 or a rules file that is not valid; narrate: a manifest that is not a JSON object, a missing key, a run stopped by the
-voice; present: a port in use, or `--no-build` with no build). Build, serve, check and present print their video
-clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout, and its notices, warnings
-and errors on stderr; script-check prints its findings and totals on stdout. A deck with Thai text needs `uv`
+voice; present: a port in use, or `--no-build` with no build; script-edit: a port in use). Build, serve, check and
+present print their video clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout,
+and its notices, warnings and errors on stderr; script-check prints its findings and totals on stdout; script-edit
+prints its URL on stdout and a line per save on stderr. A deck with Thai text needs `uv`
 (PyThaiNLP segments every Thai string at build); a deck with video slides, or narration, needs ffmpeg.
 
 ## The deck folder
@@ -642,6 +645,37 @@ comment lines above its first entry; deck.yaml's own header when the script is t
 With a voice other than `fake`, `anim deck narrate` refuses (exit 1) until that line is there, before it reads a key
 or sends anything; `--force` lifts this one gate, never the script check. `--dry-run` says a real run would refuse,
 and still counts. The fake voice needs no such line: its test tone times the script, it is not audio of it.
+
+**The script page.** `anim deck script-edit` serves a page where the owner rewrites the script, with no audio needed.
+Open the URL it prints, `http://localhost:<port>/` (port 4175 unless `--port` gives another), in Chrome on the same
+machine:
+
+```
+bun core/src/cli/anim.ts deck script-edit project/<name>/deck.yaml
+```
+
+- **A box per slide** holds the slide's whole script as the script file has it: the `Hold N` paragraphs with their
+  tags, the stage and cue lines, the paragraphs about the whole slide. Beside it are the slide's own notes when the
+  script is a language of `meta.notes` (the facts to carry); under it, the slide's clips once narrate has made them,
+  and what the script check finds on the slide.
+- **Save** writes that slide's text into the script file at once (the `meta.notes` file, or the slide's `notes` in
+  deck.yaml when the script is the slides' own notes), changes no other byte of the file, its comments included, and
+  checks the slide again. When the save changed words the voice says, the page says in one line that the slide's
+  clips are stale: voice that slide again (narrate with `--slide`), then restart present if it is running. A box
+  not saved yet stays as a draft in the browser.
+- **Two writers.** A save carries the text the page showed. When the file's text for the slide has changed since
+  (the AI edited it), nothing is written: the page shows the file's text beside the box, which keeps the owner's,
+  and offers to put the file's text in the box or to keep the owner's text for the next save.
+- **Read-only boxes.** A slide with no entry in the script file yet (its first draft goes into the file), and an
+  entry the page would not write back exactly as it is laid out (indented other than two spaces per level, for
+  instance), are shown but not saved: edit them in the file.
+- **Rewrite done.** No save writes the owner-rewrite line. The page's Rewrite done button, once every box is saved,
+  records today's date in the script file's header, and only while the script on disk is the one the page shows.
+  When the page cannot write some entry of the file, it refuses this as well: add the line by hand.
+- Only `localhost` or `127.0.0.1` at its own port is answered as the Host, and a save is taken only from the page
+  itself. It reads no key and sends nothing to a voice.
+
+From script to audio, in order:
 
 ```
 bun core/src/cli/anim.ts deck script-check project/<name>/deck.yaml --times

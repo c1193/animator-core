@@ -9,6 +9,7 @@ import { buildDeck, type DeckBuild } from "./build.ts";
 import { checkDeck } from "./check.ts";
 import { scriptCheck } from "./narration/check.ts";
 import { narrate } from "./narration/narrate.ts";
+import { SCRIPT_EDIT_PORT, scriptEdit } from "./narration/script-edit.ts";
 import { presentDeck, serveDeck } from "./serve.ts";
 
 export const DECK_HELP = `anim deck: build a live deck from deck.yaml
@@ -20,6 +21,7 @@ Usage:
   anim deck narrate <deck.yaml> [--dry-run] [--slide <id>,<id>... | --all] [--quota] [--force]
   anim deck present <deck.yaml> [--port N] [--no-build]
   anim deck script-check <deck.yaml> [--times] [--slide <id>,<id>...]
+  anim deck script-edit <deck.yaml> [--port N]
 
 Commands:
   build   deck.yaml + scenes -> one static folder: index.html, bundle.js, fonts, css, media/.
@@ -70,6 +72,18 @@ Commands:
           rules, speech over a slide's budget. Speech time is the manifest's clip lengths where the audio
           matches today's words, else estimated at meta.narration.charsPerSec. Writes nothing; narrate runs
           the same check before every run.
+  script-edit
+          The page for the owner's rewrite of the narration script of a deck with meta.narration, served on
+          127.0.0.1: a box per slide with its whole script as the script file has it (holds, tags, stage and cue
+          lines, paragraphs about the whole slide), the slide's own notes beside it when the script is a second
+          language's, its clips once narrate has made them, and the script check's findings. Save writes that
+          slide's text back into the script file and changes no other byte of it; it is refused when the file's
+          text for the slide changed since the page read it, and the page then shows the newer text. A slide
+          with no entry yet, or an entry laid out in a way the page would not write back as it is, is
+          read-only. No save writes the file's owner-rewrite line: only the page's "Rewrite done" action
+          does, with today's date, when the script on disk is the one the page shows. Reads no key and sends
+          nothing to a voice. Prints http://localhost:<port>/ to open in Chrome on this machine, and runs until
+          Ctrl+C.
 
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)
@@ -86,6 +100,7 @@ Options:
   --times       script-check: a table per slide of its holds, budget, speech and characters
   --port N      serve: port on 127.0.0.1 (default: any free port)
                 present: port on 127.0.0.1 (default: meta.narration.port, else 4173)
+                script-edit: port on 127.0.0.1 (default: ${SCRIPT_EDIT_PORT})
   --no-watch    serve: no rebuild and no reload client, only the static server
   --no-build    present: serve the last build in <deck dir>/out/deck as it is (an error when there is none)
   -h, --help    show this help
@@ -94,12 +109,12 @@ Exit codes: 0 ok, 1 check found issues (script-check: errors in the script; narr
 errors, no owner-rewrite line for a voice other than fake, clips failed their checks, or an mp3 with no manifest
 entry could not be read), 2 error (narrate and script-check: also an unknown slide or a rules file that is not
 valid; narrate: a manifest that is not a JSON object, a missing key, or a run stopped by an error from the voice;
-present: also a port in use, or --no-build with no build).
+present: also a port in use, or --no-build with no build; script-edit: also a port in use).
 `;
 
 class UsageError extends Error {}
 
-const COMMANDS = ["build", "serve", "check", "narrate", "present", "script-check"] as const;
+const COMMANDS = ["build", "serve", "check", "narrate", "present", "script-check", "script-edit"] as const;
 type Command = (typeof COMMANDS)[number];
 
 function parse(argv: string[]) {
@@ -133,7 +148,9 @@ function parse(argv: string[]) {
   if (!COMMANDS.includes(command as Command)) throw new UsageError(`unknown command "${command}"`);
   if (!deck) throw new UsageError(`${command}: missing <deck.yaml>`);
   if (rest.length) throw new UsageError(`unexpected arguments: ${rest.join(" ")}`);
-  if (command !== "serve" && command !== "present" && values.port !== undefined) throw new UsageError("--port is for serve and present");
+  if (command !== "serve" && command !== "present" && command !== "script-edit" && values.port !== undefined) {
+    throw new UsageError("--port is for serve, present and script-edit");
+  }
   if (command !== "serve" && values["no-watch"]) throw new UsageError("--no-watch is for serve");
   if (command !== "present" && values["no-build"]) throw new UsageError("--no-build is for present");
   if ((command === "serve" || command === "present") && values.out !== undefined) {
@@ -144,6 +161,7 @@ function parse(argv: string[]) {
   }
   if (command === "narrate" && values.out !== undefined) throw new UsageError("--out is for build and check (narrate writes into meta.narration.audio)");
   if (command === "script-check" && values.out !== undefined) throw new UsageError("--out is for build and check (script-check writes nothing)");
+  if (command === "script-edit" && values.out !== undefined) throw new UsageError("--out is for build and check (script-edit writes only into the script file)");
   if (command !== "narrate" && (values["dry-run"] || values.all || values.quota || values.force)) {
     throw new UsageError("--dry-run, --all, --quota and --force are for narrate");
   }
@@ -210,6 +228,13 @@ export async function deckMain(argv: string[]): Promise<number> {
       return await narrate(args.deck, { dryRun: args.dryRun, slides: args.slides, all: args.all, quota: args.quota, force: args.force }, io);
     }
     if (args.command === "script-check") return await scriptCheck(args.deck, { slides: args.slides, times: args.times }, io);
+    if (args.command === "script-edit") {
+      const s = await scriptEdit(args.deck, { port: args.port, log: (line) => console.error(`anim deck script-edit: ${line}`) });
+      process.stdout.write(`${s.url}\n`);
+      await interrupted();
+      await s.stop();
+      return 0;
+    }
     if (args.command === "check") {
       const r = await checkDeck(args.deck, args.out, { slide: args.slide });
       report("check", r);

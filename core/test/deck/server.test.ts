@@ -506,7 +506,7 @@ test("anim deck serve prints the URL, serves the deck and exits 0 on SIGINT", as
     expect(r.stderr).toContain("--port must be an integer from 0 to 65535");
   }
   expect((await usage("serve", deck, "--out", join(work, "x"))).stderr).toContain("--out is for build");
-  expect((await usage("build", deck, "--port", "1")).stderr).toContain("--port is for serve and present");
+  expect((await usage("build", deck, "--port", "1")).stderr).toContain("--port is for serve, present and script-edit");
   expect((await usage("build", deck, "--no-watch")).stderr).toContain("--no-watch is for serve");
   const help = await Bun.spawn([process.execPath, "core/src/cli/anim.ts", "deck", "--help"], { cwd: ROOT, stdout: "pipe" });
   expect(await new Response(help.stdout).text()).toContain("anim deck serve <deck.yaml> [--port N] [--no-watch]");
