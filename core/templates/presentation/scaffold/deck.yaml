@@ -43,8 +43,8 @@ slides:
   - id: agenda
     layout: agenda
     title: What we will cover
-    # Placeholder minutes, like the budgets: in a real deck each row is its part's minutes in the outline, and the
-    # rows add up to the slides' budgets (the talk's length).
+    # Placeholder minutes, like the budgets: in a real deck each row is a section's minutes in OUTLINE.md's time table,
+    # so the rows add up to the slot, Q&A included (a Q&A section has minutes but no slide budget).
     items:
       - { label: Where things stand today, minutes: 2 }
       - { label: One change and what it brings, minutes: 3 }
