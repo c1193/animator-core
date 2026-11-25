@@ -28,7 +28,8 @@
 //   as "voice settings" or "clips" describes, and is skipped) is in the scaffold, under its scaffold name, or is
 //   written later by the deck tools (out/check/contact.png, out/check/deck.pdf, media/);
 // - scenes reach core only through scenes/core.ts, one line that re-exports core/src/deck/index.ts from
-//   project/<name>/scenes/, so moving a deck changes that line alone.
+//   project/<name>/scenes/, so moving a deck changes that line alone. Every kind of import counts (a side-effect or
+//   dynamic one too): a scene names ./core.ts and no other module.
 // The help spawn is the one of core/test/skill.test.ts. The command regexes are its ones widened to a line wrap; when
 // A7 moves them into core/test/helpers/, this version is the one to keep.
 import { test, expect, beforeAll } from "bun:test";
@@ -568,8 +569,11 @@ test("every file the presentation stage table names as an output is in the scaff
   expect(missingOutput(sc, "BRIEF.md/")).toBe("BRIEF.md/: not in scaffold/"); // a file is not a folder
 });
 
-/** The module specifiers a TypeScript source imports or re-exports from (multi-line imports included). */
-const importsOf = (src: string) => [...src.matchAll(/^[ \t]*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/gm)].map((m) => m[1]!);
+/** Every module specifier a TypeScript source names, relative or bare, after `from`, `import`, `import(` or `require(`:
+ *  import ... from, import type, export ... from, a side-effect import "x", import("x") and require("x"), across line
+ *  breaks. The keyword shape of core/test/boundary.test.ts, widened to bare specifiers so "gsap" counts too. Comments
+ *  are not stripped: a quoted specifier in a comment counts, which fails loudly rather than hiding an import. */
+const importsOf = (src: string) => [...src.matchAll(/\b(?:from|import|require)\s*\(?\s*(["'`])([^"'`\n]+)\1/g)].map((m) => m[2]!);
 
 test("the scaffold's scenes reach core only through scenes/core.ts, one line that re-exports the deck entry", () => {
   const scenes = join(TEMPLATES, "presentation/scaffold/scenes");
@@ -583,8 +587,11 @@ test("the scaffold's scenes reach core only through scenes/core.ts, one line tha
   const others = readdirSync(scenes).filter((f) => f.endsWith(".ts") && f !== "core.ts").sort();
   expect(others).toContain("example.ts");
   for (const f of others) expect([f, importsOf(readFileSync(join(scenes, f), "utf8"))]).toEqual([f, ["./core.ts"]]);
-  // the matcher sees a multi-line import and a re-export
+  // the matcher sees a multi-line import, a re-export, a side-effect import, a dynamic import, a require and a bare name
   expect(importsOf('import {\n  a,\n  type B,\n} from "./core.ts";\nexport { c } from "../x.ts";')).toEqual(["./core.ts", "../x.ts"]);
+  expect(importsOf('import "../../../core/src/kit/x.ts";\nconst m = await import("./y.ts");\nrequire(\'z\');\nimport g from "gsap";'))
+    .toEqual(["../../../core/src/kit/x.ts", "./y.ts", "z", "gsap"]);
+  expect(importsOf("type T = typeof import(`./t.ts`);\nexport * from './w.ts';")).toEqual(["./t.ts", "./w.ts"]);
 });
 
 // ---- the presentation playbook ----------------------------------------------------------------------------------------

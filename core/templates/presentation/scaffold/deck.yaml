@@ -5,7 +5,10 @@
 # Content rules kept (the brief's hard rules, copied from OUTLINE.md word for word):
 #   <never said> · <never shown> · <how clients, references and people are named> · <pricing>
 # Each slide's notes: a "Hold N:" paragraph for every hold, in the order of the presses, worded to be spoken. Other
-#   paragraphs ("Do not say: …", 'If asked "…": …') concern the slide as a whole and are not spoken.
+#   paragraphs ("Do not say: …") concern the slide as a whole and are not spoken. Questions the audience may ask are
+#   prepared only in OUTLINE.md's offline Q&A prep, never in the notes: the presenter shows every notes paragraph.
+# When the speech language is the slides' language, these notes are the script (playbook, stage 7): the owner
+#   rewrites them in their own words, and no audio of any kind exists before that rewrite is done.
 # budget: the slide's minutes in the outline; the presenter times the talk against them.
 # The four starter slides are invented placeholders: no content goes in before the storyboard is signed (playbook,
 # stage 4); then every slide comes from the outline and its card. Check from the animationTool root:
@@ -15,7 +18,8 @@ meta:
   title: "{{title}}"
   aspect: "16:9"
   lang: "{{lang}}"
-  # Brand colours as deck tokens (DECK.md, Look and type), from the house pack when one is present:
+  # Brand colours as deck tokens (DECK.md, Look and type), from the house pack when one is present (its theme file
+  # copied in as theme.css):
   # theme: theme.css
   # The logo and footer, once the logo file is in assets/ (no logo comes with the scaffold):
   # brand:
@@ -39,6 +43,8 @@ slides:
   - id: agenda
     layout: agenda
     title: What we will cover
+    # Placeholder minutes, like the budgets: in a real deck each row is its part's minutes in the outline, and the
+    # rows add up to the slides' budgets (the talk's length).
     items:
       - { label: Where things stand today, minutes: 2 }
       - { label: One change and what it brings, minutes: 3 }

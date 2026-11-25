@@ -12,7 +12,9 @@
 # - a stage direction is a whole line in round brackets: the presenter shows it dimmed, the voice skips it;
 # - on a video slide, a cue line "(▸ <the caption>)" ties the lines below it to the spotlight that carries that
 #   caption.
-# Any other paragraph ("Do not say: …", 'If asked "…": …') is a note on the slide as a whole: shown, never voiced.
+# Any other paragraph ("Do not say: …") is a note on the slide as a whole: shown, never voiced.
+# Questions the audience may ask are prepared only in OUTLINE.md's offline Q&A prep, never in the notes: the presenter
+# shows every notes paragraph.
 # Below, one placeholder entry per starter slide, in angle brackets; the script replaces them.
 
 title: |-
