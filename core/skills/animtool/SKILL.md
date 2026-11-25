@@ -1,6 +1,6 @@
 ---
 name: animtool
-description: Use when making a narrated explainer video or an animated scene with the animationTool core - writing video.yaml and GSAP sequence modules, Thai TTS narration and captions, and building, checking or rendering 16:9 / 9:16 MP4s with the anim CLI. Covers the project layout, the spec schema, the sequence contract and determinism rules, Thai text, camera, the self-check loop, asset licensing and known gotchas. Also live decks presented from Chrome (deck.yaml, scene slides, recorded demo clips, anim deck build, serve and check), documented in DECK.md beside this file.
+description: Use when making a narrated explainer video or an animated scene with the animationTool core - writing video.yaml and GSAP sequence modules, Thai TTS narration and captions, and building, checking or rendering 16:9 / 9:16 MP4s with the anim CLI. Covers the project layout, the spec schema, the sequence contract and determinism rules, Thai text, camera, the self-check loop, asset licensing and known gotchas. Also live decks presented from Chrome (deck.yaml, scene slides, recorded demo clips, anim deck build, serve and check), documented in DECK.md beside this file, and their narration (a voiced script, anim deck narrate and present, the presenter's control room), documented in NARRATION.md.
 ---
 
 # animtool: narrated explainer videos with the animationTool core
@@ -18,7 +18,7 @@ Examples:
 - `core/test/fixtures/e2e/sequences/s01.ts`: small, plain DOM, no kit (a title from beat params, a card on a cue, a camera move between two cues).
 - `core/test/kit/`: Explainer Kit usage in the kit's own tests. `core/test/fixtures/deck/gallery/scenes/vignette.ts` is a whole small picture built with the kit (a deck scene; the kit is the same in both engines).
 
-Live decks (a talk presented from Chrome, one key press per hold: `anim deck build`, `anim deck serve`, `anim deck check`) have their own manual, `core/skills/animtool/DECK.md`: deck.yaml and its layouts, scenes, video slides, check and how to present. Read it instead of this file for deck work; the kit and `core/kit/STYLE.md` are shared.
+Live decks (a talk presented from Chrome, one key press per hold: `anim deck build`, `anim deck serve`, `anim deck check`) have their own manual, `core/skills/animtool/DECK.md`: deck.yaml and its layouts, scenes, video slides, check and how to present. Read it instead of this file for deck work; the kit and `core/kit/STYLE.md` are shared. A narrated deck, whose holds a voice speaks from clips made ahead of time (`anim deck narrate`, then `anim deck present`), has a manual of its own as well, `core/skills/animtool/NARRATION.md`: setup, the script, the commands in order, the modes and the control room, credentials, cost and the day of the talk.
 
 ## 1. Consumer project layout
 

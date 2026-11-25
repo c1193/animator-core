@@ -3,12 +3,17 @@
 // lines is a real option), every `core/...` path it cites exists, and it carries no client content.
 // The live deck manual (core/skills/animtool/DECK.md) is held to the same rules against `anim deck --help`,
 // and its examples must work: every yaml example loads, every layout has one, and the scene skeleton mounts.
+// The narration manual (core/skills/animtool/NARRATION.md) too: its commands are real and whole on their line, each
+// flag is one its own command takes, its core/ paths and its links (headings included) exist, it is English, and its
+// yaml blocks are the files of one deck folder that loads with the fake voice and passes the script check.
 import { test, expect, beforeAll } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "yaml";
+import { checkScript, findingText } from "../src/deck/narration/check.ts";
+import { loadNarration, narrationClips } from "../src/deck/narration/config.ts";
 import { LAYOUT_NAMES, loadDeck } from "../src/deck/spec.ts";
 import { FRAME } from "../src/deck/runtime/motion.ts";
 import type { SlideCtx, SlideResult } from "../src/deck/runtime/types.ts";
@@ -236,4 +241,146 @@ test("SKILL.md points a deck author at DECK.md", () => {
   expect(skill()).toContain("`core/skills/animtool/DECK.md`");
   const fm = parse(skill().match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)![1]!) as { description: string };
   expect(fm.description).toMatch(/\bdeck/i); // so a deck session loads the skill at all
+});
+
+// ---- NARRATION.md -----------------------------------------------------------------------------------------------
+
+const NARRATION = join(ROOT, "core/skills/animtool/NARRATION.md");
+/** NARRATION.md text, the same way. */
+const narrationMd = () => (existsSync(NARRATION) ? readFileSync(NARRATION, "utf8") : "");
+/** The `anim deck` commands a narrated deck adds. */
+const NARRATION_COMMANDS = ["narrate", "present", "script-check", "script-edit"];
+/** `anim` and its command word, or `deck` and its command word, split by a line break (the line checks would miss it). */
+const WRAPPED = /\banim(?:\.ts)?[ \t]*\n[ \t]*[a-z]|\banim(?:\.ts)?[ \t]+deck[ \t]*\n[ \t]*[a-z]/;
+/** The --flags in a text. */
+const flagsIn = (s: string) => [...s.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)];
+
+/** Each `anim deck` command's flags, from its own Usage line of the help. */
+function deckUsage(): Map<string, Set<string>> {
+  return new Map([...deckHelp.matchAll(/^\s+anim deck ([a-z][a-z0-9-]*)\b(.*)$/gm)].map((m) => [m[1]!, new Set(flagsIn(m[2]!).map((f) => f[0]))]));
+}
+
+/** The --flags in `text` that their `anim deck` command does not take, as "<line> <command> <flag>". A flag goes with the
+ *  last command before it on its line, else with the line's first one; a line with no `anim deck` command is not read. */
+function wrongFlags(text: string, use: Map<string, Set<string>>): { bad: string[]; seen: number } {
+  const bad: string[] = [];
+  let seen = 0;
+  text.split("\n").forEach((line, i) => {
+    const cmds = [...line.matchAll(DECK_CMD)].map((m) => ({ cmd: m[1]!, end: m.index! + m[0].length }));
+    if (!cmds.length) return;
+    for (const f of flagsIn(line)) {
+      const c = cmds.filter((x) => x.end <= f.index!).at(-1) ?? cmds[0]!;
+      seen++;
+      if (f[0] !== "--help" && !use.get(c.cmd)?.has(f[0])) bad.push(`${i + 1} ${c.cmd} ${f[0]}`);
+    }
+  });
+  return { bad, seen };
+}
+
+/** The heading anchors of a markdown text as GitHub makes them (fenced blocks skipped; a repeated heading gets -1, …). */
+function anchors(md: string): Set<string> {
+  const seen = new Map<string, number>();
+  const out = new Set<string>();
+  for (const m of md.replace(/^```[\s\S]*?^```/gm, "").matchAll(/^#{1,6}[ \t]+(.+?)[ \t]*$/gm)) {
+    const base = m[1]!.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    out.add(n ? `${base}-${n}` : base);
+  }
+  return out;
+}
+
+/** What is wrong with each relative link in the prose of the doc at `file` (a missing file or heading), as "<target>: <why>". */
+function brokenLinks(file: string): { links: string[]; bad: string[] } {
+  const prose = readFileSync(file, "utf8").replace(/^```[\s\S]*?^```/gm, "").replace(/`[^`\n]*`/g, "");
+  const links = [...prose.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]!).filter((t) => !/^[a-z][a-z0-9+.-]*:/i.test(t));
+  const bad: string[] = [];
+  for (const t of links) {
+    const [path, anchor] = t.split("#") as [string, string | undefined];
+    const target = path ? resolve(dirname(file), path) : file;
+    if (!existsSync(target)) bad.push(`${t}: no such file`);
+    else if (anchor && !anchors(readFileSync(target, "utf8")).has(anchor)) bad.push(`${t}: no such heading`);
+  }
+  return { links, bad };
+}
+
+test("NARRATION.md cites only real anim commands, every narration command among them, each whole on its line", () => {
+  const md = narrationMd();
+  expect([...new Set([...md.matchAll(ANIM_CMD)].map((m) => m[1]!))].filter((c) => !helpCommands().has(c))).toEqual([]);
+  const real = deckCommands();
+  for (const c of NARRATION_COMMANDS) expect(real.has(c)).toBe(true); // parsed the help, not nothing
+  const cited = new Set([...md.matchAll(DECK_CMD)].map((m) => m[1]!));
+  expect([...cited].filter((c) => !real.has(c))).toEqual([]);
+  expect(NARRATION_COMMANDS.filter((c) => !cited.has(c))).toEqual([]);
+  expect(WRAPPED.test(md)).toBe(false);
+});
+
+test("every --flag on an anim deck command line in NARRATION.md is one that command's own usage line lists", () => {
+  const use = deckUsage();
+  expect([...use.get("narrate")!].sort()).toEqual(["--all", "--dry-run", "--force", "--quota", "--slide"]); // read the help
+  expect(wrongFlags("`anim deck present d.yaml --dry-run`, then `anim deck narrate d.yaml --dry-run`", use).bad).toEqual(["1 present --dry-run"]);
+  const r = wrongFlags(narrationMd(), use);
+  expect(r.seen).toBeGreaterThan(5);
+  expect(r.bad).toEqual([]);
+  // the cost flags are in the manual: count first, voice a few slides, then all of them
+  for (const f of ["--dry-run", "--slide", "--all", "--quota", "--force", "--no-build"]) expect(narrationMd()).toContain(`\`${f}`);
+});
+
+test("every backticked core/ or tools/ path cited in NARRATION.md exists, and every link resolves, headings included", () => {
+  const paths = [...new Set([...narrationMd().matchAll(/`((?:core|tools)\/[^`\s]*)`/g)].map((m) => m[1]!))];
+  expect(paths.length).toBeGreaterThan(3);
+  expect(paths.filter((p) => !existsSync(join(ROOT, p)))).toEqual([]);
+  const { links, bad } = brokenLinks(NARRATION);
+  expect(links).toEqual(expect.arrayContaining(["DECK.md#narration", "../../templates/stages/voice.md"])); // found links, not nothing
+  expect(bad).toEqual([]);
+});
+
+test("the yaml blocks of NARRATION.md are one deck folder that loads with the fake voice and passes the script check", async () => {
+  const blocks = [...narrationMd().matchAll(/^```yaml\n([\s\S]*?)^```/gm)].map((m) => m[1]!);
+  // each block is one file of the folder, named on its first line: "# deck.yaml", "# voice.yaml: …"
+  const files = blocks.map((text) => ({ name: /^# ([\w.-]+\.ya?ml)\b/.exec(text)?.[1], text }));
+  expect(files.filter((f) => !f.name).map((f) => f.text.split("\n")[0])).toEqual([]);
+  const names = files.map((f) => f.name!);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names).toContain("deck.yaml");
+  const dir = mkdtempSync(join(tmpdir(), "narration-md-"));
+  try {
+    for (const f of files) writeFileSync(join(dir, f.name!), f.text);
+    // an empty file for each clip the deck names: the loader needs it, and the check counts holds without reading it
+    const spec = parse(files.find((f) => f.name === "deck.yaml")!.text) as { slides: { src?: string }[] };
+    for (const s of spec.slides.filter((x) => x.src)) {
+      mkdirSync(dirname(join(dir, s.src!)), { recursive: true });
+      writeFileSync(join(dir, s.src!), "");
+    }
+    const deck = await loadDeck(join(dir, "deck.yaml"));
+    const n = loadNarration(deck);
+    expect(n.voice.provider).toBe("fake"); // a doc in core never shows a real voice
+    expect(n.voiceFile).toBe(join(dir, "voice.yaml"));
+    const r = await checkScript(deck, n);
+    expect(r.findings.map((f) => `${f.level}: ${findingText(f)}`)).toEqual([]);
+    // it shows what the manual explains: a hold split at its cue lines, and a lexicon term swapped for the voice
+    const clips = narrationClips(deck, n);
+    expect(clips.filter((c) => c.cue !== undefined).length).toBeGreaterThan(1);
+    const said = Object.values(n.lexicon);
+    expect(said.length).toBeGreaterThan(0);
+    expect(clips.some((c) => said.some((s) => c.tts.includes(s)))).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("NARRATION.md is English and carries no client content (core stays client-free)", () => {
+  const md = narrationMd();
+  expect(md.length).toBeGreaterThan(0);
+  expect(md.match(/[฀-๿]/g) ?? []).toEqual([]);
+  expect(findHits(md, DENY)).toEqual([]);
+});
+
+test("SKILL.md and DECK.md point to NARRATION.md", () => {
+  expect(skill()).toContain("`core/skills/animtool/NARRATION.md`");
+  const fm = parse(skill().match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)![1]!) as { description: string };
+  expect(fm.description).toContain("NARRATION.md");
+  const { links, bad } = brokenLinks(DECK);
+  expect(links).toContain("NARRATION.md");
+  expect(bad).toEqual([]);
 });

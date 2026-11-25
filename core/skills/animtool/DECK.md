@@ -383,9 +383,9 @@ the clip's sides. The slide needs a hold mark on frame 0 (`{ t: 0, hold: true }`
 refuses `intro` without one. It adds no key press: the card is on at that hold, however the deck gets there (→ from the
 slide before, ← back, a jump, a reload; and in the check's still), and fades out over 0.3 s as the → press plays the
 clip on (by the next hold at the latest). At any later hold it is off from the first frame on screen, also after a
-jump or a reload there. A spot that starts right after frame 0 moves in while the card fades. The kicker is one line, the title and
-the sub at most two each: a longer one runs onto the text under it and `anim deck check` reports it (`text-overflow`,
-`overlap`) on every hold of the slide.
+jump or a reload there. A spot that starts right after frame 0 moves in while the card fades. The kicker is one
+line, the title and the sub at most two each: a longer one runs onto the text under it and `anim deck check` reports
+it (`text-overflow`, `overlap`) on every hold of the slide.
 
 ### Marks
 
@@ -519,16 +519,17 @@ before F, never let the presenter cover the deck window, and share the deck wind
 F5 and Ctrl/Cmd+R are blocked; a reload shows the same hold (the URL hash). After a reload, P reconnects the
 presenter (over http the same popup; from `file://` a fresh one replaces it). The presenter is set in the system UI
 face, not the deck's (notes in a second language: the deck's Kanit); under 900 px wide it is one column that scrolls,
-so a 640 to 770 px window beside the deck still shows the hold's notes in full. `?click=1` on the URL makes a click on the right half go next and on the left half back.
+so a 640 to 770 px window beside the deck still shows the hold's notes in full. `?click=1` on the URL makes a click
+on the right half go next and on the left half back.
 
 **Notes.** Paragraphs are separated by a blank line. One that starts `Hold N:` or `Hold N (label):` is what to say at
 hold N (1-based, as in the URL); any other paragraph is about the whole slide and shows at every hold in a "Whole
 slide" box (`Do not say: …` in red, the bold lead of `If asked "…": …`). Notes without any `Hold N` paragraph show
 whole at every hold. The presenter shows the hold's notes large, the next hold's below, the next slide's title, the
-wall clock, the time since the first next press, the time on this slide against its `budget`, the talk ahead or behind the
-summed budgets, a typed number's target, and a red banner when neither window has the keyboard. In a deck with
-`meta.notes` or `meta.narration` the notes are a narration script, and their `[tags]` are hidden (below); in any
-other deck the notes show as written.
+wall clock, the time since the first next press, the time on this slide against its `budget`, the talk ahead or
+behind the summed budgets, a typed number's target, and a red banner when neither window has the keyboard. In a
+deck with `meta.notes` or `meta.narration` the notes are a narration script, and their `[tags]` are hidden (below);
+in any other deck the notes show as written.
 
 **Notes in a second language.** `meta.notes: { th: notes.th.yaml }` names a file per language (any but `meta.lang`),
 relative to the deck folder, that maps slide ids to notes in the format above (`<id>: |` then the notes). An id that is
@@ -548,7 +549,9 @@ frame shows, not the clip's first frame.
 ## Narration
 
 A deck can be voiced: a voice reads each hold's script in one language, from clips made ahead of time by
-`anim deck narrate`. `meta.narration` turns it on:
+`anim deck narrate`. This section is the reference. The manual is [NARRATION.md](NARRATION.md): it takes a deck from
+setup to the talk, with the commands in order, the modes and keys, the control room, credentials, cost and the day
+of the talk. `meta.narration` turns it on:
 
 ```yaml
 meta:
@@ -713,6 +716,8 @@ folder. With no `--slide` or `--all` it voices the main slides.
   lists these clips, as does `--dry-run`, and the listen page marks them. They stay that way until their slides are
   voiced: by `--slide`, by a run without it (the main slides) or by `--all`. An entry with no `sent` (made before
   narrate recorded it) cannot show its words are unchanged, so a run of other slides drops it like changed words.
+  Such a manifest gains `sent` on any run under the voice and processing it was made with, whichever slides the run
+  voices (a dry run writes nothing): do one such run before changing either.
   Going back to the earlier voice or processing remakes clips without sending anything to the voice only while
   `<deck dir>/cache/tts` still holds that speech.
 - **Keys.** An `elevenlabs` or `gemini` voice reads its key from `credential/` (or `ANIMTOOL_CREDENTIAL_DIR`) only when
@@ -727,9 +732,11 @@ presenter presses, and each hold the deck lands on is spoken), a (AUTO: each hol
 itself, back to NARRATE on the last main slide, an appendix slide or a press of yours), x or Esc (take over: back to
 MANUAL, the voice stops and the sentence it was in is marked) and r (resume from that sentence); n or a again speaks
 the hold on screen. The presenter popup gets a control room above the whole-slide notes: the modes, a line for what
-needs attention, the volume, and the sentences of the clip being said. Clips play only in a page served over http
-with the audio folder at `voice/` beside it, as `anim deck present` and `anim deck serve` serve it: opened from a
-folder, or by `anim deck check`, the deck asks for nothing, and n or a only shows a note. The build gives the page a
+needs attention, the volume, and one row per sentence of the clip that plays (NARRATION.md has the modes, the keys and
+the control room in full). Clips play only in a page served over http with the audio folder at `voice/` beside it,
+as `anim deck present` and `anim deck serve` serve it. A page opened from its folder (`file://`) asks for nothing:
+n or a only shows a note. A page served without `voice/` makes one request for `voice/manifest.json` at every n or
+a, gets nothing and shows the same note; before the first n or a it requests nothing. The build gives the page a
 hash of each clip's words in the script as built (the narration lexicon applied), and a clip plays only when its
 manifest entry was voiced from those same words. So an mp3 voiced from older words is never played, nor one voiced
 from words newer than the build: its hold stays silent, marked stale in the control room, until the two agree again
@@ -756,8 +763,9 @@ started. So:
 - **The run voiced changed words** (the script or the narration lexicon was edited since present started): stop
   `anim deck present` and start it again, without `--no-build`, so the page is built with the new script. A reload
   alone leaves those holds silent and marked stale.
-- **The run changed no words** (first clips, a missing clip, a new voice or new processing): reload the deck page. It
-  comes back on the same hold, with the new clips.
+- **The run changed no words** (first clips, a missing clip, a new voice or new processing): reload the deck page
+  with the browser's reload button (F5 and Ctrl/Cmd+R are blocked, see [Present](#present)). It comes back on the
+  same hold, with the new clips.
 
 Only `localhost` or `127.0.0.1` at its own port is answered as the Host, so a page of another site cannot read the deck
 through a name pointed at this machine; and only GET and HEAD. A deck without `meta.narration` is served the same way,
@@ -768,8 +776,8 @@ folder `meta.narration` named when serve started: restart serve after adding `me
 narrate writes there rebuilds nothing, except that the run that first creates the folder may set off one rebuild. An
 edit of the script or the lexicon in the deck folder rebuilds and reloads the page like any other edit, so the page
 has the new words before narrate voices them; but a page that has read the manifest (n or a since it last loaded)
-keeps it, so reload the deck page after a narrate run to hear the new clips. Under `--no-watch` nothing is rebuilt:
-after changed words, restart serve, as for present.
+keeps it, so reload the deck page (the browser's reload button) after a narrate run to hear the new clips. Under
+`--no-watch` nothing is rebuilt: after changed words, restart serve, as for present.
 
 ## A deck's own code (`meta.runtime`)
 
@@ -807,9 +815,9 @@ export function attach(h: DeckHandle, data: DeckData) {
 ```
 
 **When.** `attach(h, data)` runs once per page load, after the deck has started (`h.ready` has resolved: the first
-frame is on screen): in the built deck, under `anim deck serve`, and in `anim deck check`, which runs the same bundle, so
-anything the module throws or logs with `console.error` is a check error. An `attach` that throws is reported in the
-console (`deck: runtime: …`) and the deck runs on without it. The function it returns runs at `pagehide` (the deck
+frame is on screen): in the built deck, under `anim deck serve`, and in `anim deck check`, which runs the same bundle,
+so anything the module throws or logs with `console.error` is a check error. An `attach` that throws is reported in
+the console (`deck: runtime: …`) and the deck runs on without it. The function it returns runs at `pagehide` (the deck
 window reloads or closes); nothing else calls it. In a narrated deck core's narration attaches first, so its keys
 come before the module's: n and a always, x and Esc while NARRATE or AUTO is on (Esc not while the overview or the
 black screen is up), r while a takeover can be resumed. The example above never sees an n there.
