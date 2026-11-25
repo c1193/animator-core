@@ -243,8 +243,8 @@ function nextSteps(root: string, dir: string, o: { template: string; title: stri
   const at = shown(dir);
   return `anim new: ${o.template} project written: ${at} (${count} files)
   Title ${JSON.stringify(o.title)}, slides in ${o.lang}, speech in ${o.speech}.
-  Not what the owner asked for? Before any work is in it, delete the folder and run anim new again with --title,
-  --lang and --speech.
+  Not what the owner asked for? Before any work is in it, delete the folder and run anim new again
+  with --title, --lang and --speech.
 
 Next:
   1. Make it a private repo of its own: cd ${at} && git init, then add the private remote the owner names (ask

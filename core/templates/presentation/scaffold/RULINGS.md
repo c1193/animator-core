@@ -20,8 +20,9 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
   owner's words, Status `firm`. They are: the brief answered (the date of the last "before outline" answer, since the
   answers are the owner's words), the outline sign-off (version and slides, backup slides included), the look
   verdict on the pixels, the storyboard ok (one row per review: the reply quoted, the cards ticked), the build sheet
-  ok, the script rewrite done, the ear gate, the full listen, the rehearsal. A gate the owner declines to hold (the
-  look sheet unseen) is a row `Gate N skipped by the owner: <what>`, with the owner's words and what it costs.
+  ok, the script rewrite done, the ear gate, the full listen, the rehearsal. One gate alone has a skip row: when the
+  owner declines to see the look sheet, `Gate 3 skipped by the owner: look sheet not seen`, with the owner's words
+  and what it costs (the look is first judged on the build sheet). Every other gate passes only on a yes.
 - **Languages.** The owner's words are quoted as said, in the language they were said in; the rest of every row is
   in English.
 - A ruling that would hold for every deck is proposed as a change to the playbook, in core, not only written here.

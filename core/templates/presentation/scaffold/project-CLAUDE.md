@@ -14,10 +14,10 @@ neutral content in `dev-look.yaml`, may run beside the outline.
   the owner's words.
 - **House pack:** when one is present (by convention `.workspace/house/` at the animationTool root), read its README
   first, then copy only what `BRIEF.md` (House pack) says applies: its brand at the look stage when the deck is in
-  its name; its voice settings, script rules and lexicon at the script stage, and its speaker note, when the deck is
-  narrated in its voice. A private reference deck it names may be read in place for look, composition and script
-  quality, never copied from; core's gallery deck (`core/test/fixtures/deck/gallery/deck.yaml`, every layout) is the
-  reference every session has.
+  its name; when the pack's owner speaks the deck (live or in the pack's voice), its script rules at the script
+  stage and its speaker note before drafting, plus its voice settings and lexicon when the deck is narrated. A
+  private reference deck it names may be read in place for look, composition and script quality, never copied from;
+  core's gallery deck (`core/test/fixtures/deck/gallery/deck.yaml`, every layout) is the reference every session has.
 - **Commands:** run every `bun core/src/cli/anim.ts …` command from the animationTool root, two levels up, for
   example `bun core/src/cli/anim.ts deck check project/{{name}}/deck.yaml`.
 - **Private repo:** this folder is its own private git repo. Nothing from it (names, text, screenshots, art, voice

@@ -37,8 +37,8 @@ meta:
   # deck the owner speaks, where it stays on the fake voice and serves only the script check (playbook, stage 7).
   # Its script is the slides' notes, or notes.{{speech}}.yaml once meta.notes is on. Until the voice stage the voice
   # is the fake one, a test tone with no key and no cost. Then the project's own files come in, copied from the house
-  # pack when the brief says the deck is narrated in its voice: the voice file's line takes the fake voice's place,
-  # and the lexicon's and the script rules' lines are added (the rules are read by the script check).
+  # pack as far as the brief says it applies: the voice file's line takes the fake voice's place and the lexicon's is
+  # added (narrated decks only); the script rules' line is added in any deck, since the script check reads them.
   # narration:
   #   lang: "{{speech}}"
   #   voice: { provider: fake, model: fake-tone, voice: tone }

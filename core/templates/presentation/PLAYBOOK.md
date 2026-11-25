@@ -31,10 +31,10 @@ deck changes that line. Here, `anim <command>` is short for `bun core/src/cli/an
 | `notes.<speech>.yaml` | the script in the speech language, when it differs from the slide language | the speech language, whole-slide notes included |
 | `media/`, `out/` | demo clips and their marks; build and check output (ignored by git) | |
 
-A private house pack (by convention `.workspace/house/`) holds what stays the same across one owner's decks: brand,
-voice settings, speaker note, script rules, lexicon. Read its README; copy only what the brief's House pack answers
+A private house pack (by convention `.workspace/house/`), when present, holds what stays the same across one owner's
+decks: brand, voice, speaker note, script rules, lexicon. Read its README; copy only what the brief's House pack answers
 cover. A reference deck it names may be read in place for look, composition and script quality; nothing from it or a
-client project goes into core, tools or the deck. Core's reference deck: `core/test/fixtures/deck/gallery/deck.yaml`.
+client project goes into core, tools or the deck. Core's own reference: `core/test/fixtures/deck/gallery/deck.yaml`.
 
 **Two kinds of work.** A repeat (a new deck in a style that has a template) follows this playbook stage by stage. A
 new style is R&D: build, test and fix until the owner accepts it, then graduate it into a template (generic code into
@@ -244,8 +244,8 @@ Purpose: a script in the owner's own words before any audio (a real voice) exist
    notes as the script, only it sees a press gained or lost). The script is those notes, or `notes.<speech>.yaml` for
    another speech language. The scaffold's commented `meta.narration` turns narration on with the fake voice: a free
    test tone for the mechanics, not audio, timing nothing; its settings name its clips, so the real voice renames all.
-2. When the brief says the deck is narrated in the house pack's voice, copy the pack's script rules and lexicon into
-   the project and read its speaker note first.
+2. When the brief says the house pack's owner speaks the deck, live or in its voice, copy the pack's script rules
+   (and its lexicon, for a narrated deck) into the project and read its speaker note first.
 3. The AI drafts the structure per hold, in press order, from the outline's say and don't say: broad, round figures,
    one idea per hold, within the slide's minutes, a `[tag]` opening every spoken line (the starter notes have none on
    purpose: a deck without narration shows its notes as written). Narration stops on an untagged line and names its

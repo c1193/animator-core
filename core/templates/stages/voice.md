@@ -86,10 +86,10 @@ file (the publish guard checks every published file). They live in one of two pl
   and the brand.
 
 When a house pack is present, read its README first. It holds one owner's settings, so it applies only to a deck
-narrated in its voice, which the brief settles at intake. Then, at the start of this stage, copy its voice settings,
-script rules and lexicon into the project, and read its speaker note before drafting. Otherwise the project starts
-settings of its own. A deck nobody narrates needs none of them: no tool there reads a voice file or a lexicon. The
-brand goes in at the look stage, not here.
+that owner speaks, live or in the pack's voice, which the brief settles at intake. Then, at the start of this stage,
+copy its script rules into the project and read its speaker note before drafting; for a narrated deck, copy its
+voice settings and lexicon too (no tool reads them in a deck nobody narrates). Otherwise the project starts settings
+of its own. The brand goes in at the look stage, not here.
 
 ## Lexicon from day one
 

@@ -107,10 +107,11 @@ Only when one is present (by convention `.workspace/house/`). It holds what stay
 so it applies only as far as this deck is that owner's. Ask both, before outline:
 
 - In the pack's name (its brand: logo, footer, colours), yes or no:
-- Narrated in the pack's voice (its voice settings, speaker note, script rules, lexicon), yes or no:
+- Spoken by the pack's owner, live or in the pack's voice (its speaker note and script rules), yes or no:
 
-Default offered: yes to both for the pack owner's own narrated talk; no to both for a deck in someone else's name.
-A deck nobody narrates takes none of the voice side: no tool there reads a lexicon or voice settings.
+Default offered: yes to both for the pack owner's own talk; no to both for a deck in someone else's name. The
+pack's voice settings and lexicon come in only on a yes to the second for a narrated deck: no tool reads them in a
+deck nobody narrates.
 
 ## Schedule
 
