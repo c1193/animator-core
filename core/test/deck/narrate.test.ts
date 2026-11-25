@@ -231,7 +231,7 @@ describe("a run on the narrated fixture", () => {
     expect(existsSync(join(s.dir, "narration"))).toBe(false);
     expect(existsSync(join(s.dir, "cache"))).toBe(false);
     expect(r.out).toContain("script: 10 clips on 5 slides");
-    for (const key of MAIN) expect(r.out).toMatch(new RegExp(`^${key} +\\d+ chars  NEW · not in manifest$`, "m"));
+    for (const key of MAIN) expect(r.out).toMatch(new RegExp(`^${key} +\\d+ chars  NEW · no entry$`, "m"));
     expect(r.out).not.toMatch(/^pump\//m);
     expect(r.out).toContain("main: 4 slides, 9 clips");
     expect(r.out).toContain("to send to the voice (fake): 9 clips");
@@ -416,6 +416,21 @@ describe("runs that stop or fail", () => {
     expect(fake.err).toContain("--quota reads an ElevenLabs account, and this deck's voice is fake");
   });
 
+  test("no key for a voice without an account read (gemini): the same stop, naming that voice's key file", async () => {
+    edit(s, "deck.yaml", "voice: voice.yaml", "voice: { provider: gemini, model: test-model, voice: test-voice }");
+    try {
+      const r = await narrateWith(s.deck, {}, refuse("gemini"));
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("the gemini voice needs its key to voice 9 clips");
+      expect(r.err).toContain(join(NO_KEYS, ".gemini-key"));
+      expect(r.err).toContain("Nothing was made");
+      expect(existsSync(join(s.dir, "narration"))).toBe(false);
+      expect(existsSync(join(s.dir, "cache"))).toBe(false);
+    } finally {
+      edit(s, "deck.yaml", "voice: { provider: gemini, model: test-model, voice: test-voice }", "voice: voice.yaml");
+    }
+  });
+
   test("a clip whose speech fails a check gets no entry (exit 1); an error from the voice stops the run (exit 2) and keeps current entries", async () => {
     // an empty list of character times for one hold: that clip's check fails once its speech is back
     const fake = createFakeProvider();
@@ -446,18 +461,140 @@ describe("runs that stop or fail", () => {
           const r = await narrateWith(s.deck, opts, refuse("fake"));
           expect(r.code).toBe(2);
           expect(r.err).toContain(says);
-          expect(r.err).toContain("move it aside and run again");
+          expect(r.err).toContain("restore it from git, or move it aside and run --dry-run first");
           expect(readFileSync(path, "utf8")).toBe(text);
         }
       }
-      writeFileSync(path, JSON.stringify({ "welcome/1": null }));
-      const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+      // rota/1 has no mp3 (its run was stopped): its entry is out of date; welcome/1's mp3 is here: its entry is rebuilt
+      writeFileSync(path, JSON.stringify({ "welcome/1": null, "rota/1": [] }));
+      const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome", "rota"] }, refuse("fake"));
       expect(dry.code).toBe(0);
-      expect(dry.out).toMatch(/^welcome\/1 +\d+ chars  speech cached · manifest stale$/m);
+      expect(dry.out).toMatch(/^rota\/1 +\d+ chars  NEW · entry out of date$/m);
+      expect(dry.out).toMatch(/^welcome\/1 +\d+ chars  kept: mp3 found, entry to rebuild$/m);
     } finally {
       if (saved === undefined) rmSync(path, { force: true });
       else writeFileSync(path, saved);
     }
+  }, 30_000);
+});
+
+describe("an mp3 in the audio folder with no manifest entry (a manifest lost or merged, a run cut short)", () => {
+  // The mp3's name hashes the text sent, the voice and the processing, so it is that clip's take: it is kept, never
+  // sent again, never moved aside, and its entry is rebuilt.
+  let s: Staged;
+  beforeAll(async () => {
+    s = await stageNarrated();
+  });
+  afterAll(() => s?.dispose());
+  const oldDir = () => join(s.dir, OLD_CLIPS);
+  const forget = (o: { cache: boolean }) => {
+    rmSync(join(audioOf(s), "manifest.json"));
+    if (o.cache) rmSync(join(s.dir, "cache"), { recursive: true, force: true });
+  };
+  /** The fake tone with made-up character times (one every 10 ms), as a voice that times its characters gives them. */
+  const timed = (): TtsProvider => {
+    const fake = createFakeProvider();
+    return {
+      name: "fake",
+      synthesize: async (text, voice) => ({ ...(await fake.synthesize(text, voice)), charTimes: [...text].map((char, i) => ({ char, start: i * 0.01, end: i * 0.01 + 0.01 })) }),
+    };
+  };
+
+  test("in the run: nothing is sent, the mp3 stays, its entry is rebuilt, and the dry run counts nothing to send", async () => {
+    const v = spy();
+    expect((await narrateWith(s.deck, { slides: ["welcome"] }, v.provider)).code).toBe(0);
+    expect(v.calls).toHaveLength(1);
+    const made = manifestOf(s)["welcome/1"]!;
+    forget({ cache: true });
+
+    const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toMatch(/^welcome\/1 +\d+ chars  kept: mp3 found, entry to rebuild$/m);
+    expect(dry.out).toContain("to send to the voice (fake): 0 clips, 0 characters; from the speech cache: 0; approved takes kept: 0; entries rebuilt from their mp3: 1");
+    expect(dry.out).toContain("old clips: 0 mp3");
+
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^welcome\/1 .*kept \(mp3 found, entry rebuilt\)$/m);
+    expect(r.err).toContain("1 clip had an mp3");
+    expect(r.err).toContain("sentence starts estimated from the mp3's length for welcome/1");
+    expect(existsSync(join(audioOf(s), made.file))).toBe(true);
+    expect(existsSync(oldDir())).toBe(false);
+    const e = manifestOf(s)["welcome/1"]!;
+    expect([e.file, e.duration, e.timing]).toEqual([made.file, made.duration, "estimated"]);
+    expect(e.sentences.map((x) => x.text)).toEqual(made.sentences.map((x) => x.text));
+    // the starts are shares of the mp3's length less the lead-in, which is within 10 ms of the speech's own length
+    e.sentences.forEach((x, i) => expect(Math.abs(x.t - made.sentences[i]!.t)).toBeLessThanOrEqual(0.02));
+
+    // from now on it is an approved take like any other
+    const again = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(again.code).toBe(0);
+    expect(again.out).toMatch(/^welcome\/1 .*kept \(approved take\)$/m);
+  }, 60_000);
+
+  test("outside the run: every other slide's mp3 stays and gets its entry back, and a run of those slides sends nothing", async () => {
+    const v = spy();
+    expect((await narrateWith(s.deck, {}, v.provider)).code).toBe(0);
+    expect(v.calls).toHaveLength(MAIN.length - 1); // welcome is an approved take
+    const before = manifestOf(s);
+    forget({ cache: true });
+
+    const dry = await narrateWith(s.deck, { dryRun: true, slides: ["thanks"] }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain(`outside this run, entries rebuilt from their mp3: ${MAIN.filter((k) => k !== "thanks/1").join(", ")}`);
+    expect(dry.out).toContain("old clips: 0 mp3");
+
+    const r = await narrateWith(s.deck, { slides: ["thanks"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    expect(r.err).toContain(`${MAIN.length} clips had an mp3`);
+    expect(existsSync(oldDir())).toBe(false);
+    const m = manifestOf(s);
+    expect(Object.keys(m)).toEqual(MAIN);
+    for (const key of MAIN) {
+      expect(m[key]!.file).toBe(before[key]!.file);
+      expect(existsSync(join(audioOf(s), m[key]!.file))).toBe(true);
+    }
+    const rest = await narrateWith(s.deck, {}, refuse("fake"));
+    expect(rest.code).toBe(0);
+    expect(rest.out.match(/kept \(approved take\)/g)).toHaveLength(MAIN.length);
+  }, 60_000);
+
+  test("with the speech still cached (a run cut short), the rebuilt entry has the voice's own times", async () => {
+    expect((await narrateWith(s.deck, { slides: ["pump"] }, timed())).code).toBe(0);
+    const made = manifestOf(s)["pump/1"]!;
+    expect(made.timing).toBeUndefined();
+    forget({ cache: false });
+
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    expect(manifestOf(s)["pump/1"]).toEqual(made);
+    expect(r.err).not.toMatch(/estimated from the mp3's length for [^\n]*pump\/1/);
+  }, 60_000);
+
+  test("an entry outside the run whose mp3 is gone is dropped, and the run names it", async () => {
+    const gone = manifestOf(s)["rota/1"]!.file;
+    rmSync(join(audioOf(s), gone));
+    const dry = await narrateWith(s.deck, { dryRun: true, slides: ["welcome"] }, refuse("fake"));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("mp3 missing outside this run: rota/1");
+    const r = await narrateWith(s.deck, { slides: ["welcome"] }, refuse("fake"));
+    expect(r.code).toBe(0);
+    expect(manifestOf(s)["rota/1"]).toBeUndefined();
+    expect(r.err).toContain(`rota/1: its mp3 (${gone}) is gone`);
+    expect(r.err).toContain("--slide rota");
+  }, 30_000);
+
+  test("an mp3 with no entry that cannot be read: exit 1, it stays where it is, and nothing is sent", async () => {
+    const broken = manifestOf(s)["thanks/1"]!.file;
+    writeFileSync(join(audioOf(s), broken), "not an mp3");
+    forget({ cache: true });
+    const r = await narrateWith(s.deck, { slides: ["thanks"] }, refuse("fake"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("1 clip with an mp3 but no manifest entry could not be read");
+    expect(r.err).toContain("thanks/1: ffmpeg exited");
+    expect(readFileSync(join(audioOf(s), broken), "utf8")).toBe("not an mp3");
+    expect(existsSync(join(oldDir(), broken))).toBe(false);
+    expect(manifestOf(s)["thanks/1"]).toBeUndefined();
   }, 30_000);
 });
 

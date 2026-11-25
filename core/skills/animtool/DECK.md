@@ -29,10 +29,12 @@ bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml [--dry-run] [--sl
 | `anim deck check` | builds into a temp folder, opens it in Chrome, writes a still and audits the frame at every hold of every slide (below) |
 | `anim deck narrate` | voices the narration script of a deck with `meta.narration` into clips, a manifest and a listen page (see "Narration") |
 
-Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, or clips failed their checks), 2 error (a
-loader error names the slide and the field; narrate: also an unknown slide, a missing key, a run stopped by the voice).
-Clip lines and warnings go to stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build);
-a deck with video slides, or narration, needs ffmpeg.
+Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, clips failed their checks, or an mp3 with
+no manifest entry could not be read), 2 error (a loader error names the slide and the field; narrate: also an unknown
+slide, a manifest that is not a JSON object, a missing key, a run stopped by the voice). Build, serve and check print
+their video clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout, and its notices,
+warnings and errors on stderr. A deck with Thai text needs `uv` (PyThaiNLP segments every Thai string at build); a deck
+with video slides, or narration, needs ffmpeg.
 
 ## The deck folder
 
@@ -581,20 +583,28 @@ sentence starts) and `listen.html` (a page that plays them all, slide by slide, 
 folder. With no `--slide` or `--all` it voices the main slides.
 
 - **Cost.** `--dry-run` first, always: it sends and writes nothing, and shows per clip whether a run would send it to
-  the voice, take it from the speech cache (`<deck dir>/cache/tts`) or keep it, with the totals and the count of old
-  mp3s that would move. A clip whose mp3 and manifest entry match its text is an approved take: it is kept and never
-  sent again, cache or no cache. `--quota` prints the characters used this period on an ElevenLabs account.
+  the voice, take it from the speech cache (`<deck dir>/cache/tts`), keep it or rebuild its entry, with the totals and
+  the count of old mp3s that would move. A clip whose mp3 and manifest entry match its text is an approved take: it is
+  kept and never sent again, cache or no cache. `--quota` prints the characters used this period on an ElevenLabs
+  account.
+- **An mp3 with no entry.** When the manifest has no entry for an mp3 named for a clip's words today (the manifest was
+  lost, merged badly or moved aside, or a run was cut short), that mp3 is still the clip's take: a run keeps it, sends
+  nothing for it and rebuilds its entry, on every slide, in the run or not. The sentence starts come from the speech
+  cache when it holds that take; otherwise they are estimated from the mp3's length, and the run says so: restoring
+  `manifest.json` from git brings the measured ones back. To voice such a clip again, move its mp3 out of the folder.
 - **Changed words.** A manifest entry stands only for the text it was made from. When a hold's words change, the next
   run drops its entry, whichever slides it voices, and names it: the hold is silent until it is voiced again, and old
-  audio never plays for new words. mp3s the manifest no longer names move to `<deck dir>/cache/narration-old/`, so the
-  project's repo does not grow with every re-voice.
+  audio never plays for new words. An entry whose mp3 is gone from the folder is dropped and named the same way. mp3s
+  the manifest no longer names move to `<deck dir>/cache/narration-old/`, so the project's repo does not grow with
+  every re-voice.
 - **Changed voice or processing.** A new voice, new voice settings or new processing renames every clip, so every
   entry is stale at once: a `--slide` run then drops the entries of all the other slides and moves their mp3s aside,
   and those slides are silent until they are voiced too. Run `--dry-run` first; it lists them. Going back to the
   earlier voice or processing remakes those clips without sending anything to the voice only while
   `<deck dir>/cache/tts` still holds that speech.
-- **Keys.** An `elevenlabs` or `gemini` voice reads its key from `credential/` (or `ANIMTOOL_CREDENTIAL_DIR`), and only
-  when a run has something to send; without one the run stops before anything is made and names the missing file.
+- **Keys.** An `elevenlabs` or `gemini` voice reads its key from `credential/` (or `ANIMTOOL_CREDENTIAL_DIR`) only when
+  a run has something to send, and for `--quota`; without one the run stops before anything is made and names the
+  missing file.
 - **Sentence times.** An ElevenLabs voice times each character; `gemini` and `fake` do not, so their sentence starts are
   estimates from character counts, marked `timing: "estimated"` in the manifest, with a warning.
 - **Git.** The audio folder (the approved takes) goes in the project's own repo; `cache/` stays out.

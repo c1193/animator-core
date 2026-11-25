@@ -13,14 +13,17 @@
 // What a run keeps, drops and pays for:
 // - an approved take wins: a clip whose mp3 is in the audio folder and whose manifest entry names that file is kept as
 //   it is and never sent to the voice again, with or without the speech cache;
+// - an mp3 named for a clip as the clip is today is that clip's take even when the manifest has no entry for it (a
+//   manifest lost or merged badly, a run cut short): it is never sent again, never moved aside and never written over,
+//   and its entry is rebuilt from it, in this run's slides and in every other;
 // - a manifest entry stands only for the text it was made from: a clip whose text has changed since loses its entry,
 //   in this run's slides and in every other, so old audio is never played for new words;
 // - mp3s the manifest no longer names move to <deck dir>/cache/narration-old/ (ignored by git), so a project's repo
 //   does not grow with every re-voice.
 // The run begins only once every slide's script has parsed, this run's slides or not. If the voice errors, no new clip
 // is started; if a clip's own check fails once its speech has come back, that clip stays out of the manifest and the
-// others carry on. The API key is fetched through readCredential, and only when some clip really has to be sent; it
-// is never echoed. --dry-run only reads and reports.
+// others carry on. The API key is fetched through readCredential, only when some clip really has to be sent (and for
+// --quota); it is never echoed. --dry-run only reads and reports.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -289,9 +292,10 @@ const kept = (o: ManifestClip, c: Clip): ManifestClip => ({
 
 /**
  * `anim deck narrate`: loads the deck and its narration settings, parses the whole script, then voices the main slides
- * (or `slides`, or `all`). Returns the exit code: 0 done; 1 the script does not parse, or clips failed a check after
- * their speech was made; 2 an unknown slide, a missing key, --quota on a voice that is not ElevenLabs, or a run
- * stopped by an error from the voice. A deck or narration settings that do not load throw a DeckSpecError.
+ * (or `slides`, or `all`). Returns the exit code: 0 done; 1 the script does not parse, clips failed a check after
+ * their speech was made, or an mp3 with no manifest entry could not be read; 2 an unknown slide, a manifest that is
+ * not a JSON object, a missing key, --quota on a voice that is not ElevenLabs, or a run stopped by an error from the
+ * voice. A deck or narration settings that do not load throw a DeckSpecError.
  */
 export async function narrate(deckPath: string, opts: NarrateOptions, io: NarrateIo): Promise<number> {
   const deck = await loadDeck(deckPath);
@@ -348,48 +352,62 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
     try {
       raw = JSON.parse(readFileSync(manifestPath, "utf8"));
     } catch (e) {
-      io.err(`${NAME}: ${manifestPath} is not valid JSON (${(e as Error).message}): move it aside and run again`);
+      io.err(`${NAME}: ${manifestPath} is not valid JSON (${(e as Error).message}): restore it from git, or move it aside and run --dry-run first`);
       return 2;
     }
     if (!isObj(raw)) {
       const what = raw === null ? "null" : Array.isArray(raw) ? "a list" : `a ${typeof raw}`;
-      io.err(`${NAME}: ${manifestPath} is not a JSON object of clips (it holds ${what}): move it aside and run again`);
+      io.err(`${NAME}: ${manifestPath} is not a JSON object of clips (it holds ${what}): restore it from git, or move it aside and run --dry-run first`);
       return 2;
     }
     old = raw as Manifest;
   }
   const onDisk = (f: string) => existsSync(join(n.audio, f));
   const take = (c: Clip) => (current(old[c.key], c, file(c)) && onDisk(file(c)) ? old[c.key] : undefined);
+  // An mp3 named for the clip as it is today, with no current entry: its name hashes the text sent, the voice and the
+  // processing, so it is that clip's take all the same. It is never sent again and never swept; its entry is rebuilt.
+  const found = (c: Clip) => !take(c) && onDisk(file(c));
   const cached = (c: Clip) => {
     const k = cacheKey(voice, c.tts);
     return existsSync(join(ttsDir, `${k}.json`)) && existsSync(join(ttsDir, `${k}.wav`));
   };
 
   const keep = list.filter((c) => take(c));
-  const toMake = list.filter((c) => !take(c));
+  // every clip of the deck, in this run or not, whose entry is rebuilt from its mp3
+  const adopt = everyClip.filter(found);
+  const adoptIn = adopt.filter((c) => picked.has(c.slide));
+  const adoptOut = adopt.filter((c) => !picked.has(c.slide));
+  // a clip is made only when no mp3 of its words is here, so nothing already in the audio folder is sent or written over
+  const toMake = list.filter((c) => !onDisk(file(c)));
   const toSend = toMake.filter((c) => !cached(c));
-  // clips outside this run whose entry was made for other words, another voice or other processing: a run drops them
-  const staleOutside = everyClip.filter((c) => !picked.has(c.slide) && old[c.key] !== undefined && !current(old[c.key], c, file(c)));
+  // clips outside this run with no mp3 of their words today: a run drops their entries. Stale: the entry was made for
+  // other words, another voice or other processing. Gone: the entry is current but its mp3 is not in the folder.
+  const outside = everyClip.filter((c) => !picked.has(c.slide) && !onDisk(file(c)));
+  const staleOutside = outside.filter((c) => old[c.key] !== undefined && !current(old[c.key], c, file(c)));
+  const goneOutside = outside.filter((c) => current(old[c.key], c, file(c)));
   const chars = (cs: Clip[]) => cs.reduce((s, c) => s + c.tts.length, 0).toLocaleString("en");
   const minutes = (cs: Clip[]) => (cs.reduce((s, c) => s + spokenChars(c.tts), 0) / n.charsPerSec / 60).toFixed(1);
   const ids = (cs: Clip[]) => [...new Set(cs.map((c) => c.slide))].join(",");
+  const keys = (cs: Clip[]) => cs.map((c) => c.key).join(", ");
   const clipFiles = () => (existsSync(n.audio) ? readdirSync(n.audio).filter((f) => CLIP_FILE.test(f)) : []);
 
   if (opts.dryRun) {
     const width = Math.max(10, ...list.map((c) => c.key.length));
     for (const c of list) {
       const o = old[c.key];
-      const entry = o === undefined ? "not in manifest" : current(o, c, file(c)) ? "mp3 missing" : "manifest stale";
-      const state = take(c) ? "kept: approved take" : `${cached(c) ? "speech cached" : "NEW"} · ${entry}`;
+      const entry = o === undefined ? "no entry" : current(o, c, file(c)) ? "mp3 missing" : "entry out of date";
+      const state = take(c) ? "kept: approved take" : found(c) ? "kept: mp3 found, entry to rebuild" : `${cached(c) ? "speech cached" : "NEW"} · ${entry}`;
       io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${state}`);
     }
     const scope = opts.slides ? opts.slides.join(",") : opts.all ? "all" : "main";
     io.out("");
     io.out(`${scope}: ${count(pick.length, "slide")}, ${count(list.length, "clip")}, ${chars(list)} characters; at ${n.charsPerSec} chars/s the voice takes some ${minutes(list)} min`);
-    io.out(`to send to the voice (${voice.provider}): ${count(toSend.length, "clip")}, ${chars(toSend)} characters; from the speech cache: ${toMake.length - toSend.length}; approved takes kept: ${keep.length}`);
-    if (staleOutside.length) io.out(`stale outside this run: ${staleOutside.map((c) => c.key).join(", ")}: audio for an older text or other voice settings; a run drops their entries, and they are silent until voiced (--slide ${ids(staleOutside)})`);
-    // after a run the manifest names this run's clips and the current entries of every other slide
-    const named = new Set([...list.map(file), ...everyClip.filter((c) => !picked.has(c.slide) && take(c)).map(file)]);
+    io.out(`to send to the voice (${voice.provider}): ${count(toSend.length, "clip")}, ${chars(toSend)} characters; from the speech cache: ${toMake.length - toSend.length}; approved takes kept: ${keep.length}; entries rebuilt from their mp3: ${adoptIn.length}`);
+    if (adoptOut.length) io.out(`outside this run, entries rebuilt from their mp3: ${keys(adoptOut)} (each mp3 is named for the clip's words today and has no manifest entry; nothing is sent)`);
+    if (staleOutside.length) io.out(`stale outside this run: ${keys(staleOutside)}: audio for an older text or other voice settings; a run drops their entries, and they are silent until voiced (--slide ${ids(staleOutside)})`);
+    if (goneOutside.length) io.out(`mp3 missing outside this run: ${keys(goneOutside)}: a run drops their entries, and they are silent until voiced (--slide ${ids(goneOutside)})`);
+    // after a run the manifest names this run's clips and every other clip whose mp3 of today's words is here
+    const named = new Set([...list.map(file), ...everyClip.filter((c) => onDisk(file(c))).map(file)]);
     io.out(`old clips: ${clipFiles().filter((f) => !named.has(f)).length} mp3 no longer in the manifest would move to ${oldDir}`);
     const longest = list.reduce<Clip | undefined>((a, c) => (!a || c.tts.length > a.tts.length ? c : a), undefined);
     if (longest) io.out(`the longest clip is ${longest.key} (${longest.tts.length} characters)`);
@@ -422,36 +440,86 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   const provider = io.provider ?? getProvider(voice);
   const fresh: Manifest = {};
   const width = Math.max(10, ...list.map((c) => c.key.length));
+  const report = (c: Clip, e: ManifestClip, what: string) =>
+    io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${e.duration.toFixed(1).padStart(5)} s  ${what}`);
+  const entryOf = (c: Clip, duration: number, times: ReturnType<typeof sentenceTimes>): ManifestClip =>
+    ({ file: file(c), duration, ...(c.cue === undefined ? {} : { cue: c.cue }), sentences: times.sentences, ...(times.estimated ? { timing: "estimated" as const } : {}) });
   for (const c of keep) {
     fresh[c.key] = kept(take(c)!, c);
-    io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${fresh[c.key]!.duration.toFixed(1).padStart(5)} s  kept (approved take)`);
+    report(c, fresh[c.key]!, "kept (approved take)");
   }
+
+  // set when a voice with no character times gave the speech behind an entry of this run (one warning at the end)
   let estimated = false;
-  const make = async (c: Clip, a: CachedAudio): Promise<{ entry: ManifestClip; level?: Level }> => {
-    const times = sentenceTimes(c, a, processing.head);
-    const name = file(c);
-    const mp3 = join(n.audio, name);
-    let level: Level | undefined;
-    if (!existsSync(mp3)) {
-      mkdirSync(tmpDir, { recursive: true });
-      const tmp = join(tmpDir, name);
-      level = await encode(a.wavPath, tmp, processing);
-      moveFile(tmp, mp3);
+
+  // Entries rebuilt from an mp3 already here, before anything is sent, so a run that the voice stops keeps them too.
+  // The speech cache is only read, through a provider that refuses every request: nothing here can be sent.
+  const unsent: TtsProvider = {
+    name: voice.provider,
+    synthesize: async () => {
+      throw new Error("nothing is sent while an entry is rebuilt");
+    },
+  };
+  /**
+   * The entry of a clip whose mp3 is here with no current entry. Its length is the mp3's. Its sentence starts come from
+   * the speech cache when that holds the same take (the mp3 decodes to its length plus the lead-in); otherwise they
+   * are estimated over the mp3's length less the lead-in, and `fromMp3` is true.
+   */
+  const rebuild = async (c: Clip): Promise<{ entry: ManifestClip; fromMp3: boolean }> => {
+    const duration = r3(await decodedSeconds(join(n.audio, file(c))));
+    if (cached(c)) {
+      try {
+        const a = await synthesizeText(unsent, c.tts, voice, ttsDir);
+        if (Math.abs(duration - (a.duration + processing.head)) <= 0.01) {
+          const times = sentenceTimes(c, a, processing.head);
+          if (times.estimated) estimated = true;
+          return { entry: entryOf(c, duration, times), fromMp3: false };
+        }
+      } catch {
+        // speech that is not this take, or times that do not fit it: the estimate below
+      }
     }
-    const duration = r3(await decodedSeconds(mp3));
+    const speech = { ttsText: c.tts, duration: Math.max(0, duration - processing.head) };
+    return { entry: entryOf(c, duration, sentenceTimes(c, speech, processing.head)), fromMp3: true };
+  };
+  type Rebuilt = { c: Clip; entry: ManifestClip; fromMp3: boolean } | { c: Clip; error: string };
+  const rebuilt = await mapLimit(adopt, CONCURRENCY, async (c): Promise<Rebuilt> => {
+    try {
+      return { c, ...(await rebuild(c)) };
+    } catch (e) {
+      return { c, error: (e as Error)?.message ?? String(e) };
+    }
+  });
+  const fromMp3: Clip[] = [];
+  const unreadable: { key: string; message: string }[] = [];
+  for (const r of rebuilt) {
+    if ("error" in r) {
+      unreadable.push({ key: r.c.key, message: r.error });
+      continue;
+    }
+    fresh[r.c.key] = r.entry;
+    if (r.fromMp3) fromMp3.push(r.c);
+    if (picked.has(r.c.slide)) report(r.c, r.entry, "kept (mp3 found, entry rebuilt)");
+  }
+
+  // The new mp3 is checked before it enters the audio folder, so only a take that passed its check is ever there.
+  const make = async (c: Clip, a: CachedAudio): Promise<{ entry: ManifestClip; level: Level }> => {
+    const times = sentenceTimes(c, a, processing.head);
+    mkdirSync(tmpDir, { recursive: true });
+    const tmp = join(tmpDir, file(c));
+    const level = await encode(a.wavPath, tmp, processing);
+    const duration = r3(await decodedSeconds(tmp));
     if (Math.abs(duration - (a.duration + processing.head)) > 0.01) {
       throw new Error(`${c.key}: the mp3 decodes to ${duration} s, not the ${a.duration.toFixed(3)} s of speech plus ${processing.head} s of lead-in`);
     }
+    moveFile(tmp, join(n.audio, file(c)));
     if (times.estimated) estimated = true;
-    const entry: ManifestClip = { file: name, duration, ...(c.cue === undefined ? {} : { cue: c.cue }), sentences: times.sentences, ...(times.estimated ? { timing: "estimated" as const } : {}) };
-    return { entry, ...(level ? { level } : {}) };
+    return { entry: entryOf(c, duration, times), level };
   };
   const { failed, stopped } = await makeAll(toMake, (c) => synthesizeText(provider, c.tts, voice, ttsDir), make, (c, m) => {
     fresh[c.key] = m.entry;
-    const lv = m.level
-      ? `  level ${m.level.i.toFixed(1)} -> ${m.level.out.toFixed(1)} LUFS (gain ${m.level.gain >= 0 ? "+" : ""}${m.level.gain.toFixed(1)} dB; ${(m.level.tp + m.level.gain).toFixed(1)} dBTP peak ahead of the limiter)`
-      : "  (mp3 already there)";
-    io.out(`${c.key.padEnd(width)} ${String(c.tts.length).padStart(5)} chars  ${m.entry.duration.toFixed(1).padStart(5)} s  ${count(m.entry.sentences.length, "sentence")}${lv}`);
+    const lv = `level ${m.level.i.toFixed(1)} -> ${m.level.out.toFixed(1)} LUFS (gain ${m.level.gain >= 0 ? "+" : ""}${m.level.gain.toFixed(1)} dB; ${(m.level.tp + m.level.gain).toFixed(1)} dBTP peak ahead of the limiter)`;
+    report(c, m.entry, `${count(m.entry.sentences.length, "sentence")}  ${lv}`);
   });
 
   // The new manifest, in deck order. A clip this run voiced or kept gets that entry. Any other clip keeps its old entry
@@ -467,15 +535,17 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   writeFileSync(`${manifestPath}.tmp`, `${JSON.stringify(merged, null, 1)}\n`);
   renameSync(`${manifestPath}.tmp`, manifestPath);
   writeFileSync(join(n.audio, "listen.html"), listenHtml(merged, { lang: n.lang, voice, processing }));
-  const named = new Set(Object.values(merged).map((e) => e.file));
+  // an mp3 of a clip's words today stays even when its entry could not be rebuilt: moving it would only lead to a resend
+  const named = new Set([...Object.values(merged).map((e) => e.file), ...adopt.map(file)]);
   const unused = clipFiles().filter((f) => !named.has(f));
   if (unused.length) mkdirSync(oldDir, { recursive: true });
   for (const f of unused) moveFile(join(n.audio, f), join(oldDir, f));
   rmSync(tmpDir, { recursive: true, force: true });
 
   const made = toMake.filter((c) => fresh[c.key]);
+  const adopted = adopt.filter((c) => fresh[c.key]);
   io.out("");
-  io.out(`voiced ${made.length} of ${count(toMake.length, "clip")} to make, kept ${keep.length}; the manifest now holds ${count(Object.keys(merged).length, "clip")} (${(Object.values(merged).reduce((s, e) => s + e.duration, 0) / 60).toFixed(1)} min)${unused.length ? `; moved ${unused.length} mp3 it no longer names to ${oldDir}` : ""}`);
+  io.out(`voiced ${made.length} of ${count(toMake.length, "clip")} to make, kept ${keep.length}${adopted.length ? `, rebuilt the entries of ${adopted.length} from their mp3` : ""}; the manifest now holds ${count(Object.keys(merged).length, "clip")} (${(Object.values(merged).reduce((s, e) => s + e.duration, 0) / 60).toFixed(1)} min)${unused.length ? `; moved ${unused.length} mp3 it no longer names to ${oldDir}` : ""}`);
   io.out(`listen page: ${join(n.audio, "listen.html")}, the manifest beside it`);
   if (quotaToo) {
     try {
@@ -487,10 +557,18 @@ export async function narrate(deckPath: string, opts: NarrateOptions, io: Narrat
   if (estimated) {
     io.err(`${NAME}: warning: the ${voice.provider} voice gives no character times, so each sentence's start is estimated from its share of the characters (timing: "estimated" in the manifest); a highlight that follows the sentences may run ahead of or behind the voice`);
   }
-  if (staleOutside.length) {
-    io.err(`${NAME}: outside this run, ${staleOutside.map((c) => c.key).join(", ")} had audio for an older text or other voice settings, and lost it: silent until voiced (--slide ${ids(staleOutside)})`);
+  if (adopted.length) {
+    const est = fromMp3.length ? `; sentence starts estimated from the mp3's length for ${keys(fromMp3)} (where the manifest in git has measured times, restoring it from git brings them back)` : "";
+    io.err(`${NAME}: ${count(adopted.length, "clip")} had an mp3 in ${n.audio} but no manifest entry (a manifest lost or merged, or a run cut short): ${adopted.length === 1 ? "its entry was" : "their entries were"} rebuilt from the mp3, and nothing was sent${est}`);
   }
+  if (staleOutside.length) {
+    io.err(`${NAME}: outside this run, ${keys(staleOutside)} had audio for an older text or other voice settings, and lost it: silent until voiced (--slide ${ids(staleOutside)})`);
+  }
+  if (goneOutside.length) {
+    io.err(`${NAME}: outside this run, ${goneOutside.map((c) => `${c.key}: its mp3 (${file(c)}) is gone`).join("; ")} from ${n.audio}, so ${goneOutside.length === 1 ? "its entry is" : "their entries are"} dropped: silent until voiced (--slide ${ids(goneOutside)})`);
+  }
+  if (unreadable.length) io.err(`${NAME}: ${count(unreadable.length, "clip")} with an mp3 but no manifest entry could not be read, and ${unreadable.length === 1 ? "its mp3 stays" : "their mp3s stay"} where ${unreadable.length === 1 ? "it is" : "they are"} (move one aside to voice it again):\n  ${unreadable.map((f) => `${f.key}: ${f.message}`).join("\n  ")}`);
   if (failed.length) io.err(`${NAME}: no audio for ${count(failed.length, "clip")}, whose check failed once the speech was made:\n  ${failed.map((f) => `${f.key}: ${f.message}`).join("\n  ")}`);
   if (stopped) io.err(`${NAME}: stopped: ${(stopped.error as Error)?.message ?? String(stopped.error)}`);
-  return stopped ? 2 : failed.length ? 1 : 0;
+  return stopped ? 2 : failed.length || unreadable.length ? 1 : 0;
 }

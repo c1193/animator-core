@@ -4,7 +4,8 @@
 # OUTLINE.md, in its signed version, is the source of record: on any difference, this file is the one corrected.
 # Content rules kept (the brief's hard rules, copied from OUTLINE.md word for word):
 #   <never said> · <never shown> · <how clients, references and people are named> · <pricing>
-# Each slide's notes: a "Hold N:" paragraph for every hold, in the order of the presses, worded to be spoken. Other
+# Each slide's notes: a "Hold N:" paragraph for every hold, in the order of the presses, worded to be spoken, each
+#   spoken line opening with a tag such as [calm] that tells a voice how to say it (the presenter hides it). Other
 #   paragraphs ("Do not say: …") concern the slide as a whole and are not spoken. Questions the audience may ask are
 #   prepared only in OUTLINE.md's offline Q&A prep, never in the notes: the presenter shows every notes paragraph.
 # When the speech language is the slides' language, these notes are the script (playbook, stage 7): the owner
@@ -37,7 +38,7 @@ slides:
     subtitle: Every slide here is a placeholder until the outline is signed
     budget: 0.5
     notes: |
-      Hold 1: Good morning, and thank you for your time today.
+      Hold 1: [warm] Good morning, and thank you for your time today.
 
   # ---------------------------------------------------------------- 02 agenda (0:30)
   - id: agenda
@@ -52,7 +53,7 @@ slides:
       - { label: Your questions, minutes: 3 }
     budget: 0.5
     notes: |
-      Hold 1: Four short parts, and the most time for your questions.
+      Hold 1: [calm] Four short parts, and the most time for your questions.
 
   # ---------------------------------------------------------------- 03 example (2:00), scene: two holds
   - id: example
@@ -61,9 +62,9 @@ slides:
     title: One idea, shown in two presses
     budget: 2
     notes: |
-      Hold 1: This is where things stand today.
+      Hold 1: [calm] This is where things stand today.
 
-      Hold 2: And this is where one change takes them.
+      Hold 2: [warm] And this is where one change takes them.
 
       Do not say: anything the outline does not say.
 
@@ -74,4 +75,4 @@ slides:
     lines: [Questions are welcome]
     budget: 0.5
     notes: |
-      Hold 1: Thank you. I am happy to take your questions.
+      Hold 1: [warm] Thank you. I am happy to take your questions.

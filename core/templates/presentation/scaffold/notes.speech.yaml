@@ -15,20 +15,21 @@
 # Any other paragraph ("Do not say: …") is a note on the slide as a whole: shown, never voiced.
 # Questions the audience may ask are prepared only in OUTLINE.md's offline Q&A prep, never in the notes: the presenter
 # shows every notes paragraph.
-# Below, one placeholder entry per starter slide, in angle brackets; the script replaces them.
+# Below, one placeholder entry per starter slide, in angle brackets after a tag; the script replaces them and keeps a
+# tag in front of every spoken line (a narration run refuses a spoken line without one).
 
 title: |-
-  Hold 1: <the greeting, and who is speaking>
+  Hold 1: [warm] <the greeting, and who is speaking>
 
 agenda: |-
-  Hold 1: <what the talk covers, in one breath>
+  Hold 1: [calm] <what the talk covers, in one breath>
 
 example: |-
-  Hold 1: <where things stand today>
+  Hold 1: [calm] <where things stand today>
 
-  Hold 2: <where one change takes them>
+  Hold 2: [warm] <where one change takes them>
 
   Do not say: <what the outline rules out on this slide>
 
 end: |-
-  Hold 1: <thanks, and the invitation to ask>
+  Hold 1: [warm] <thanks, and the invitation to ask>

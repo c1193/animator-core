@@ -35,10 +35,11 @@ Commands:
           <deck dir>/narration/<lang>). Voices the main slides unless --slide or --all says otherwise.
           Nothing is sent unless the whole script parses (every spoken line starts with a [tag]).
           A clip whose mp3 and manifest entry match its text is an approved take: kept, never sent again.
+          An mp3 named for a clip's text with no manifest entry is kept the same way, its entry rebuilt from it.
           Speech is cached in <deck dir>/cache/tts. A clip whose text changed since its audio loses its manifest
           entry, whichever slides the run voices; mp3s the manifest no longer names move to
           <deck dir>/cache/narration-old/. A voice other than fake reads its key (credential/ or
-          ANIMTOOL_CREDENTIAL_DIR) only when there is something to send.
+          ANIMTOOL_CREDENTIAL_DIR) only when there is something to send, and for --quota.
 
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)
@@ -47,15 +48,16 @@ Options:
                 of an earlier full run are left as they are
                 narrate: these slides only (ids separated by commas, appendix slides too)
   --all         narrate: every slide, the appendix included (default: the main slides)
-  --dry-run     narrate: per clip, whether it would be sent, taken from the speech cache or kept, and the totals;
-                nothing is written and nothing is sent
+  --dry-run     narrate: per clip, whether it would be sent, taken from the speech cache, kept or have its entry
+                rebuilt, and the totals; nothing is written and nothing is sent
   --quota       narrate: the characters used this period on the ElevenLabs account (an elevenlabs voice only)
   --port N      serve: port on 127.0.0.1 (default: any free port)
   --no-watch    serve: no rebuild and no reload client, only the static server
   -h, --help    show this help
 
-Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, or clips failed their checks),
-2 error (narrate: also an unknown slide, a missing key, or a run stopped by an error from the voice).
+Exit codes: 0 ok, 1 check found issues (narrate: the script does not parse, clips failed their checks, or an
+mp3 with no manifest entry could not be read), 2 error (narrate: also an unknown slide, a manifest that is not a
+JSON object, a missing key, or a run stopped by an error from the voice).
 `;
 
 class UsageError extends Error {}
