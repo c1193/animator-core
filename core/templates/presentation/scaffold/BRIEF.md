@@ -5,13 +5,17 @@ came with the brief first: the request, the tender or invitation, the sources, a
 used before" (a reference, not a look to match). Then ask every "before outline" question in one round, in the
 owner's working language (see Languages), most important first, each with a default the owner can accept in one word.
 
-Gate: every "before outline" question has an answer. Before it, no outline.
+Gate: every "before outline" question has an answer. Before it, no outline. The answers are the gate's yes: a
+default counts once the owner has accepted it, an answer read from the sources once the owner has confirmed it. One
+gate row in `RULINGS.md` gives the date of the last of them.
 
 ## Must-answer questions
 
 Ranked by the work a late answer would undo. Needed by: "before outline" or "by stage N". An answer the AI read from
 the sources rather than heard from the owner says so, and an ambiguous one is quoted back before it becomes a ruling
-in `RULINGS.md`.
+in `RULINGS.md`. Question, Why it matters, Default offered and Answer are written in the owner's working language
+(the owner's own answer quoted as said); the column labels, the ids and the notes under the sections below stay in
+English.
 
 | # | Question | Why it matters | Affects (stage or slide) | Needed by | Default offered | Answer | Date |
 |---|---|---|---|---|---|---|---|
@@ -37,17 +41,31 @@ in `RULINGS.md`.
 
 Three languages, each settled on its own. The owner's working language is the one the owner reads and answers in,
 whatever the slides and the voice use. Ask it at intake; until it is answered, it is the language the owner wrote
-the brief in. The questions of this brief and the owner's part of every storyboard card are written in it.
+the brief in. The questions of this brief and the owner's part of every storyboard card are written in it; the
+playbook's file table ([Where things live](../../core/templates/presentation/PLAYBOOK.md#where-things-live)) says
+which parts of each file are.
 
 - Slide language: `{{lang}}` (from the scaffold; confirm).
 - Speech language: `{{speech}}` (from the scaffold; confirm).
 - Owner's working language:
+- Register for what the owner reads (formal, polite or casual; default: the register of the owner's own messages,
+  polite until there are any):
 - Terms that stay in their original language on screen:
 
 ## Delivery mode
 
 - Manual (the owner speaks and presses), narrate (the owner presses, a voice speaks) or auto (the deck plays itself):
-- A narrated or auto deck goes through the voice stage; a deck the owner speaks still has the script gate.
+- A narrated or auto deck goes through the voice stage; a deck the owner speaks still has the script gate, and uses
+  the script check with the fake voice only (playbook, stage 7).
+
+## Paid calls
+
+Nothing is paid without the owner's yes, and agents count as paid calls
+([playbook, working rules](../../core/templates/presentation/PLAYBOOK.md#2-working-rules)). Ask now, before outline:
+
+- Agents (the outline's check and recheck, the scene builders, the critic): yes, with a cap (runs or a budget), or
+  no. Without a yes, the lead does that work itself, in turn, and writes so where it records the work.
+- A real voice (narrated decks): asked at the voice stage, with the counts of a dry run.
 
 ## Hard content rules
 
@@ -75,12 +93,24 @@ the brief in. The questions of this brief and the owner's part of every storyboa
 
 - None, a recorded prototype, or a live product:
 - Who builds the prototype, and by when:
-- With a recorded prototype, `DEMO-CONTRACT.md` goes to its builder at outline sign-off.
+- With a recorded prototype, `DEMO-CONTRACT.md` goes to its builder at outline sign-off. With no demo, delete
+  `DEMO-CONTRACT.md` and mark stage 6 skipped in `PROGRESS.md`.
 
 ## Look
 
 - The default illustrated world, or R&D on a new look (a new look costs a look stage of its own):
-- Brand colours: from the house pack, from the brief, or none:
+- Brand colours: from the house pack (only when the deck is in its name, below), from the brief, or none:
+
+## House pack
+
+Only when one is present (by convention `.workspace/house/`). It holds what stays the same across one owner's decks,
+so it applies only as far as this deck is that owner's. Ask both, before outline:
+
+- In the pack's name (its brand: logo, footer, colours), yes or no:
+- Narrated in the pack's voice (its voice settings, speaker note, script rules, lexicon), yes or no:
+
+Default offered: yes to both for the pack owner's own narrated talk; no to both for a deck in someone else's name.
+A deck nobody narrates takes none of the voice side: no tool there reads a lexicon or voice settings.
 
 ## Schedule
 

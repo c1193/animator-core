@@ -5,10 +5,11 @@
 # Content rules kept (the brief's hard rules, copied from OUTLINE.md word for word):
 #   <never said> · <never shown> · <how clients, references and people are named> · <pricing>
 # Each slide's notes: a "Hold N:" paragraph for every hold, in the order of the presses, worded to be spoken. Once
-#   the deck is narrated, a tag such as [calm] opens every spoken line of its script (these notes, when the speech
-#   language is the slides' language) to tell the voice how to say it. The starter notes below have none on purpose,
-#   since a deck without narration shows its notes as written: the script stage adds the tags, and a narration run
-#   refuses a spoken line without one. Other paragraphs ("Do not say: …") concern the slide as a whole and are not
+#   narration is on (in a deck the owner speaks too, for the script check), a tag such as [calm] opens every spoken
+#   line of its script (these notes, when the speech language is the slides' language) to tell the voice how to say
+#   it; the presenter hides it. The starter notes below have none on purpose, since a deck without narration shows
+#   its notes as written: the script stage adds the tags, and the script check and a narration run refuse a spoken
+#   line without one. Other paragraphs ("Do not say: …") concern the slide as a whole and are not
 #   spoken. Questions the audience may ask are prepared only in OUTLINE.md's offline Q&A prep, never in the notes:
 #   the presenter shows every notes paragraph.
 # When the speech language is the slides' language, these notes are the script (playbook, stage 7): the owner
@@ -23,8 +24,8 @@ meta:
   title: "{{title}}"
   aspect: "16:9"
   lang: "{{lang}}"
-  # Brand colours as deck tokens (DECK.md, Look and type), from the house pack when one is present (its theme file
-  # copied in as theme.css):
+  # Brand colours as deck tokens (DECK.md, Look and type), from the house pack when the brief says the deck is in its
+  # name (its theme file copied in as theme.css):
   # theme: theme.css
   # The logo and footer, once the logo file is in assets/ (no logo comes with the scaffold):
   # brand:
@@ -32,15 +33,18 @@ meta:
   #   footer: "{{title}}"
   # The script in the speech language, notes.{{speech}}.yaml: on when the speech language differs from the slides'.
   # notes: { {{speech}}: notes.{{speech}}.yaml }
-  # Narration, switched on at the script stage (DECK.md, Narration; NARRATION.md beside it is the manual). Its script
-  # is the slides' notes, or notes.{{speech}}.yaml once meta.notes is on. Until the voice stage the voice is the fake
-  # one, a test tone with no key and no cost. Then the real voice file and the lexicon come in, from the house pack
-  # when one is present: the voice file's line takes the fake voice's place, the lexicon's line is added.
+  # Narration, switched on at the script stage (DECK.md, Narration; NARRATION.md beside it is the manual), also in a
+  # deck the owner speaks, where it stays on the fake voice and serves only the script check (playbook, stage 7).
+  # Its script is the slides' notes, or notes.{{speech}}.yaml once meta.notes is on. Until the voice stage the voice
+  # is the fake one, a test tone with no key and no cost. Then the project's own files come in, copied from the house
+  # pack when the brief says the deck is narrated in its voice: the voice file's line takes the fake voice's place,
+  # and the lexicon's and the script rules' lines are added (the rules are read by the script check).
   # narration:
   #   lang: "{{speech}}"
   #   voice: { provider: fake, model: fake-tone, voice: tone }
   #   # voice: voice.yaml
   #   # lexicon: narration-lexicon.yaml
+  #   # rules: script-rules.yaml
 
 slides:
   # ---------------------------------------------------------------- 01 title (0:30)

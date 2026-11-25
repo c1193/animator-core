@@ -5,18 +5,22 @@ Template: {{template}} ([playbook](../../core/templates/presentation/PLAYBOOK.md
 `<date, time, time zone>`
 
 The state of record, together with git log. A fresh session resumes from this file alone, so RESUME HERE is kept true
-at every stop. Dates and times come from the system clock.
+at every stop. Dates and times come from the system clock. "Open with the owner" and the WAKE-UP SUMMARY are for the
+owner to read, so they are written in the owner's working language (`BRIEF.md`, Languages); the rest of this file is
+in English.
 
 ## Stages
 
 State: not started, open, waiting on the owner, passed, or skipped (with why). "Gate passed on" is the date of the
-owner's yes, with its row in `RULINGS.md`.
+owner's yes, with its row in `RULINGS.md`; for stage 1, the date of the last "before outline" answer. A skipped stage
+cites why: stage 6 with no demo and stage 8 for a deck the owner speaks cite the brief's answer, and a look sheet
+the owner declined to see cites its `RULINGS.md` row.
 
 | # | Stage | State | Gate passed on | Evidence |
 |---|---|---|---|---|
 | 1 | Brief intake | open |  | `BRIEF.md` |
 | 2 | Outline | not started |  | `OUTLINE.md` (signed version) |
-| 3 | Look reference | not started |  | `dev-look.yaml`, `out/check-look/contact.png` |
+| 3 | Look reference | not started |  | `dev-look.yaml`, `out/check-look/contact.png`, the verdict's row in `RULINGS.md` |
 | 4 | Storyboard | not started |  | `STORYBOARD.md` |
 | 5 | Build | not started |  | `deck.yaml`, `out/check/contact.png`, `out/check/deck.pdf` |
 | 6 | Demo clips (optional) | not started |  | `DEMO-CONTRACT.md`, `media/` |
@@ -37,6 +41,9 @@ Updated: {{date}}
 - **Waiting on the owner:** see "Open with the owner".
 
 ## Open with the owner
+
+Every question and review waiting on the owner, the decision list of the outline check included (one row per
+decision; the findings themselves are in `OUTLINE.md`, Check findings).
 
 | # | Since | Question or review | Blocks | Default offered |
 |---|---|---|---|---|

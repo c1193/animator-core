@@ -19,8 +19,9 @@ first full run, and a late fix costs a few clips, not a re-voice.
 | 5 | Full run | every hold has its clip within time, re-voiced clips listed | the full listen |
 | 6 | Full listen, with the slides, before the rehearsal | the owner's ok | the rehearsal |
 
-Steps 1 and 2 run side by side: the house pack is copied, the speaker note read and the lexicon started before
-drafting. Step 3's short A/B clips, made after the owner's rewrite, are the only clips allowed before the ear gate.
+Steps 1 and 2 run side by side: the house pack's voice side is copied when it applies (below), the speaker note
+read and the lexicon started before drafting. Step 3's short A/B clips, made after the owner's rewrite, are the only
+clips allowed before the ear gate.
 
 A gate held by the owner is an explicit yes, recorded with its date in RULINGS.md. On a live deck the script gate is
 also written into the script file (below): that line is what the narration tools check.
@@ -84,9 +85,11 @@ file (the publish guard checks every published file). They live in one of two pl
   what stays the same across decks: the voice settings, the script rules, the narration lexicon, the speaker note
   and the brand.
 
-When a house pack is present, read its README first. At the start of this stage, copy its voice settings, script
-rules and lexicon into the project, and read its speaker note before drafting. The brand goes in at the look stage,
-not here.
+When a house pack is present, read its README first. It holds one owner's settings, so it applies only to a deck
+narrated in its voice, which the brief settles at intake. Then, at the start of this stage, copy its voice settings,
+script rules and lexicon into the project, and read its speaker note before drafting. Otherwise the project starts
+settings of its own. A deck nobody narrates needs none of them: no tool there reads a voice file or a lexicon. The
+brand goes in at the look stage, not here.
 
 ## Lexicon from day one
 
@@ -94,10 +97,10 @@ The lexicon maps a written term to the text the voice is sent. The written form 
 (slide, notes, captions); only the spoken form changes.
 
 - **Whole terms only.** An entry never rewrites a piece of a longer word.
-- **Start it with the script, not after the full run.** Put in the house pack's terms, then go through the
-  outline's terms (product names, abbreviations, foreign words) and decide each one on purpose: keep it as written,
-  respell it, or say a speech-language word instead. An entry added once real clips exist means a new take of
-  each clip that says the term.
+- **Start it with the script, not after the full run.** Put in the house pack's terms (when it applies), then go
+  through the outline's terms (product names, abbreviations, foreign words) and decide each one on purpose: keep it
+  as written, respell it, or say a speech-language word instead. An entry added once real clips exist means a new
+  take of each clip that says the term.
 - **Respell on evidence.** Add an entry for a reading that is known or heard to be wrong. Many foreign terms,
   numbers and dates read right with no entry.
 - **Typical entries:** a product name the voice stresses wrongly; an abbreviation the audience says as a word (send

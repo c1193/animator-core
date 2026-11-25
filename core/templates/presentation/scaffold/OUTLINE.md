@@ -3,17 +3,25 @@
 > **Status:** v0, draft of {{date}} · signed off: not yet (by the owner, slide by slide; the date and the owner's
 > words go into `RULINGS.md`)
 
+<!-- Once signed, the status reads, with the same in one gate row of RULINGS.md:
+     signed v<N> <date>: 01 ok, 02 ok, … · backup: 13 ok, … · owner: "<the owner's words, as said>"
+     Backup slides are signed like the main ones; one not signed yet is not built. -->
+
 The content of the deck, slide by slide. It is the source of record: where this file and `deck.yaml` disagree, this
 file wins. Stage 2 of the [playbook](../../core/templates/presentation/PLAYBOOK.md#4-stage-2-outline): until the
 owner signs it off, nothing is drawn and `deck.yaml` gets no content. The one exception is the look reference: its
 samples, with neutral content in `dev-look.yaml`, may run beside the outline.
+
+**Languages** (`BRIEF.md`, Languages): **Title** and **On screen** in the slide language, exactly as they will
+appear; **Say** in the speech language; **Don't say**, **Source**, **Changed from**, the check findings and the change
+log in the owner's working language. Headings, labels, slide ids and form names stay in English.
 
 ## Who reads what
 
 | Reader | Reads | For |
 |---|---|---|
 | The owner | every slide block, then the change log of each new version | sign-off, slide by slide |
-| Check agents | the slide blocks, the sources, the coverage map | the read-only check before the owner reads it |
+| Check agents (or the lead, with no yes to agents) | the slide blocks, the sources, the coverage map | the read-only check before the owner reads it |
 | Storyboard and scene agents | the signed version only | cards, scenes, notes |
 | The prototype's builder (with a demo) | `DEMO-CONTRACT.md` and the demo slides | the cases to build |
 
@@ -69,7 +77,7 @@ minutes, and the form one of the legend's.
 
 Slides after the main deck. In `deck.yaml` they are the `appendix:` slides
 ([DECK.md, deck.yaml](../../core/skills/animtool/DECK.md#deckyaml)): reached by number or the overview during Q&A,
-with no page number.
+with no page number. They are signed off like the main slides and get a storyboard card each.
 
 | NN | id | Title | Jump here when | Source |
 |---|---|---|---|---|
@@ -93,7 +101,24 @@ slide.
 |---|---|---|
 |  |  |  |
 
+# Check findings
+
+The read-only check of each version before the owner reads it
+([playbook, stage 2](../../core/templates/presentation/PLAYBOOK.md#4-stage-2-outline)). With the owner's yes to
+agents (`BRIEF.md`, Paid calls): one agent per angle, and a second agent rechecks each finding before it is applied.
+Without it, the lead runs every angle itself, in turn, and writes "checked by the lead, no agents" under the
+version. The findings that need the owner go to "Open with the owner" in `PROGRESS.md`, as one decision list.
+
+## v0
+
+| Slide | Severity | Claim | Evidence | Suggestion | Recheck | Outcome (applied, to the owner, dropped) |
+|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |
+
 # Change log
+
+A version made from a storyboard comment (a change to a slide's on-screen text or what is said) is logged here
+too; the owner's tick on the revised card signs that slide of the new version.
 
 | Version | Date | Change | Asked by |
 |---|---|---|---|

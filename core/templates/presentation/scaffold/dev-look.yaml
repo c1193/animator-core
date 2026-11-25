@@ -2,7 +2,8 @@
 # judges the look on real pixels before it is applied to a whole deck. Neutral, invented content only: this stage may
 # run beside the outline. Its sample scenes are the one exception to "no scene code before the storyboard".
 # The starter samples: a scene, a data slide and a flow. Replace them with the deck's kinds of slide once the outline
-# says what they are (a drawn diagram is a scene of its own). With the default look and no brand, one sheet is enough.
+# says what they are (a drawn diagram is a scene of its own). With the default look and no brand, one sheet is enough,
+# and this file checked as it is makes it: no build work, so the owner sees it beside the outline.
 # deck.yaml's meta, theme and brand included, with a title of its own, but no notes. Check it into a folder of its
 # own (a full check of deck.yaml never overwrites the look sheet), then read the sheet and the stills:
 #   bun core/src/cli/anim.ts deck check project/{{name}}/dev-look.yaml --out project/{{name}}/out/check-look

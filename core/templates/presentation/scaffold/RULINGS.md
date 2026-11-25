@@ -4,16 +4,32 @@ Every decision on this deck, dated: the owner's, and the AI's on the owner's beh
 explicit yes, written here with the owner's words; silence is not a yes. See the
 [playbook's working rules](../../core/templates/presentation/PLAYBOOK.md#2-working-rules).
 
+- **Where the yes comes from.** The owner answers in chat or edits a file; either way the AI writes the row and
+  quotes the owner's reply. A tick the AI sets in a file on the owner's behalf (a storyboard card) records that
+  reply; the row here is the evidence.
 - **Quote back.** Before an ambiguous answer becomes a ruling, say in one line how you read it and wait for the yes.
   Then write the owner's words as said, and the reading they confirmed.
 - **Calls on the owner's behalf** are `provisional`, with what they cost if wrong. The next review lists them by name;
-  each becomes `firm` only on the owner's yes.
+  each becomes `firm` only on the owner's yes. That yes is a new row, `confirms #N`, with the owner's words; in row N
+  only the Status cell changes, to `firm (#M)`.
+- **A call the owner hands over by name** ("you decide, and note it") is `firm (delegated)` from the start, its row
+  quoting those words. The next review still lists what was chosen, by name; a change there is a new row.
 - **Nothing is edited away.** A changed decision is a new row that says `replaces #N`; the old row gets
-  `replaced by #M`.
-- **Gates and verdicts** are rows too: the outline sign-off (with its version), the look verdict on the pixels, the
-  storyboard ok, the build sheet ok, the script rewrite done, the ear gate, the full listen, the rehearsal.
+  `replaced by #M`. The Status cell is the only cell of an earlier row that ever changes.
+- **Gates and verdicts** are rows too, one per gate passed: Who `owner`, Decision `Gate N passed: <what>`, Why the
+  owner's words, Status `firm`. They are: the brief answered (the date of the last "before outline" answer, since the
+  answers are the owner's words), the outline sign-off (version and slides, backup slides included), the look
+  verdict on the pixels, the storyboard ok (one row per review: the reply quoted, the cards ticked), the build sheet
+  ok, the script rewrite done, the ear gate, the full listen, the rehearsal. A gate the owner declines to hold (the
+  look sheet unseen) is a row `Gate N skipped by the owner: <what>`, with the owner's words and what it costs.
+- **Languages.** The owner's words are quoted as said, in the language they were said in; the rest of every row is
+  in English.
 - A ruling that would hold for every deck is proposed as a change to the playbook, in core, not only written here.
 
 | # | Date | Who | Decision | Why | If wrong: cost | Affects | Status |
 |---|---|---|---|---|---|---|---|
 | 1 | {{date}} | AI, for the owner | Slides in `{{lang}}`, speech in `{{speech}}` (the scaffold's settings) | set when the project was made | the notes or the script are redone in another language | all slides, script, voice | provisional |
+
+<!-- A gate row, for example:
+| 9 | <date> | owner | Gate 2 passed: outline v3 signed, 01-12 ok, backup 13-14 ok | "<the owner's words, as said>" | the storyboard and the scenes built on it | all slides | firm |
+-->

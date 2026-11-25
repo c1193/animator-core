@@ -11,29 +11,30 @@ and the changes after each gate stay small.
 
 ## Where things live
 
-A project is its own private git repo at `project/<name>/`, nested in the animationTool root and ignored by core. It
-starts with `anim new presentation <name> --title <text> --lang <code> --speech <code>` (the slides' language, and
-the speech language only when it differs), which writes it from this template's scaffold and never runs git: make
-the folder a private repo yourself. Scenes import core only through the project's `scenes/core.ts`, a one-line
-re-export of the deck entry, so moving a deck changes that line. Run every `bun core/src/cli/anim.ts …` command from
-the repo root; below, `anim deck check` is short for `bun core/src/cli/anim.ts deck check`.
+A project is its own private git repo at `project/<name>/`, ignored by core. Ask the owner the title and the slide
+and speech languages first (many files carry them), then run, from the repo root like every command here,
+`anim new presentation <name> --title <text> --lang <code> --speech <code>` (`--speech` only when it differs from the
+slides'). It never runs git: `git init` there, then add the private remote the owner names (ask who creates it).
+Scenes import core only through the project's `scenes/core.ts`, a one-line re-export of the deck entry, so moving a
+deck changes that line. Here, `anim <command>` is short for `bun core/src/cli/anim.ts <command>`.
 
-| File | What it holds |
-|---|---|
-| `BRIEF.md` | the brief's ranked must-answer questions, with the owner's answers |
-| `OUTLINE.md` | the content, slide by slide: the source of record (where it and deck.yaml disagree, the outline wins) |
-| `STORYBOARD.md` | one text card per slide: what each key press shows |
-| `RULINGS.md` | every decision, dated: the owner's, and the AI's on the owner's behalf |
-| `PROGRESS.md` | the stage table, RESUME HERE, the WAKE-UP SUMMARY, open questions, core requests, a dated log |
-| `DEMO-CONTRACT.md` | the rules for whoever builds the prototype a demo is recorded from (only with a demo) |
-| `deck.yaml` | the deck, owned by the lead: the session that dispatches the agents |
-| `scenes/`, `dev-<scene>.yaml` | scene modules, and one dev deck per scene; `dev-look.yaml` is the look reference |
-| `notes.<speech>.yaml` | the script in the speech language, when it differs from the slide language |
-| `media/`, `out/` | demo clips and their marks; build and check output (ignored by git) |
+| File | What it holds | Languages (labels, ids, form names and tags are English in every file) |
+|---|---|---|
+| `BRIEF.md` | the brief's ranked must-answer questions, with the owner's answers | the question table in the owner's working language, in the register the brief records; section notes in English |
+| `OUTLINE.md` | the content, slide by slide: the source of record (where it and deck.yaml disagree, the outline wins) | Title and On screen in the slide language, Say in the speech language, the rest in the working language |
+| `STORYBOARD.md` | one text card per slide, backup slides too: what each key press shows | the owner's part of each card and the proof points in the working language; quoted screen text as on screen |
+| `RULINGS.md` | every decision, dated: the owner's, and the AI's on the owner's behalf | the owner's words as said; the rest in English |
+| `PROGRESS.md` | the stage table, RESUME HERE, the WAKE-UP SUMMARY, open questions, core requests, a dated log | "Open with the owner" and the WAKE-UP SUMMARY in the working language; the rest in English |
+| `DEMO-CONTRACT.md` | the rules for whoever builds the prototype a demo is recorded from (with no demo, delete it) | the language its builder reads |
+| `deck.yaml` | the deck, owned by the lead: the session that dispatches the agents | slide text and notes in the slide language |
+| `scenes/`, `dev-<scene>.yaml` | scene modules, and one dev deck per scene; `dev-look.yaml` is the look reference | as `deck.yaml` |
+| `notes.<speech>.yaml` | the script in the speech language, when it differs from the slide language | the speech language, whole-slide notes included |
+| `media/`, `out/` | demo clips and their marks; build and check output (ignored by git) | |
 
-A private house pack (by convention `.workspace/house/`, outside core), when present, holds what stays the same across
-decks (voice settings, script rules, lexicon, speaker note, brand); read its README first. A reference deck it names
-is read for look, composition and script quality only; nothing from it or any client project goes into core or tools.
+A private house pack (by convention `.workspace/house/`) holds what stays the same across one owner's decks: brand,
+voice settings, speaker note, script rules, lexicon. Read its README; copy only what the brief's House pack answers
+cover. A reference deck it names may be read in place for look, composition and script quality; nothing from it or a
+client project goes into core, tools or the deck. Core's reference deck: `core/test/fixtures/deck/gallery/deck.yaml`.
 
 **Two kinds of work.** A repeat (a new deck in a style that has a template) follows this playbook stage by stage. A
 new style is R&D: build, test and fix until the owner accepts it, then graduate it into a template (generic code into
@@ -54,7 +55,8 @@ core). A lesson for every deck becomes a rule here, as a core change; a lesson f
 | 9 | Rehearsal and freeze | owner on the presenting machine, through the real meeting app, with a second viewer; mode picked | result in `PROGRESS.md`, the built folder plus `out/check/deck.pdf` as fallback | rehearsal passed by D-2; freeze D-1 18:00; no code on the day | presenting | the freeze slipped to late commits on D-1; the rehearsal result was never written down |
 
 - A gate is the owner's explicit yes, recorded in `RULINGS.md` with its date and the owner's words. Silence is not a
-  yes. `PROGRESS.md` tracks each stage: its state, the date its gate passed, the path of the evidence.
+  yes. The owner answers in chat or in the file, and the AI writes the row, quoting the reply (stage 1's yes is the
+  answers themselves). `PROGRESS.md` tracks each stage: its state, the date its gate passed, the path of the evidence.
 - Only the look reference may run beside an earlier stage (the outline), with neutral content. Its sample scenes live
   in `dev-look.yaml` alone: the one exception to "no scene code before the storyboard".
 - Stage 6 is skipped without a demo; stage 8 when the owner speaks every slide (the script gate still holds).
@@ -73,9 +75,8 @@ core). A lesson for every deck becomes a rule here, as a core change; a lesson f
   connectors); clip (a recorded demo, `layout: video`); screenshot (real proof in a paper frame: `layout: figure`,
   or a framed print in a scene).
 - **One icon set per deck,** with its licence file in the project.
-
-Decided per deck: the outline, the theme tokens (brand colours), the slide and speech languages, the demo cases, the
-delivery mode, the voice.
+- **Decided per deck,** not here: the outline, the theme tokens (brand colours), the slide and speech languages, the
+  demo cases, the delivery mode, the voice.
 
 ## 2. Working rules
 
@@ -100,20 +101,17 @@ Purpose: every answer that shapes the outline is known before the outline is wri
 
 1. Read everything that came with the brief (the request, the tender or invitation, the sources), and the owner's
    past decks as "what I used before": a reference, not a look to match.
-2. Write `BRIEF.md`: a ranked must-answer table (id, question, why it matters, the stage or slide it affects, answer,
-   date). Rank by the work a late answer would undo. Mark each question "before outline" or "by stage N".
-3. Cover at least: the occasion (date, venue, meeting app, presenting machine and browser, total time with Q&A, who
-   presents); the audience and the decision they make; the slide, speech and owner's working languages; the delivery
-   mode (manual, narrate, auto); the hard content rules (what is never said or shown, how clients and references are
-   named, pricing); the sources of record and which one wins; the real assets (logo, original screenshots, which
-   faces, logos and names may appear, licences); the demo (none, a recorded prototype or a live product, and who
-   builds it); the look (the default world, or R&D); the schedule (reviews, rehearsal, freeze).
-4. Ask in one round, in the owner's working language (the one the owner reads and answers in; until it is known, the
+2. Write `BRIEF.md`: a ranked must-answer table (rank by the work a late answer would undo; each question "before
+   outline" or "by stage N") that covers at least every section of the scaffold: the occasion and presenting machine,
+   the audience and its decision, the three languages and the owner's register, the delivery mode, the hard content
+   rules, the sources of record, the real assets, paid calls (agents), the demo, the look, the house pack, the schedule.
+3. Ask in one round, in the owner's working language (the one the owner reads and answers in; until it is known, the
    language of the brief): every "before outline" question at once, most important first, each with a proposed
    default the owner can accept in one word. Ask for real assets now: original screenshots, not brochure crops.
-5. Open `RULINGS.md` and `PROGRESS.md`.
+4. Open `RULINGS.md` and `PROGRESS.md`. With no demo, delete `DEMO-CONTRACT.md` and mark stage 6 skipped.
 
-Gate: every "before outline" question answered. Before it: no outline.
+Gate: every "before outline" question answered. The answers are the yes (a default once the owner accepts it, an
+answer read from the sources once the owner confirms it); one `RULINGS.md` row dates the last. Before it: no outline.
 
 **Why this gate.** On an earlier deck the questions went out in five batches over four days. Each batch of answers
 reshaped slides that were already built, and the real screenshots, asked for late, were swapped in the night before.
@@ -123,21 +121,20 @@ reshaped slides that were already built, and the real screenshots, asked for lat
 Purpose: the content, slide by slide, signed off before anything is drawn.
 
 1. Draft `OUTLINE.md`: a status banner (version, signed off by whom and when); who reads what; the content rules
-   ([§12](#12-content-rules)) and the brief's hard rules; a pointer to `RULINGS.md` for decisions; a time table per
-   section with a running clock against the slot. Then one block per slide, `### NN · id · m:ss · form`: title, what
-   is on screen (one line per hold), what to say, what not to say, the source, what changed since the last version.
-   Then the backup slides, a coverage map (each brief requirement to its slide; never on screen) and a change log.
+   ([§12](#12-content-rules)) and the brief's hard rules; a time table with a running clock against the slot. Then one
+   block per slide, `### NN · id · m:ss · form`: title, on screen (one line per hold), say, don't say, source, what
+   changed. Then the backup slides, a coverage map (never on screen), the check findings and a change log.
 2. Optional, offline: Q&A prep from the sources (★: an answer in no source); never on screen or in the presenter.
-3. Verify before the owner reads it: a read-only check by several agents, one angle each: every requirement covered;
-   every figure, date and name against its source; claims that overreach (keep delivered, in use, planned and
-   proposed apart); names that must not appear; how the audience will read it. Each finding is {slide, severity,
-   claim, evidence, suggestion}. A second agent rechecks each finding before it is applied; the findings that need
-   the owner go into one decision list.
+3. Verify before the owner reads it, read-only, one angle at a time: every requirement covered; every figure, date
+   and name against its source; claims that overreach (keep delivered, in use, planned and proposed apart); names that
+   must not appear; how the audience will read it. Each finding ({slide, severity, claim, evidence, suggestion}, in
+   Check findings) is rechecked before it is applied: an agent per angle and a second to recheck, with the owner's
+   yes to agents; else the lead, in turn, saying so. Those that need the owner: one decision list in `PROGRESS.md`.
 4. The owner reads slide by slide. Each change goes into the outline with a new version and a change-log line.
 5. At sign-off, when there is a demo, issue `DEMO-CONTRACT.md` to whoever builds the prototype (stage 6).
 
-Gate: the owner's sign-off, slide by slide, in the banner and in `RULINGS.md`. Before it: no storyboard, no scenes,
-no deck.yaml content (neutral look samples and core requests aside).
+Gate: the owner's sign-off, slide by slide, backup slides included (`signed vN <date>: 01 ok, …`), in the banner and
+one `RULINGS.md` row. Before it: no storyboard, no scenes, no deck.yaml content (look samples and core requests aside).
 
 **Why this gate.** On an earlier deck, scenes and a full deck.yaml built from an outline the owner had not read were
 re-fitted from scratch after sign-off. And a misread answer became a content rule, later withdrawn: quote back.
@@ -147,15 +144,16 @@ re-fitted from scratch after sign-off. And a misread answer became a content rul
 Purpose: the owner judges the look on real pixels before it is applied to a whole deck.
 
 1. Build 2 to 4 sample slides in `dev-look.yaml`: one scene, one data slide, one diagram, in the candidate look, face
-   and theme. With the default world and no brand, one sheet is enough.
+   and theme. With the default world and no brand, one sheet is enough: the starter `dev-look.yaml`, checked as is.
 2. Brand colours go into a theme of deck tokens ([DECK.md, Look and type](../../skills/animtool/DECK.md#look-and-type));
-   take them from the house pack when it has them.
+   take them from the house pack when the deck is in its name.
 3. `anim deck check project/<name>/dev-look.yaml --out project/<name>/out/check-look` until it exits 0 (its own
    folder, so a full check never overwrites the look sheet). Read `out/check-look/contact.png` and the stills
    yourself first, then show the owner the sheet and two or three stills.
 4. Record the verdict as one line in `RULINGS.md`. The storyboard cites `dev-look.yaml` as its look reference.
 
 Gate: the owner's verdict on the pixels. Before it: no storyboard. After it, a new face or look re-shoots every scene.
+An owner who declines to look gets a row "skipped by the owner" with its cost, and the storyboard header cites it.
 
 **Why this gate.** On an earlier deck a full deck of plain classic slides was built before the owner saw any of it,
 and it was rejected at first sight as an ordinary slide template. Later the face changed when four scenes existed:
@@ -165,25 +163,26 @@ every scene was shot again and its line heights retuned, because a face changes 
 
 Purpose: the owner sees, in words, what every key press will show, before any scene is built.
 
-`STORYBOARD.md` holds text cards only, one per slide, no pictures. Its header names the outline version it is built
-from, the look reference, the form counts (scene, layout, diagram, clip, screenshot; bullets on at most 3 slides) and
-the status (draft, or signed with a date). Each card has two parts:
+`STORYBOARD.md` holds text cards only, one per slide (backup slides too, their `m:ss` written `backup`), no pictures.
+Its header names the outline version it is built from, the look reference, the form counts (scene, layout, diagram,
+clip, screenshot; bullets on at most 3 slides) and the status (draft, or signed with a date). Each card has two parts:
 
-- **For the owner:** the slide (number, id, minutes, form), the idea in one line, one plain line per hold (what the
-  audience sees after that press), any open question, and the line `Owner: [ ] ok [ ] change: …`. It is in the
-  owner's working language; quoted on-screen text stays in the slide language; ids, form names and labels in English.
+- **For the owner,** in the owner's working language (quoted on-screen text in the slide language; ids, form names
+  and labels in English): the slide (number, id, minutes, form), the idea in one line, one plain line per hold (what
+  the audience sees after that press), any open question and its answer, and `Owner: [ ] ok [ ] change: …`.
 - **For the builder, under it, in English:** the moves per hold (a camera move ends still), the assets (which real
   screenshot and what to crop, icons, or a stand-in named in a manifest), what it reuses (slide X's picture, with
   `transition: cut`, or new) and the cost (S, M, L).
 
 Write every card from the signed outline, settle the asset policy per proof point (real screenshot, illustration or
-diagram) and ask for missing originals now. Revise on the owner's comments until every card is ticked.
+diagram) and ask for missing originals now. Revise on the owner's comments until every card is ticked: the AI ticks
+for the owner and writes one `RULINGS.md` row per review, quoting the reply and naming the cards. A change to a
+slide's screen text or say makes a new outline version; the owner's tick on the revised card signs that slide of it.
 
 Gate: the owner's ok on every card. Before it: no scene code (the look samples aside), no deck.yaml content.
 
-**Why this gate.** On an earlier deck nobody had agreed the presses before the scenes were built, so scenes gained
-presses afterwards and their notes were redone. A slide split in two took three agent runs, because the rulings on its
-pictures (real screen or drawing, which crop) arrived while it was being built.
+**Why this gate.** On an earlier deck the presses were not agreed before the scenes were built, so scenes gained
+presses and their notes were redone; a split slide took three agent runs, as its picture rulings came mid-build.
 
 ## 7. Stage 5: Build
 
@@ -209,35 +208,31 @@ A gap in core (a layout too small for the content, a false issue, a missing piec
 
 Gate: check exits 0, the critic's pass, the owner's ok on the sheet, holds frozen. Before it: no script.
 
-**Why this gate.** On an earlier deck two titles overlapped while one slide faded into the next, text was shrunk to
-fit instead of cut, and gaps in a layout were patched inside the project instead of being asked of core. Each came
-back as rework after the owner had already reviewed the slides.
+**Why this gate.** On an earlier deck two titles overlapped mid-transition, text was shrunk instead of cut, and
+layout gaps were patched in the project instead of asked of core: each came back as rework after the owner's review.
 
 ## 8. Stage 6: Demo clips (optional)
 
 Purpose: a demo that plays in the deck as recorded clips, when the brief has one.
 
-1. `DEMO-CONTRACT.md`, issued at outline sign-off, gives the prototype's builder the recording rules (among them a
-   fixed 1920×1080 view, seeded data with a fixed today, stable hooks, invented people, records and figures, stillness
-   at every stop) and the cases. The cases format is in `tools/demo-recorder/README.md`.
+1. `DEMO-CONTRACT.md`, issued at outline sign-off, gives the prototype's builder the recording rules and the cases
+   (their format is in `tools/demo-recorder/README.md`).
 2. Agree the playback model with the presenter before wiring: a stop at every step, or a wait on the first frame (an
-   intro card says what is about to play) and one press that plays the case through to its result. Captions say what
-   each spotlight shows.
+   intro card says what will play) and one press that plays the case to its result; captions name each spotlight.
 3. Record into the project's `media/` with `tools/demo-recorder`, the recorder's today set to the prototype's
    ([DECK.md, Clips from the demo recorder](../../skills/animtool/DECK.md#clips-from-the-demo-recorder)).
 4. Wire each case as a video slide ([DECK.md, Video slides](../../skills/animtool/DECK.md#video-slides-layout-video)).
-   Choose the frame on a still: prototype UI inside a frame shows at about half size, which is often too small, so
-   use `frame: bleed`.
+   Choose the frame on a still: prototype UI in a frame shows at about half size, often too small: `frame: bleed`.
 5. Check clean, read every hold still, and play each clip once in a real browser.
 6. Put a still of each case's result in the appendix, ready if a clip fails on the day.
 
 Gate: the playback model agreed with the presenter, check clean, the owner has seen the demo frames. Before it: no
 script lines for the video slides.
 
-**Why this gate.** On an earlier deck the first wiring stopped at every step: dozens of holds, too many for the
-presenter to remember, all replaced by play-through. The clips started with no lead-in, so the audience could not tell
-what was about to play. The prototype's text came out about 13 px on the stage, so the clips went full bleed. And a
-recording made on another operating system broke lines differently from the reviewed frames and was made again.
+**Why this gate.** On an earlier deck the first wiring stopped at every step: dozens of holds, too many to remember,
+all replaced by play-through. The clips had no lead-in, so the audience could not tell what was about to play; the
+prototype's text came out about 13 px on the stage, so the clips went full bleed; and a recording made on another
+operating system broke lines unlike the reviewed frames and was made again.
 
 ## 9. Stage 7: Script
 
@@ -249,7 +244,8 @@ Purpose: a script in the owner's own words before any audio (a real voice) exist
    notes as the script, only it sees a press gained or lost). The script is those notes, or `notes.<speech>.yaml` for
    another speech language. The scaffold's commented `meta.narration` turns narration on with the fake voice: a free
    test tone for the mechanics, not audio, timing nothing; its settings name its clips, so the real voice renames all.
-2. When a house pack is present, copy its script rules and lexicon into the project and read its speaker note first.
+2. When the brief says the deck is narrated in the house pack's voice, copy the pack's script rules and lexicon into
+   the project and read its speaker note first.
 3. The AI drafts the structure per hold, in press order, from the outline's say and don't say: broad, round figures,
    one idea per hold, within the slide's minutes, a `[tag]` opening every spoken line (the starter notes have none on
    purpose: a deck without narration shows its notes as written). Narration stops on an untagged line and names its
@@ -261,7 +257,11 @@ Purpose: a script in the owner's own words before any audio (a real voice) exist
 
 Gate: Rewrite done on the script page writes `# owner-rewrite: <date>` into the script file's header (or the owner
 has the line added by hand), and `anim deck narrate` refuses a real voice without it; the ruling goes into
-`RULINGS.md` too. Before it: no audio, not even a sample clip. A deck the owner speaks has only the ruling.
+`RULINGS.md` too. Before it: no audio, not even a sample clip.
+
+**A deck the owner speaks** runs these steps on the fake voice, free: step 4's check needs `meta.narration` (it exits
+2 without it). Its spoken lines carry tags too (the presenter hides them while `meta.narration` is set: leave it on),
+and Rewrite done writes the header line, so that the page and the check agree. Its gate is the `RULINGS.md` row.
 
 **Why this gate.** On an earlier deck the owner reworded holds in their own words only after the full voice run.
 Every reworded hold was voiced twice, approved takes were thrown away, and the edits landed the day before the talk.
@@ -271,7 +271,7 @@ Every reworded hold was voiced twice, approved takes were thrown away, and the e
 Purpose: every hold voiced and approved by ear before rehearsal. Method: [the voice stage](../stages/voice.md);
 commands: [NARRATION.md](../../skills/animtool/NARRATION.md#from-script-to-talk). Gates, each ok in `RULINGS.md`:
 
-1. Voice settings and lexicon (from any house pack) named in `meta.narration`; A/B on short clips only if one is open.
+1. Voice settings and lexicon (a house pack's, if it applies) named in `meta.narration`; A/B clips only if one is open.
 2. Counts first: `anim deck narrate project/<name>/deck.yaml --dry-run` sends nothing; the owner sees the clips and
    characters before paying. Every slide in a run needs a script; one outside the run only gets a warning.
 3. The ear gate on about 4 slides, `anim deck narrate project/<name>/deck.yaml --slide <id>,<id>`, heard on the
@@ -287,9 +287,9 @@ the full listen happened on the last day, so its fixes landed after the planned 
 
 Purpose: the deck works on the machine it is presented from, through the real meeting app, before the day.
 
-1. Without narration, build with `anim deck build project/<name>/deck.yaml` and present from the built folder, never
-   from serve ([DECK.md, Present](../../skills/animtool/DECK.md#present)). A narrated deck is presented with
-   `anim deck present project/<name>/deck.yaml` on the presenting machine, after the last narrate run (clips need http).
+1. A deck the owner speaks is built with `anim deck build project/<name>/deck.yaml` and presented from the built
+   folder, never from serve ([DECK.md, Present](../../skills/animtool/DECK.md#present)). A narrated deck is presented
+   with `anim deck present project/<name>/deck.yaml` on the presenting machine, after the last narrate run.
 2. Rehearse there, in a real call, with a second viewer on another device: every slide once at full speed; the
    presenter window (P) and fullscreen (F); each demo slide played through, then the reload check after it.
 3. Pick the [delivery mode](../../skills/animtool/NARRATION.md#the-three-modes-and-their-keys) and rehearse in it, a
