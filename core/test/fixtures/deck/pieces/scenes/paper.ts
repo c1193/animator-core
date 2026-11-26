@@ -1,9 +1,9 @@
 // The paper pieces on one slide, in three columns that build one per press:
-//   now     how the estate's pumps are looked after now: a banner with a chip, a note on shaded paper, an ink pill
+//   now     how the estate's pumps are looked after today: a banner with a chip, a note on shaded paper, an ink pill
 //   watch   what the service does instead: a blue banner with an ink chip, a numbered note in two columns under a
 //           head, a roster of who and what takes part (gallery icons as pictures), a blue pill under it
-//   price   what it costs: a card that names the plan, the bill hanging from it (rows drawn in, a sum line, the total),
-//           a dashed pill pointing down at a dashed bill for an extra that may not be needed
+//   price   the monthly charge: a card that names the plan, the bill hanging from it (rows drawn in, a sum line,
+//           the total), a dashed pill pointing down at a dashed bill for an extra that may not be needed
 // Everything is placed in stage px from ctx.content; heights come from the pieces' own maths (noteH, rosterH, billH).
 import {
   TEXT, character, hideRows, htmlEl, lineBox, paper, rowsIn, schedule, svgEl, textLine,

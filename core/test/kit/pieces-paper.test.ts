@@ -256,7 +256,7 @@ test("a bill is as tall as billH makes it for its rows, tuck and room, and says 
   expect(paper.bill({ x: 0, y: 0, w: 300, content: 100 }).h).toBe(134);
 });
 
-test("a bill's foot is torn into teeth at least 22 px wide, from its right corner to its left, inside its box", () => {
+test("a bill's foot is torn from its right corner to its left, inside its box, into teeth of 22 px or more (three at least)", () => {
   const b = paper.bill({ x: 0, y: 0, w: 300, content: 166 }); // 200 px tall
   const paperPath = b.el.querySelector(".kp-bill-paper")!;
   const pts = points(paperPath.getAttribute("d")!);
