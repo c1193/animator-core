@@ -224,3 +224,11 @@ Don't:
 | `GLYPH_EM` · `lineBox` · `TEXT` · `textLine` | type.ts | Glyph boxes of the bundled faces, px line boxes from them (§6.1), Kanit text presets, one nowrap line through `ctx.text.th`. |
 | `RISE` · `rises` · `riser` · `rowsIn` · `hideRows` · `fader` · `hiddenUntil` · `SHADOW` · `hard` | show.ts | The one entrance of paper and UI: hidden from mount, then it fades in while climbing 24 px, in 0.45 s; rows start 0.08 s apart (`RISE`; the deck's `MOTION` reads it). An opacity channel, a switch that keeps a popping part undrawn until its pop, the hard shadow. |
 | `steps` · `schedule` · `TAIL` | steps.ts | One step per press, a hold at the end of each. `schedule(ids)` names the steps first and fills them in any order (`on`, `put`), each ending with a 0.06 s tail; an unknown id throws. |
+
+## 12. Pieces (`core/src/kit/pieces`)
+
+Ready-made parts of a scene, built on the line boxes of §6.1 and the one entrance of `show.ts`. Each family is a namespace (`paper.note(ctx, {…})`), so its short names never meet the kit's flat exports; a scene reaches it through the deck entry like the rest of the kit. Classes start with `kp-`, colours are tokens. Proof: `core/test/fixtures/deck/pieces/deck.yaml` (`bun core/src/cli/anim.ts deck check core/test/fixtures/deck/pieces/deck.yaml` writes its stills).
+
+| family | file | pieces | notes |
+|---|---|---|---|
+| `paper` | pieces/paper.ts | `card` · `note` · `noteH` · `pill` · `banner` · `bill` · `billH` · `row` · `rule` · `roster` · `rosterH` | Paper in an ink outline with a hard shadow; text on `lineBox` lines, so every height is arithmetic (`noteH`, `rosterH`, `billH`, each piece's `h`) and a scene stacks pieces in stage px without measuring. A bar or a fill takes a token name or a CSS colour; pill and banner tones pair fill and text as `label()` does. Each piece rises in on `show(tl, at)`, except the banner, which is wiped in from the left. A dashed pill or bill is a possibility (§7). `roster` takes pictures already built, so paper needs no figure code. |

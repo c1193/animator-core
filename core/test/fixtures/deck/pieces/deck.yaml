@@ -1,0 +1,12 @@
+# The pieces deck: a scene slide for each family of the kit's pieces (core/src/kit/pieces), drawn in the gallery's
+# invented world (Brimble, a pump monitor offered to the Harbour Court estate; no real company is meant). Its icons are
+# the gallery's own files. `anim deck check` on it must come back clean; its stills are where the pieces are judged.
+meta:
+  title: Kit pieces
+  aspect: "16:9"
+  lang: en
+slides:
+  - id: paper
+    scene: scenes/paper.ts
+    tag: The offer
+    title: What changes at Harbour Court, and what it costs

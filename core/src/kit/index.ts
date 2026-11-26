@@ -21,3 +21,4 @@ export * from "./steps.ts";
 export * from "./spotlight.ts";
 export * from "./logo.ts";
 export * from "./browser-frame.ts";
+export * from "./pieces/index.ts";
