@@ -5,3 +5,4 @@ export * as diagram from "./diagram.ts";
 export * as prints from "./prints.ts";
 export * as cast from "./cast.ts";
 export * as props from "./props.ts";
+export * as vignette from "./vignette.ts";

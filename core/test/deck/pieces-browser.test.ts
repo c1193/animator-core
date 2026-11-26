@@ -31,6 +31,9 @@ test("the pieces deck checks clean, with a still at every hold of every slide", 
   expect(names.filter((n) => n.startsWith("03-flow-"))).toEqual(["03-flow-h1.png", "03-flow-h2.png", "03-flow-h3.png"]);
   // the prints slide: the claim alone, then the two framed screens beside it with the pill under them
   expect(names.filter((n) => n.startsWith("04-proof-"))).toEqual(["04-proof-h1.png", "04-proof-h2.png"]);
+  // the stats slide with a picture in its art column: the cards and the picture come on in one press, so one hold,
+  // where the board's page and the picture's people are audited beside the cards
+  expect(names.filter((n) => n.startsWith("05-vignette-"))).toEqual(["05-vignette-h1.png"]);
   const ids = (await loadDeck(DECK)).spec.slides.map((s) => s.id);
   for (const [i, id] of ids.entries()) expect(names.some((n) => n.startsWith(`${String(i + 1).padStart(2, "0")}-${id}-h1`))).toBe(true);
   expect(existsSync(c.contact)).toBe(true);

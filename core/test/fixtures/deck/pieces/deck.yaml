@@ -1,6 +1,7 @@
-# The pieces deck: a scene slide for each family of the kit's pieces (core/src/kit/pieces), drawn in the gallery's
-# invented world (Brimble, a pump monitor offered to the Harbour Court estate; no real company is meant). Its icons and
-# the desktop screen are the gallery's own files; the phone screen (assets/phone-screen.svg) was drawn for this deck.
+# The pieces deck: a scene slide for each family of the kit's pieces (core/src/kit/pieces), and a stats slide whose
+# art column is a small picture made with the vignette helpers, drawn in the gallery's invented world (Brimble, a pump
+# monitor offered to the Harbour Court estate; no real company is meant). Its icons and the desktop screen are the
+# gallery's own files; the phone screen (assets/phone-screen.svg) was drawn for this deck.
 # `anim deck check` on it must come back clean; its stills are where the pieces are judged.
 meta:
   title: Kit pieces
@@ -23,3 +24,12 @@ slides:
     scene: scenes/proof.ts
     tag: In use
     title: Brimble already watches every pump at Harbour Court
+  - id: vignette
+    layout: stats
+    tag: One year on
+    title: Harbour Court after a year with Brimble
+    items:
+      - { value: 48, label: Pumps watched, note: In six buildings }
+      - { value: 9, label: Faults caught early, note: All fixed by day }
+      - { value: 6, suffix: " min", label: To reach the caretaker, note: Median of a year }
+    art: { scene: scenes/vignette.ts, size: 0.36 }

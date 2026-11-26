@@ -230,6 +230,18 @@ The steps (compact, tight, split, table sizes) are taken on their own. What stil
   content width (default 0.36). An art scene is a scene module (below) whose `ctx.content` is the art box: it lays
   itself out from that box, its whole timeline plays inside the slide's first step and adds no hold, and it exports
   `texts`. Example: `core/test/fixtures/deck/gallery/scenes/vignette.ts`.
+- A picture that is shown already complete and simply rises in beside the text is quickest to write with the
+  `vignette` helpers (`core/src/kit/pieces/vignette.ts`). `vignette.stage(root, ctx.size, "<name>")` adds the
+  layers (`world`, `faces`, `actors`, `ui`). Build each part with `at: 0` and pass it to `vignette.finished(part)`:
+  it is drawn as its build leaves it, and nothing replays that build. Collect the parts in groups on their layers,
+  `vignette.group(layer, cls, ...els)` for SVG and `vignette.wrap(layer, cls, ...els)` for HTML, and return
+  `vignette.riseIn([...])`: one group after another, 0.14 s apart, a list of groups (a board's posts on `world`, its
+  page on `faces`) coming on together, a paper piece by its own entrance. For the size, `vignette.fit(box, span,
+  max)` gives the largest grid frame that keeps the picture inside the art box, centred in it. `span` is the picture's extent in
+  grid units as the screen shows it (across: the spread of x − y, a slab's stepped shadow included; down: the spread
+  of (x + y) / 2 − 1.15 z) and how far it reaches left of and above the grid's origin. Only grid units grow with the
+  frame: size people as a multiple of `u`, and take what is fixed in px (a board's page) off the box first. Example,
+  checked at every art size: `core/test/fixtures/deck/pieces/scenes/vignette.ts`.
 - `mark:` on `statement` and on bullets items: the exact phrase (case included), widened to whole words, swiped by
   the highlighter as the text lands. A phrase not in the text is a loader error.
 - Stat values are meant to be numbers. A Thai text value on a card with an icon pushes every card's value lower on
