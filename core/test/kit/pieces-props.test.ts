@@ -386,6 +386,85 @@ test("two calls on one row take effect in the order they start on the slide, wha
   expect(rowState(quick.b, 2).dot).toMatch(/^color-mix\(in oklab, color-mix\(in oklab, var\(--ok\), var\(--bad\) [\d.]+%\), var\(--ok\) [\d.]+%\)$/);
 });
 
+/** Row i's mark as painted: its extent across the row (0 when hidden) and its opacity. */
+const painted = (b: props.Board, i: number) => {
+  const m = b.face.querySelectorAll<HTMLElement>(".kp-board-mark")[i]!;
+  if (m.style.visibility === "hidden") return { extent: 0, opacity: 0 };
+  return { extent: Number(/scaleX\(([\d.]+)\)/.exec(m.style.transform)![1]), opacity: Number(m.style.opacity) };
+};
+
+test("a notice that starts while a settle is fading the mark keeps the mark's extent and brings its opacity back", () => {
+  // first notice 2.1 to 2.55; settle 3.1, its fade 3.55 to 3.85; the second notice starts at 3.7, inside that fade
+  const { b, tl } = slide([{ when: 2, put: SEE() }, { when: 3, put: FIX() }, { when: 3.6, put: SEE() }]);
+  tl.totalTime(3.7, true);
+  let last = painted(b, 2);
+  expect(last.extent).toBe(1);
+  expect(last.opacity).toBeGreaterThan(0.2);
+  expect(last.opacity).toBeLessThan(1);
+  // every 10 ms through the second notice and past it: the mark never gets shorter or fainter
+  for (let k = 1; k <= 60; k++) {
+    tl.totalTime(3.7 + k / 100, true);
+    const now = painted(b, 2);
+    expect({ t: 3.7 + k / 100, shrank: now.extent < last.extent, faded: now.opacity < last.opacity }).toEqual({ t: 3.7 + k / 100, shrank: false, faded: false });
+    last = now;
+  }
+  expect(rowState(b, 2).mark).toBe(MARKED);
+});
+
+test("the order of calls on one row follows the slide's clock through every level of nesting and every timeScale", () => {
+  const end = (tl: Timeline, b: props.Board) => {
+    preroll(tl);
+    tl.totalTime(tl.duration(), true);
+    return rowState(b, 2).mark;
+  };
+  // a board placed on the second step, a settle on the board's own timeline 0.1 s in, a notice 0.9 s into the first
+  // step: on the slide the settle comes later, so the mark is lifted
+  {
+    const s = schedule(["see", "build"] as const);
+    const b = make({ at: 0.3 });
+    s.on("see", (tl) => b.notice(tl, 2, 0.9));
+    s.on("build", (tl) => place(tl, b, 0));
+    b.settle(b.tl, 2, 0.1, "--bad");
+    const { tl } = s.done();
+    tl.totalTime(tl.duration(), true);
+    expect(rowState(b, 2)).toEqual({ mark: UNMARKED, dot: "var(--bad)" });
+  }
+  // a notice 0.2 s into a timeline at 1.5 in a timeline at 1 (2.7 on the slide), after a settle at 2: marked
+  {
+    const b = make();
+    const main = tl0(), mid = tl0(), inner = tl0();
+    place(main, b, 0);
+    b.settle(main, 2, 2, "--bad");
+    b.notice(inner, 2, 0.2);
+    place(mid, inner, 1.5);
+    place(main, mid, 1);
+    expect(end(main, b)).toBe(MARKED);
+  }
+  // a notice 1.6 s into a timeline running at twice the speed, placed at 1 (1.8 on the slide), before a settle at 2:
+  // lifted
+  {
+    const b = make();
+    const main = tl0(), fast = tl0();
+    place(main, b, 0);
+    b.settle(main, 2, 2, "--bad");
+    fast.timeScale(2);
+    b.notice(fast, 2, 1.6);
+    place(main, fast, 1);
+    expect(end(main, b)).toBe(UNMARKED);
+  }
+  // a notice 0.2 s into a timeline at 2.1 and a settle at 2.3 start at one instant, though 2.1 + 0.2 is not 2.3 in
+  // floating point: the one made later applies later
+  expect(2.1 + 0.2).not.toBe(2.3);
+  for (const first of ["notice", "settle"] as const) {
+    const b = make();
+    const main = tl0(), sub = tl0();
+    place(main, b, 0);
+    if (first === "notice") { b.notice(sub, 2, 0.2); b.settle(main, 2, 2.3, "--bad"); } else { b.settle(main, 2, 2.3, "--bad"); b.notice(sub, 2, 0.2); }
+    place(main, sub, 2.1);
+    expect({ first, mark: end(main, b) }).toEqual({ first, mark: first === "notice" ? UNMARKED : MARKED });
+  }
+});
+
 test("calls on the same timeline at once apply in the order made; one before the row has come on is there when it does", () => {
   // same start: a settle made after a notice lifts it, a notice made after a settle stays
   const same = (first: "see" | "fix") => {

@@ -2,9 +2,9 @@
 // - frames() works out where a plate's grid has to start for the plate's top face to be centred on a stage point.
 // - island() draws a slab with isoTile and hands back a grid raised onto it, so a scene places things on the slab in
 //   the same (x, y) units it used for the slab. Its material is the scene's choice; the kit gives it no meaning.
-// - board() draws a dark panel on two legs and builds its screen in HTML: a page laid out flat in px, then skewed
-//   with a CSS matrix until its edges meet the panel's lit side. Each of its rows is a coloured dot and grey bars, and
-//   notice() and settle() change a row later on.
+// - board() returns two things to mount: an SVG group of three iso blocks (two ink posts and a thin panel) and an
+//   HTML div. The div holds a page of px, a heading over a list of rows, each row a status dot and one bar, and a CSS
+//   matrix maps that page onto the panel. notice() and settle() put changes to one row on any timeline.
 // Grid units or stage px, as each option says; every box comes from iso maths, never from the DOM. Browser code,
 // deterministic.
 import { faces, iso, isoBlock, isoTile, type Faces, type IsoFrame, type IsoMaterial, type IsoPart } from "../iso.ts";
@@ -21,9 +21,10 @@ const PLATE_H = 0.35;
 
 /** What frames() gives back. */
 export interface Frames {
-  /** The grid of the table: draw the plate on it. */
+  /** z = 0 at table height. isoTile/isoScene take it, with `plate`, to draw the plate. */
   F: IsoFrame;
-  /** F moved up by the plate's thickness: draw on it whatever stands on the plate. */
+  /** Same ox and u as F; oy smaller by h times the grid's z scale, which puts z = 0 at the height of the plate's
+   *  upper face. */
   Fi: IsoFrame;
   /** Options for isoTile(F, …) or isoScene's `plate`: the plate at the grid's origin, `w` × `d`, `h` thick. */
   plate: { x: 0; y: 0; w: number; d: number; h: number };
@@ -81,7 +82,7 @@ export interface IslandOpts {
 }
 
 export interface Island extends IsoPart {
-  /** A copy of the grid the slab stands on, moved up to the slab's top: draw on it what stands on the slab. */
+  /** The input grid with oy shifted up by (h - drop) times its z scale, so that z = 0 is the slab's top surface. */
   f: IsoFrame;
   /** iso(f, x, y, z): the stage point over (x, y) of the slab, `z` units (default 0) above its top. */
   P(x: number, y: number, z?: number): Pt;
@@ -113,16 +114,23 @@ const BOARD_FACES: Faces = { top: mixVar("--ink", "--paper", 0.3), left: "var(--
  * Measures of the page, in its own px (the skew leaves them as they are). bezel: the ink margin; band: the system-blue
  * rule on top of the heading; titlePx: the heading's type size; row, gap: a row's height and the space under it;
  * inset: how far rows stay in from the screen's sides; dot, dotIn: the status dot's size and its distance from the
- * row's left end; bar: the height of a grey bar.
+ * row's left end; bar: the height of the row's one bar.
  */
 const SCREEN = { bezel: 10, band: 6, titlePx: 30, row: 24, gap: 5, inset: 8, dot: 14, dotIn: 8, bar: 9 } as const;
-/** The grey bars of a row, as shares of the room right of the dot: they vary, so the rows read as different entries. */
+/** Bar lengths as shares of the free width right of the dot, taken in turn by row index, so neighbours differ. */
 const BARS = [0.66, 0.5, 0.74, 0.58, 0.7, 0.46] as const;
-/** How far a row climbs as it comes on, px of the page. */
-const ROW_RISE = 12;
-/** The board's build, in seconds from `at`: each leg's rise, then the board's, then the screen fades on. */
+/**
+ * Page px a row climbs while it comes on: half of RISE.px. The kit's full rise is 24 px, a whole row here (SCREEN.row),
+ * so a row would start where the next one sits and the bottom row would start mostly below the screen's clipped edge.
+ */
+const ROW_RISE = RISE.px / 2;
+/**
+ * The build on `tl`, seconds. leg: each post's rise. It is not the 0.55 s isoBlock uses by default: a post is short and
+ * thin, and at 0.3 s both are fully up (the second starts BEAT.stagger late) while the panel, starting at slabAt, is
+ * less than half way through its BEAT.pop. face: the page's fade, half a RISE.
+ */
 const BUILD = { leg: 0.3, slabAt: 2 * BEAT.stagger, slab: BEAT.pop, face: RISE.dur / 2 } as const;
-/** notice(): the mark sweeps across the row. settle(): the dot turns, then the mark fades. */
+/** Seconds of one notice() (the mark's growth) and of a settle()'s two phases (dot colour, then mark opacity). */
 const NOTICE = RISE.dur;
 const SETTLE = { turn: RISE.dur, fade: BEAT.exit } as const;
 const SETTLE_DUR = SETTLE.turn + SETTLE.fade;
@@ -130,13 +138,15 @@ const SETTLE_DUR = SETTLE.turn + SETTLE.fade;
 const MARK = mixVar("--paper", "--auto", 0.45);
 
 export interface BoardOpts {
-  /** Grid units on `f`: (x, y) is the footprint corner with the least x and y, `w` how far the panel runs along x. */
+  /** Placement on `f`, grid units: the panel's footprint spans x .. x + w and y .. y + 0.14; the posts stand
+   *  inside it. */
   x: number;
   y: number;
   w: number;
   /** Grid units of clear space under the panel. */
   leg: number;
-  /** How many rows, and the starting colour of each one's dot, top first: "--ok" style token names or CSS colours. */
+  /** One string per row, from the top: the dot's first colour, read by cssColor() ("--bad" is var(--bad), a CSS
+   *  colour is kept as written). The array's length is the row count. */
   rows: string[];
   /** The heading, set at 30 px in a 45 px line box. Its box is the screen's width, so a word that does not fit
    *  spills past it, and that is what the deck's check reports. */
@@ -147,25 +157,36 @@ export interface BoardOpts {
 }
 
 export interface Board {
-  /** SVG group of the iso blocks. Scenes usually keep it with the rest of the diorama. */
+  /** `g.kp-board`: the three `k-iso-block`s. The scene picks its SVG layer. */
   body: SVGGElement;
-  /** HTML holder of the page, anchored at the stage point the page skews from. It has to sit above `body` in the
-   *  stacking order; people meant to stand before the board go above it. */
+  /** `div.kp-board-face`: zero size, at the stage px of the panel's upper left front corner; the transformed page
+   *  hangs from it. The scene picks its HTML layer, which must paint after `body`'s and before any part meant to
+   *  overlap the board. */
   face: HTMLDivElement;
   /** Paused build timeline; place(tl, board, 0) puts it on a step. */
   tl: Timeline;
   /** Stage rectangle around legs and panel, from iso maths; the page never leaves it. */
   box: Box;
-  /** Maps page fractions to the stage: u = 0..1 from the page's left edge to its right, v = 0..1 from top to bottom. */
+  /**
+   * For aiming paths and pills: at(u, v) converts a spot given as fractions of the page (u of its width, v of its
+   * height, from the upper left) to stage px, through the same matrix the page has; rowV(i) is the v of row i's
+   * centre line, so at(1, rowV(i)) is level with row i on the page's right edge; dot(i) gives the stage px where
+   * row i's status dot is centred. Plain arithmetic, so they hold before the board is built and while it is hidden.
+   */
   at(u: number, v: number): Pt;
-  /** Where row `i`'s centre line falls as a v fraction; at(1, rowV(i)) aims a path out of that row's right end. */
   rowV(i: number): number;
-  /** Where row `i`'s status dot is centred, in stage px. */
   dot(i: number): Pt;
-  /** At `at` on `tl`, an amber highlight wipes over row `i`, left to right, and holds. */
+  /**
+   * Adds to `tl`, at `at`, a linear channel tween of NOTICE s (RISE.dur). From it row i's `kp-board-mark`, an amber
+   * layer behind the dot and bar, takes scaleX from 0 to 1 about its left edge (EASE.enter) at full opacity, and
+   * keeps it after the tween ends. Over a mark still showing, the extent is kept and the opacity is brought back to 1.
+   */
   notice(tl: Timeline, i: number, at: number): void;
-  /** At `at` on `tl`, row `i`'s dot blends to colour `to` (token name or CSS colour); after that, a highlight left
-   *  on the row fades out. */
+  /**
+   * Adds to `tl`, at `at`, a linear channel tween of RISE.dur + BEAT.exit s. In its first RISE.dur the row's
+   * `--kp-dot` is a color-mix() from the colour the dot had to `to` (a token name or CSS colour, EASE.move); in its
+   * last BEAT.exit the mark's opacity is multiplied down to 0 (EASE.exit), after which the mark is hidden.
+   */
   settle(tl: Timeline, i: number, at: number, to: string): void;
 }
 
@@ -180,7 +201,8 @@ function between(a: string, b: string, t: number): string {
 /**
  * Where time `at` of `tl` falls on the clock of the outermost timeline `tl` sits in, through each parent's start time
  * and speed. Calls on one row are put in this order when the row is drawn, so it holds whatever timelines they went
- * on and in whatever order they were made.
+ * on and in whatever order they were made. Sums of start times differ in the last bits (2.1 + 0.2 is not 2.3), so the
+ * row rounds this to the microsecond before comparing.
  */
 function clockOf(tl: Timeline, at: number): number {
   let t = at;
@@ -188,23 +210,31 @@ function clockOf(tl: Timeline, at: number): number {
   return t;
 }
 
+/** A row's mark: how far across the row it reaches (its scaleX) and its opacity. */
+interface Mark { reach: number; alpha: number }
+/** A mark whose extent times opacity is at or below this is not painted. */
+const SHOWN = 0.001;
 /** One notice() or settle() on a row: its own channel counts seconds into it, so each call is a pure function of time. */
-interface RowCall { kind: "notice" | "settle"; tl: Timeline; at: number; n: number; to: string; s: { v: number } }
+interface RowCall { kind: "notice" | "settle"; tl: Timeline; at: number; dur: number; n: number; to: string; s: { v: number } }
 
 /**
  * Builds a status board on z = 0 of `f`. Nothing about its height is an option: the page needs bezel, heading and
- * one row step per entry in `rows`, and the panel is made exactly that many px tall. Timing from `at`: legs extrude
- * BEAT.stagger apart, the panel extrudes on top, the page fades in, then rowsIn() brings the rows up RISE.each apart.
+ * one row step per entry in `rows`, and the panel is made exactly that many px tall.
+ *
+ * `tl`, in seconds after `at`: posts at 0 and BEAT.stagger (BUILD.leg each); panel at 2 * BEAT.stagger (BEAT.pop);
+ * page fade over BUILD.face from the panel's end; rowsIn() from the fade's end, rows RISE.each apart, ROW_RISE px.
  *
  * Why the page's text keeps its size: the skew, matrix(1, 0.5, 0, 1, 0, 0), only adds half of each px of x to y,
  * which is the slope of the grid's x axis, and has determinant 1. The deck's check scales a font size by the root of
  * that determinant, so it sees a 30 px heading as 30 px, the same as the eye does down the page.
  *
- * notice() and settle() may go on any timeline, at any time, before, during or after the build, as often as needed.
- * The calls on one row are applied in the order they start on the slide's clock (the outermost timeline), and those
- * that start together in the order they were made; so a settle after a notice lifts its mark, a notice after a settle
- * lays a new one, and a second settle turns the dot on from the colour the first left it. Throws on a row that is not
- * there, an empty `rows`, a `w` that is not above 0 or a `leg` below 0.
+ * Row calls compose. Each keeps its own channel, and every redraw of the row sorts all its calls by their start on
+ * the outermost timeline's clock (to the microsecond; equal starts by call order) and replays them from the row's
+ * first state. A settle multiplies the mark's opacity down and mixes the dot on from whatever colour the calls before
+ * it left. A notice reads the mark as the earlier calls had it at the notice's own start: if it was showing, the
+ * notice keeps its extent and raises its opacity back to 1 over NOTICE; if not, it grows a new mark from the left. So
+ * calls may go on any timeline, before, during or after the build, in any number and order, and the row is still a
+ * pure function of the seek. Throws on a row that is not there, an empty `rows`, a `w` not above 0 or a `leg` below 0.
  */
 export function board(ctx: TextCtx, f: IsoFrame, o: BoardOpts): Board {
   const n = o.rows.length;
@@ -218,7 +248,7 @@ export function board(ctx: TextCtx, f: IsoFrame, o: BoardOpts): Board {
   const h = H / zPx(f);
   const tl = tl0();
 
-  // ---- the legs and the panel: iso blocks that extrude in ----------------------------------------------------------------
+  // ---- SVG: two ink posts and the panel block, each given rise() on tl ----------------------------------------------------
   const inset = Math.min(0.3, o.w * 0.12);
   const legs = [o.x + inset, o.x + o.w - inset - LEG.w].map((lx) =>
     isoBlock(f, { x: lx, y: o.y + (BOARD_D - LEG.d) / 2, w: LEG.w, d: LEG.d, h: o.leg, material: "ink", edge: false }));
@@ -231,7 +261,7 @@ export function board(ctx: TextCtx, f: IsoFrame, o: BoardOpts): Board {
   const bx = Math.min(...parts.map((b) => b.x)), by = Math.min(...parts.map((b) => b.y));
   const box = { x: bx, y: by, w: Math.max(...parts.map((b) => b.x + b.w)) - bx, h: Math.max(...parts.map((b) => b.y + b.h)) - by };
 
-  // ---- the page: W × H px of HTML, skewed into place from an anchor at the top left of the panel's lit side -----------
+  // ---- HTML: a zero-size anchor at `corner`, and under it a W × H page transformed by matrix(1, 0.5, 0, 1, 0, 0) --------
   const corner = iso(f, o.x, o.y + BOARD_D, o.leg + h);
   const face = htmlEl("div", `position:absolute;left:${n3(corner.x)}px;top:${n3(corner.y)}px;width:0;height:0`, "kp-board-face");
   const page = htmlEl("div", `position:absolute;left:0;top:0;width:${n3(W)}px;height:${n3(H)}px;transform-origin:0 0;`
@@ -245,7 +275,7 @@ export function board(ctx: TextCtx, f: IsoFrame, o: BoardOpts): Board {
   band.append(title);
   screen.append(band);
   const rowTop = (i: number) => head + S.gap + i * (S.row + S.gap);
-  // the bars start 12 px right of the dot and stop at least 14 px short of the row's right end
+  // the bar starts 12 px right of the dot and stops at least 14 px short of the row's right end
   const barX = S.dotIn + S.dot + 12;
   const room = W - 2 * S.bezel - 2 * S.inset - barX - 14;
   const rows = o.rows.map((tone, i) => {
@@ -271,28 +301,49 @@ export function board(ctx: TextCtx, f: IsoFrame, o: BoardOpts): Board {
   hideRows(rows.map((r) => r.row), ROW_RISE);
   rowsIn(tl, rows.map((r) => r.row), faceOn + BUILD.face);
 
-  // ---- a row's state: every call on it, in clock order, folded into one mark and one dot colour --------------------------
+  // ---- a row's state: every call on it, in clock order, replayed into one mark and one dot colour ------------------------
   const enter = gsap.parseEase(EASE.enter), move = gsap.parseEase(EASE.move), exit = gsap.parseEase(EASE.exit);
   let made = 0;
   const draw = (r: (typeof rows)[number]) => {
-    const calls = [...r.calls].sort((a, b) => clockOf(a.tl, a.at) - clockOf(b.tl, b.at) || a.n - b.n);
-    // the mark: how far it reaches across the row, and how opaque it is
-    let reach = 0, alpha = 0, colour = r.tone;
-    for (const c of calls) {
-      const s = c.s.v;
-      if (!(s > 0)) continue;
-      if (c.kind === "notice") {
-        // a new mark sweeps in over whatever is left of an older one
-        reach = Math.max(reach * alpha, enter(clamp(s / NOTICE)));
-        alpha = 1;
-      } else {
-        colour = between(colour, c.to, move(clamp(s / SETTLE.turn)));
-        alpha *= 1 - exit(clamp((s - SETTLE.turn) / SETTLE.fade));
+    // each call's start on the slide's clock, to the microsecond, and the clock seconds one of its own seconds takes
+    const calls = r.calls
+      .map((c) => ({ c, start: Math.round(clockOf(c.tl, c.at) * 1e6) / 1e6, k: clockOf(c.tl, 1) - clockOf(c.tl, 0) }))
+      .sort((a, b) => a.start - b.start || a.c.n - b.c.n);
+    // seconds into call m at the moment call j starts, from the clock alone
+    const into = (m: number, j: number) => {
+      const a = calls[m]!, b = calls[j]!;
+      return clamp((b.start - a.start) / (a.k || 1), 0, a.c.dur);
+    };
+    // the mark (extent across the row, opacity) the first `upto` calls make, call m being `sOf(m)` seconds in
+    const was: Mark[] = [];
+    const mark = (upto: number, sOf: (m: number) => number): Mark => {
+      let reach = 0, alpha = 0;
+      for (let j = 0; j < upto; j++) {
+        const s = sOf(j);
+        if (!(s > 0)) continue;
+        if (calls[j]!.c.kind === "notice") {
+          const grow = enter(clamp(s / NOTICE));
+          const then = (was[j] ??= mark(j, (m) => into(m, j)));
+          if (then.reach * then.alpha > SHOWN) {
+            // a mark is showing as this notice starts: it keeps its extent and comes back to full opacity
+            reach = Math.max(reach, grow);
+            alpha = then.alpha + (1 - then.alpha) * grow;
+          } else {
+            reach = grow;
+            alpha = 1;
+          }
+        } else {
+          alpha *= 1 - exit(clamp((s - SETTLE.turn) / SETTLE.fade));
+        }
       }
-    }
-    const shown = reach * alpha > 0.001;
-    r.mark.style.transform = `scaleX(${n3(shown ? reach : 0)})`;
-    r.mark.style.opacity = n3(shown ? alpha : 0);
+      return { reach, alpha };
+    };
+    const now = mark(calls.length, (m) => calls[m]!.c.s.v);
+    let colour = r.tone;
+    for (const { c } of calls) if (c.kind === "settle" && c.s.v > 0) colour = between(colour, c.to, move(clamp(c.s.v / SETTLE.turn)));
+    const shown = now.reach * now.alpha > SHOWN;
+    r.mark.style.transform = `scaleX(${n3(shown ? now.reach : 0)})`;
+    r.mark.style.opacity = n3(shown ? now.alpha : 0);
     r.mark.style.visibility = shown ? "inherit" : "hidden";
     // through a custom property: settle() writes color-mix() values, which a colour property of happy-dom refuses
     r.dot.style.setProperty("--kp-dot", colour);
@@ -306,7 +357,7 @@ export function board(ctx: TextCtx, f: IsoFrame, o: BoardOpts): Board {
   const call = (kind: RowCall["kind"], t: Timeline, i: number, at: number, dur: number, to = "") => {
     const r = rowOf(i);
     const s = channel(0, () => draw(r));
-    r.calls.push({ kind, tl: t, at, n: made++, to, s });
+    r.calls.push({ kind, tl: t, at, dur, n: made++, to, s });
     t.to(s, { v: dur, duration: dur, ease: EASE.linear }, at);
   };
 

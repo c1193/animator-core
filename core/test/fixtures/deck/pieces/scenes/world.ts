@@ -1,13 +1,15 @@
-// The iso form on one slide: Harbour Court's grounds as a concrete plate with a housing block, Brimble as a blue island
-// raised on it, and on the island a board where each pump of the estate has a row. Three presses:
-//   estate   the plate, the island, the board and its rows; Brimble's engineer by the board, the caretaker out on the
-//            grounds; on the left a blue banner names the service and the note's first line says what the board is
-//   alert    a row turns hot: the board marks it, and a dashed amber path (Brimble acts by itself, so nobody on the
-//            slide wears amber) carries the alert to the caretaker; the note's second line
-//   fixed    the row's dot turns green and the mark lifts; the caretaker hops; the note's third line
-// The paper takes a column on the left, the world the rest of ctx.content. The plate's grids come from frames(); the
-// board and the engineer stand on the island's grid (its `f` and `P`), the block, the trees and the caretaker on the
-// plate's.
+// Fixture slide for props and cast together, in the invented Harbour Court estate. At the left, in a 560 px column, a
+// banner and a three-line note. At the right, a concrete plate (frames) with a three-storey block and two trees on it;
+// on the plate's left half a blue slab for Brimble (island); on the slab a "Pumps" board with four green rows (board).
+// Brimble's engineer stands on the slab, the estate's caretaker on the concrete in front of the block. Colours: the
+// engineer in our side's, the caretaker in the neutral side's; amber only on the path, its bell and the row's mark.
+// Presses, one hold each:
+//   estate   all of the above comes in; the note's first line
+//   alert    row 2's dot turns red and the row is marked; a bell runs down a dashed path from the row to the caretaker;
+//            the note's second line
+//   fixed    row 2's dot turns green again and its mark fades; the caretaker hops; the note's third line
+// Three holds rather than two: with the alert and the fix on one press, no still would show a marked row with its path,
+// the state notice() is for, and the check would never see the mark at rest.
 import {
   RISE, arrowPath, cast, character, hideRows, htmlEl, iso, isoBuilding, isoScene, isoTree, mixVar, paper, place, props,
   rowsIn, schedule, svgLayer, travel, type SlideCtx,
@@ -73,7 +75,8 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
     x: engAt.x, y: engAt.y, size: SIZE, side: cast.SIDE.ours, fig: "man", hair: "black",
     prop: { svg: wrenchSvg }, propSide: -1, at: 1.5,
   });
-  const careAt = iso(fr.Fi, 8.9, 3.5);
+  // in front of the block's left corner and clear of it: her head has plain concrete behind it, not the block's door
+  const careAt = iso(fr.Fi, 8.8, 4.9);
   const caretaker = cast.person({
     x: careAt.x, y: careAt.y, size: SIZE, side: cast.SIDE.neutral, fig: "woman", hair: "brown",
     prop: { svg: phoneSvg, colors: PHONE }, at: 1.65,
@@ -93,11 +96,13 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
     rowsIn(tl, [note.rows[0]!], 0.3 + RISE.each);
   });
 
-  // ---- alert: the hot row is marked, and the board reaches the caretaker by itself -----------------------------------------
+  // ---- alert (press 2): settle row HOT to --bad, notice it, draw the path from level with the row to above her head ------
   const from = pumps.at(1.04, pumps.rowV(HOT));
-  const to = { x: caretaker.box.x - 6, y: caretaker.box.y + 18 };
+  // the arrow stops 24 px above the middle of her head, so her hop (0.16 of SIZE, about 20 px) stays under it; bowed out to
+  // the right, the path crosses open concrete between the slab's corner and the block
+  const to = { x: caretaker.box.x + caretaker.box.w / 2 - 14, y: caretaker.box.y - 24 };
   const bell = character(bellSvg, { x: 0, y: 22, size: 44, eyes: false, outline: 3, shadow: "none" }).el;
-  const path = travel(arrowPath(from, to, -0.28), { token: bell, at: 0.55, dur: 0.95, width: 5, head: true });
+  const path = travel(arrowPath(from, to, -0.4), { token: bell, at: 0.55, dur: 0.95, width: 5, head: true });
   actors.append(path.el);
   s.on("alert", (tl) => {
     pumps.settle(tl, HOT, 0.05, "--bad");
@@ -106,14 +111,14 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
     rowsIn(tl, [note.rows[1]!], 0.6);
   });
 
-  // ---- fixed: the dot turns green, the mark lifts, the caretaker hops ------------------------------------------------------
+  // ---- fixed (press 3): settle row HOT back to --ok, which also fades the mark; the caretaker hops ---------------------------
   s.on("fixed", (tl) => {
     pumps.settle(tl, HOT, 0.1, "--ok");
     caretaker.hop(tl, 0.75);
     rowsIn(tl, [note.rows[2]!], 0.5);
   });
 
-  // the actors layer is above the screens; within it the engineer, who is further back, goes in first
+  // painter's order inside `actors`: the engineer is deeper in the picture than the caretaker, so he is appended first
   s.put("estate", actors, engineer);
   s.put("estate", actors, caretaker);
   return s.done();
