@@ -14,11 +14,11 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
 - **Quote back.** Before an ambiguous answer becomes a ruling, say in one line how you read it and wait for the yes.
   Then write the owner's words as said, and the reading they confirmed.
 - **Calls on the owner's behalf** are `provisional`, one row per call, with what they cost if wrong. They are named
-  to the owner, each with the choice made, once per stage gate (in the list that goes with that gate's review), not at
-  every review. Each becomes `firm` on the owner's yes, or on a second hand-over as the next point says, and in no
-  other way. That yes is a new row, `confirms #N`, with the owner's words; in row N only the Status cell changes, to
-  `firm (#M)`. One reply that says yes to several calls, each named, may be one row that confirms them all
-  (`confirms #N, #P`).
+  to the owner, each with the choice made, once per stage gate, in the message that asks for the gate's yes (for the
+  storyboard, the sign-off request, not each round of card comments). Each becomes `firm` on the owner's yes, or on a
+  second hand-over as the next point says, and in no other way. That yes is a new row, `confirms #N`, with the owner's
+  words; in row N only the Status cell changes, to `firm (#M)`. One reply that says yes to several calls, each named,
+  may be one row that confirms them all (`confirms #N, #P`).
 - **A call the owner hands over** ("you decide, and note it") is one of these calls: `provisional`, one row per call
   even when one reply hands over several, each row quoting the words that handed it over. A first hand-over is not a
   yes to what was chosen and never makes a call firm: the next stage gate names the choice like any other call. If
@@ -27,8 +27,8 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
 - **Nothing is edited away.** A changed decision is a new row that says `replaces #N`; the old row gets
   `replaced by #M`. The Status cell is the only cell of an earlier row that ever changes.
 - **Gates and verdicts** are rows too, one per gate passed: Who `owner`, Decision `Gate N passed: <what>`, Why the
-  owner's words, Status `firm`. They are: the brief answered (the date of the last "before outline" answer, since the
-  answers are the owner's words, and the provisional rows of the questions handed over), the outline sign-off
+  owner's words, Status `firm`. They are: the brief answered (the date of the last "before outline" answer, Q0 included,
+  since the answers are the owner's words, and the provisional rows of the questions handed over), the outline sign-off
   (version and slides, backup slides included), the look verdict on the pixels, the storyboard ok (one row per
   review: the reply quoted, the cards ticked; the review row that leaves every card ticked is the gate row), the
   build sheet ok (naming the critic's pass, or the lead's own read after the owner's second no to a critic agent),

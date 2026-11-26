@@ -32,7 +32,10 @@ exactly as it will appear. The speech language: **Say**. The owner's working lan
 the coverage map, the check findings (Claim, Evidence, Suggestion, Recheck) and the change log, the owner's words
 quoted as said. The content rules: word for word as `BRIEF.md` has them. English: headings and section names (the
 time table's too), labels, slide ids, form names and the fixed values (Severity: high, medium, low; Outcome: applied,
-to the owner, dropped; Asked by: owner, AI).
+to the owner, dropped; Asked by: owner, AI). Of this form's own text, the owner reads the banner's `Draft of …` line
+and the Who reads what table, so the AI rewrites them in the working language; the version line and the `signed vN …`
+line under it keep the fixed form the comment gives, since other files copy them as they stand. The notes under the
+headings, and the comment, are for the builder and stay in English.
 
 ## Who reads what
 
@@ -92,7 +95,7 @@ changes; `m:ss` is its minutes, and the form one of the legend's.
   1.
 - **Don't say:**
 - **Source:**
-- **Changed from:** new in v0
+- **Changed from:** `<new in vN, or what changed from the version before, written in the owner's working language>`
 
 # Backup
 

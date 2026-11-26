@@ -27,6 +27,8 @@ On-screen text quoted inside a hold stays in the slide language, exactly as it w
 `Say now:` are in the speech language, as the outline has them. Card headings, slide ids, form names (the Shown as
 column's among them), the fixed labels (`Idea:`, `Open:`, `Answer:`, `AI:`, `Say now:`, `Owner: [ ] ok [ ] change:`),
 the fixed words `none` and `backup`, the Status values, the Asked by values (owner, AI), and the Builder block
+stay in English. Of this form's own text, the owner reads the **For the owner** note, so the AI rewrites it in the
+working language; the header is labels, paths and fixed values, and the other notes are for the builder, so both
 stay in English.
 
 ## Proof points
