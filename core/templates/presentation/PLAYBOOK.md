@@ -22,7 +22,7 @@ deck changes that line. Here, `anim <command>` is short for `bun core/src/cli/an
 |---|---|---|
 | `BRIEF.md` | the brief's ranked must-answer questions, with the owner's answers | the question table in the owner's working language, in the register the brief records; section notes in English |
 | `OUTLINE.md` | the content, slide by slide: the source of record (where it and deck.yaml disagree, the outline wins) | Title and On screen in the slide language, Say in the speech language, the rest in the working language |
-| `STORYBOARD.md` | one text card per slide, backup slides too: what each key press shows | the owner's part of each card and the proof points in the working language; quoted screen text as on screen |
+| `STORYBOARD.md` | one text card per slide, backup slides too: what each key press shows | the owner's part of each card and the proof points in the working language; quoted screen text as on screen; a `Say now:` quote in the speech language |
 | `RULINGS.md` | every decision, dated: the owner's, and the AI's on the owner's behalf | the owner's words as said; the rest in English |
 | `PROGRESS.md` | the stage table, RESUME HERE, the WAKE-UP SUMMARY, open questions, core requests, a dated log | "Open with the owner" and the WAKE-UP SUMMARY in the working language; the rest in English |
 | `DEMO-CONTRACT.md` | the rules for whoever builds the prototype a demo is recorded from (with no demo, delete it) | the language its builder reads |
@@ -261,8 +261,8 @@ has the line added by hand), and `anim deck narrate` refuses a real voice withou
 `RULINGS.md` too. Before it: no audio, not even a sample clip.
 
 **A deck the owner speaks** runs these steps on the fake voice: step 4's check needs `meta.narration` (it exits 2
-without it), so narration stays on. The presenter hides the tags and shows the narration's control room in MANUAL (from
-the built folder, n or a only shows a note). Rewrite done writes the header line too; the gate is the `RULINGS.md` row.
+without it), so narration stays on. Its spoken lines carry tags too (the presenter hides them), and its popup shows the
+narration's control room in MANUAL. Rewrite done writes the header line too; the gate is the `RULINGS.md` row.
 
 **Why this gate.** On an earlier deck the owner reworded holds in their own words only after the full voice run.
 Every reworded hold was voiced twice, approved takes were thrown away, and the edits landed the day before the talk.
