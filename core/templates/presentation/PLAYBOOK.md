@@ -84,8 +84,8 @@ core). A lesson for every deck becomes a rule here, as a core change; a lesson f
 
 - **Gates and calls.** An ok on the whole covers what the owner saw, not your own calls. A call made for the owner,
   handed over or not, is one provisional row of `RULINGS.md`, with its cost if wrong. List those calls by name, each
-  with the choice made, once per stage gate, in the message that asks for the gate's yes (for the storyboard, the
-  sign-off request, not each round of card comments); `RULINGS.md` says when one becomes firm.
+  with the choice made, once per stage: in the first message that puts the stage's work before the owner, and a call
+  made later in the next one, so no gate's yes comes before its list; `RULINGS.md` says when one becomes firm.
 - **Quote back.** Before an ambiguous answer becomes a ruling, say in one line how you read it, and wait for the yes.
 - **State of record:** git log plus `PROGRESS.md`, whose RESUME HERE (every repo, what is uncommitted, what runs in
   the background) lets a fresh session resume from the file alone. Dates and times come from the system clock.
@@ -354,8 +354,8 @@ Live Q&A layers (an answering agent, a listening layer) are outside this templat
 ## 14. Verify checklists
 
 - **Before each owner review:** check exits 0 with no warnings; you have read the sheet and the stills of what changed;
-  one short list goes with it (what changed, open questions ranked, and, in the message that asks for a gate's yes,
-  the provisional calls of `RULINGS.md` by name, each with its choice); no client content has left the project.
+  one short list goes with it (what changed, open questions ranked, and the provisional calls of `RULINGS.md` not yet
+  listed in this stage, by name, each with its choice); no client content has left the project.
 - **On D-1:** the build comes from the frozen commit; every repo is pushed to its private remote; the full check exits
   0 on the presenting machine, its sheet read; the rehearsal result and the start procedure (commands, keys,
   fallbacks) are in `PROGRESS.md`. For a narrated deck, the full listen is done and no hold can show stale: the dry

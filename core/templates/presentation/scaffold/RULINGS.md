@@ -14,11 +14,11 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
 - **Quote back.** Before an ambiguous answer becomes a ruling, say in one line how you read it and wait for the yes.
   Then write the owner's words as said, and the reading they confirmed.
 - **Calls on the owner's behalf** are `provisional`, one row per call, with what they cost if wrong. They are named
-  to the owner, each with the choice made, once per stage gate, in the message that asks for the gate's yes (for the
-  storyboard, the sign-off request, not each round of card comments). Each becomes `firm` on the owner's yes, or on a
-  second hand-over as the next point says, and in no other way. That yes is a new row, `confirms #N`, with the owner's
-  words; in row N only the Status cell changes, to `firm (#M)`. One reply that says yes to several calls, each named,
-  may be one row that confirms them all (`confirms #N, #P`).
+  to the owner, each with the choice made, once per stage: in the first message that puts the stage's work before the
+  owner, and a call made later in the next one, so no gate's yes comes before its list. Each becomes `firm` on the
+  owner's yes, or on a second hand-over as the next point says, and in no other way. That yes is a new row,
+  `confirms #N`, with the owner's words; in row N only the Status cell changes, to `firm (#M)`. One reply that says
+  yes to several calls, each named, may be one row that confirms them all (`confirms #N, #P`).
 - **A call the owner hands over** ("you decide, and note it") is one of these calls: `provisional`, one row per call
   even when one reply hands over several, each row quoting the words that handed it over. A first hand-over is not a
   yes to what was chosen and never makes a call firm: the next stage gate names the choice like any other call. If
