@@ -419,7 +419,7 @@ diagram for when only the order of the hand-offs is.
 - **Text early in a step.** Put a step's first new text on its timeline before 0.8 s: the audience starts reading
   while the drawing goes on. Every step of the pieces deck does so by 0.7 s, and that text has risen 0.45 s later.
 - **Short steps.** The presenter waits through each step (a press during a play lands it at once). The pieces deck's
-  steps last 0.8 to 2.6 s, the longest where a whole picture or a priced bill builds.
+  scene steps last 0.8 to 2.6 s, the longest where a whole picture or a priced bill builds.
 - **The line, then the node.** `diagram.reveal(tl, link, node, at)` draws the line that leads to a node, starts
   the node's rise as the line lands, and returns when that rise ends, so reveals chain (`flow`).
 - **One face acts per hold.** A step may bring several people in, but in a hold only one of them hops or reacts
@@ -431,12 +431,13 @@ diagram for when only the order of the hand-offs is.
   "Look and type"): `proof` makes the claim in a note, then lays two prints on the next press.
 - **A picture carried across a cut.** `transition: cut` shows the next slide at once, so a slide that continues the
   picture before it draws the same parts in the same places, complete. Build both from one module of builders, on
-  the same `ctx.content` (the same `chrome`, a `footnote` on both or on neither); pass each part through
-  `vignette.finished` and append its `el` to a layer directly (a `group` or `wrap` hides it until it rises). The new
-  steps add only what changes: a person's `hop` and a board's `notice` and `settle` play from the finished state.
-  Finish a part once, before anything places it; `finished` in `core/src/kit/pieces/vignette.ts` lists its limits.
-  A paper piece has no timeline to finish: it stays hidden until its `show`, which rises it again. No fixture slide
-  uses `cut` yet; `core/test/kit/pieces-vignette.test.ts` holds a finished part to the end state of its build.
+  the same `ctx.content` (the same `chrome`, a `footnote` on both or on neither). Pass each part through
+  `vignette.finished` and append it to a layer directly: its `el`, or a board's `body` and `face`; a `group` or a
+  `wrap` would hide it until it rises. The new steps add only what changes: a person's `hop` and a board's `notice`
+  and `settle` play from the finished state. Finish a part once, before anything places it; `finished` in
+  `core/src/kit/pieces/vignette.ts` lists its limits. A paper piece has no timeline to finish: it stays hidden until
+  its `show`, which rises it again. No fixture slide uses `cut` yet; `core/test/kit/pieces-vignette.test.ts` holds a
+  finished part to the end state of its build.
 - **One colour grammar per deck.** STYLE.md §2 and §5.1 give each colour its meanings. Before the first scene, write
   down which this deck uses, and hold every slide to it:
 
@@ -449,8 +450,8 @@ neutral jacket    <who stands for no side here>
 ok / warn / bad   status only, never a jacket: <what each state means here>
 ```
 
-A theme that changes `--deck-accent` or `--deck-marker` gives `--system` or `--auto` the same value: classic layouts
-read the deck tokens, scenes the kit's.
+A theme that changes `--deck-accent` must set `--system` to the same value, and one that changes `--deck-marker`,
+`--auto`: classic layouts read the deck tokens, scenes the kit's.
 
 ## Video slides (`layout: video`)
 
@@ -478,8 +479,8 @@ The same kind of slide with its marks written in the yaml, a cut and a fast stre
     from: 12                            # seconds of the source; the clip starts at the first frame at or after it
     to: 64.5
     marks:
-      - { t: 0, caption: "The register, sorted by expiry" }   # quoted: a flow mapping splits on commas
-      - { t: 12.5, hold: true, spot: { x: 420, y: 310, w: 520, h: 64 }, caption: A reminder 60 days ahead }
+      - { t: 0, caption: "The month's alerts, newest first" }   # quoted: a flow mapping splits on commas
+      - { t: 12.5, hold: true, spot: { x: 420, y: 310, w: 520, h: 64 }, caption: Pump 3 ran hot on four days }
       - { t: 12.6, spot: null }
       - { t: 30, rate: 2 }
       - { t: 44, rate: 1, hold: true }
@@ -495,13 +496,13 @@ A full-stage clip that opens on a card saying what is about to play, with its ca
     frame: bleed
     captionAt: top                      # bottom (default) | top; frame: bleed only
     intro:
-      kicker: Demo 3 of 11 · Blocked
+      kicker: Live demo
       title: Close a task that is still open
-      sub: "A team lead · Tasks app, the task's page"
+      sub: A team lead, on the task's page in the tasks app
       icon: assets/icons/clipboard.svg
     marks:
       - { t: 0, hold: true }            # the card is shown on this hold
-      - { t: 0.1, spot: { x: 32, y: 300, w: 1856, h: 268 }, caption: The open task and its two steps }
+      - { t: 0.1, spot: { x: 40, y: 320, w: 1840, h: 240 }, caption: The open task and its two steps }
       - { t: 4.9, hold: true, caption: The task stays open until both steps are done }
 ```
 
@@ -521,12 +522,12 @@ cover what the spotlight points at. `captionAt: top` sets the same sheet 72 px b
 
 **Intro card.** `intro` puts a paper card in the middle of the clip while the clip waits on its first frame, over the
 frame dimmed as the spotlight dims: the audience sees what is about to play and where it happens. `title` is
-required; `kicker` is a small label above it (for example `Demo 3 of 11 · Blocked`), `sub` a line under it (who, and
+required; `kicker` is a small label above it (for example `Live demo`), `sub` a line under it (who, and
 which app and screen), `icon` a picture as an agenda item's icon (`.svg`, `.png`, `.webp`, `.jpg`, relative to the
 deck folder), drawn left of the text. No other key is accepted. The card is at most 1180 px wide, and 48 px clear of
 the clip's sides. The slide needs a hold mark on frame 0 (`{ t: 0, hold: true }`; any `t` below 1/30 s): the loader
 refuses `intro` without one. It adds no key press: the card is on at that hold, however the deck gets there (→ from the
-slide before, ← back, a jump, a reload; and in the check's still), and fades out over 0.3 s as the → press plays the
+slide before, ← back, a jump, a reload; and in the check's still), and fades out over 0.3 s while a → press plays the
 clip on (by the next hold at the latest). At any later hold it is off from the first frame on screen, also after a
 jump or a reload there. A spot that starts right after frame 0 moves in while the card fades. The kicker is one
 line, the title and the sub at most two each: a longer one runs onto the text under it and `anim deck check` reports
