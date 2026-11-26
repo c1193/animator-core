@@ -7,8 +7,12 @@
 // can know every box first); lay() builds the prints at those boxes. A picture is shown at its own pixels or smaller,
 // never larger, never cropped, and its width and height come from the caller: the kit does not load pictures to
 // measure them. Nothing stands in for a missing picture.
+// Each print lies a little turned, as if dropped on the table: a fixed angle under 2 degrees by its place (TURN), the
+// sign changing from one print to the next; `turn: false` lays them straight. fit() makes room for the turned corners
+// and shadows, so they too stay inside the box and apart. `box`, `screen` and `link` stay the unturned rectangles about
+// each print's middle: a line or a highlight aimed at them misses a turned corner by a few px at most.
 // Entrances: each print rises in with the kit's entrance (show.ts); all of them together rise one after another, the
-// kit's row stagger apart. Browser code, deterministic.
+// kit's row stagger apart. The turn is the print's resting pose, never animated. Browser code, deterministic.
 import { BROWSER_FRAME, browserFrame } from "../browser-frame.ts";
 import { RISE, hard, rises, type Shown } from "../show.ts";
 import { htmlEl, n3, type Box } from "../util.ts";
@@ -37,9 +41,25 @@ export const PHONE = { outline: 3, side: 12, end: 26, radius: 36, glass: 18, edg
 export const GAP = 40;
 /** Width of a phone's cell in a row, as a fraction of the width a desktop's cell gets. */
 export const PHONE_SHARE = 0.35;
+/**
+ * Degrees each print is turned by, clockwise, by its place in reading order (first row left to right, then the second):
+ * small enough to read as a print set down by hand, never as a mistake, and alternating so no two neighbours lean alike.
+ */
+export const TURN = [-1.1, 1.5, -0.9, 1.2] as const;
 
-/** Where one print lands: its frame (`box`, no shadow), its picture (`screen`) and the factor the picture is drawn at. */
-export interface Placed { kind: ShotKind; box: Box; screen: Box; scale: number }
+export interface PrintsOpts {
+  /** Turn each print by its TURN angle (default true); false lays every print straight. */
+  turn?: boolean;
+}
+
+/**
+ * Where one print lands: its frame (`box`, unturned, no shadow), its picture (`screen`, unturned), the factor the picture
+ * is drawn at, and the degrees the print is turned by about the middle of `box` (0 when straight).
+ */
+export interface Placed { kind: ShotKind; box: Box; screen: Box; scale: number; angle: number }
+
+/** Cosine and sine of `deg` degrees. */
+const trig = (deg: number) => ({ cos: Math.cos((deg * Math.PI) / 180), sin: Math.sin((deg * Math.PI) / 180) });
 
 /** What the frame of `kind` adds to its picture across and down, and the picture's offset from the frame's corner. */
 function chrome(kind: ShotKind): { w: number; h: number; left: number; top: number } {
@@ -51,27 +71,47 @@ function chrome(kind: ShotKind): { w: number; h: number; left: number; top: numb
   return { w: 2 * (P.outline + P.side), h: 2 * (P.outline + P.end), left: P.outline + P.side, top: P.outline + P.end };
 }
 
-interface Row { shots: { shot: Shot; kind: ShotKind; scale: number; fw: number; fh: number }[]; w: number; h: number }
+/**
+ * One print in a row: its frame `fw` × `fh` and, turned by `angle`, the box that frame then covers (`bw` × `bh`, about
+ * the same middle, its shadow not counted).
+ */
+interface Row {
+  shots: { shot: Shot; kind: ShotKind; angle: number; scale: number; fw: number; fh: number; bw: number; bh: number }[];
+  w: number;
+  h: number;
+}
 
-/** The rows of one arrangement in an area `w` × `h`, or undefined when a frame cannot fit in its cell. */
-function arrange(groups: Shot[][], w: number, h: number): { rows: Row[]; shown: number } | undefined {
+/**
+ * The rows of one arrangement (the shots by index, row by row) in an area `w` × `h`, or undefined when a frame cannot
+ * fit in its cell. A frame w × h turned by a covers w·cos a + h·sin a across and w·sin a + h·cos a down; both grow
+ * with the picture's scale in a straight line, so the largest scale whose turned frame fits the cell is one division
+ * per side. Straight (a = 0) this is the frame itself.
+ */
+function arrange(shots: Shot[], angles: number[], groups: number[][], w: number, h: number): { rows: Row[]; shown: number } | undefined {
   const rowH = (h - (groups.length - 1) * GAP) / groups.length;
   let shown = 0;
   const rows: Row[] = [];
   for (const group of groups) {
-    const kinds = group.map((s) => s.kind ?? "desktop");
+    const kinds = group.map((i) => shots[i]!.kind ?? "desktop");
     const weights = kinds.map((k) => (k === "phone" ? PHONE_SHARE : 1));
     const unit = (w - (group.length - 1) * GAP) / weights.reduce((a, b) => a + b, 0);
     const row: Row = { shots: [], w: (group.length - 1) * GAP, h: 0 };
-    for (const [i, shot] of group.entries()) {
-      const c = chrome(kinds[i]!);
-      const scale = Math.min(1, (unit * weights[i]! - c.w) / shot.w, (rowH - c.h) / shot.h);
+    for (const [j, i] of group.entries()) {
+      const shot = shots[i]!;
+      const angle = angles[i]!;
+      const c = chrome(kinds[j]!);
+      const { cos, sin } = trig(Math.abs(angle));
+      const scale = Math.min(1,
+        (unit * weights[j]! - c.w * cos - c.h * sin) / (shot.w * cos + shot.h * sin),
+        (rowH - c.w * sin - c.h * cos) / (shot.w * sin + shot.h * cos));
       if (!(scale > 0)) return undefined;
       const fw = shot.w * scale + c.w;
       const fh = shot.h * scale + c.h;
-      row.shots.push({ shot, kind: kinds[i]!, scale, fw, fh });
-      row.w += fw;
-      row.h = Math.max(row.h, fh);
+      const bw = fw * cos + fh * sin;
+      const bh = fw * sin + fh * cos;
+      row.shots.push({ shot, kind: kinds[j]!, angle, scale, fw, fh, bw, bh });
+      row.w += bw;
+      row.h = Math.max(row.h, bh);
       shown += shot.w * scale * shot.h * scale;
     }
     rows.push(row);
@@ -81,15 +121,16 @@ function arrange(groups: Shot[][], w: number, h: number): { rows: Row[]; shown: 
 
 /**
  * Where each of 1 to 4 shots lands inside `box`, in stage px, worked out without the DOM. The prints and their sheet
- * shadows stay inside the box.
+ * shadows stay inside the box, turned or not (`o.turn`, default true: see TURN).
  * The shots lie in one row, or in two (the first row takes the first half, rounded up) when two rows show more of
  * the pictures, counted in px of picture on screen. A row is split into cells across, a desktop's cell 1 part and a
  * phone's PHONE_SHARE, GAP apart, each as tall as the row; each picture is scaled by one factor to fit its cell with its
- * frame, at most 1. Then each row is packed GAP apart and centred across, its prints centred on the row's middle line,
- * and the rows are centred down the box. Throws on fewer than 1 or more than 4 shots, on a size that is not above 0, and
+ * frame (as turned), at most 1. Then each row is packed GAP apart and centred across, its prints centred on the row's
+ * middle line, and the rows are centred down the box. GAP and the room kept for the shadows are counted from the
+ * turned frames, so turned prints keep them too. Throws on fewer than 1 or more than 4 shots, on a size that is not above 0, and
  * on a box too small for the frames.
  */
-export function fit(shots: Shot[], box: Box): { rows: number; prints: Placed[] } {
+export function fit(shots: Shot[], box: Box, o: PrintsOpts = {}): { rows: number; prints: Placed[] } {
   if (shots.length < 1 || shots.length > 4) throw new Error(`prints: give 1 to 4 shots, got ${shots.length}`);
   for (const [i, s] of shots.entries()) {
     if (!(s.w > 0 && s.h > 0 && Number.isFinite(s.w) && Number.isFinite(s.h))) {
@@ -102,12 +143,22 @@ export function fit(shots: Shot[], box: Box): { rows: number; prints: Placed[] }
       throw new Error(`prints: shot ${i + 1} has kind "${String(s.kind)}" (desktop or phone)`);
     }
   }
-  // the area the frames may take: the box less the room their shadows fall into
-  const w = box.w - SHEET_SHADOW.x;
-  const h = box.h - SHEET_SHADOW.y;
+  // a falsy turn (false, or a 0 from a scene bundled without a type check) lays the prints straight
+  const turned = o.turn === undefined || Boolean(o.turn);
+  const angles = shots.map((_, i) => (turned ? TURN[i]! : 0));
+  // the area the frames may take: the box less the room their shadows fall into. A shadow is its frame moved by
+  // SHEET_SHADOW in the frame's own axes, so on a turned frame it moves by that offset turned; at these angles it still
+  // falls right and down, and the widest such move over the prints is kept free at the right and at the foot
+  const drop = angles.map((a) => {
+    const { cos, sin } = trig(a);
+    return { x: SHEET_SHADOW.x * cos - SHEET_SHADOW.y * sin, y: SHEET_SHADOW.x * sin + SHEET_SHADOW.y * cos };
+  });
+  const w = box.w - Math.max(...drop.map((d) => d.x));
+  const h = box.h - Math.max(...drop.map((d) => d.y));
+  const all = shots.map((_, i) => i);
   const half = Math.ceil(shots.length / 2);
-  const one = arrange([shots], w, h);
-  const two = shots.length > 1 ? arrange([shots.slice(0, half), shots.slice(half)], w, h) : undefined;
+  const one = arrange(shots, angles, [all], w, h);
+  const two = shots.length > 1 ? arrange(shots, angles, [all.slice(0, half), all.slice(half)], w, h) : undefined;
   const best = one && two ? (two.shown > one.shown ? two : one) : (one ?? two);
   if (!best) throw new Error(`prints: the box ${n3(box.w)} × ${n3(box.h)} is too small for ${shots.length} framed shots`);
 
@@ -118,12 +169,13 @@ export function fit(shots: Shot[], box: Box): { rows: number; prints: Placed[] }
     let x = box.x + (w - row.w) / 2;
     for (const p of row.shots) {
       const c = chrome(p.kind);
-      const frame = { x, y: y + (row.h - p.fh) / 2, w: p.fw, h: p.fh };
+      // the turned frame's box is packed and centred; the frame shares its middle
+      const frame = { x: x + (p.bw - p.fw) / 2, y: y + (row.h - p.bh) / 2 + (p.bh - p.fh) / 2, w: p.fw, h: p.fh };
       prints.push({
-        kind: p.kind, scale: p.scale, box: frame,
+        kind: p.kind, scale: p.scale, angle: p.angle, box: frame,
         screen: { x: frame.x + c.left, y: frame.y + c.top, w: p.shot.w * p.scale, h: p.shot.h * p.scale },
       });
-      x += p.fw + GAP;
+      x += p.bw + GAP;
     }
     y += row.h + GAP;
   }
@@ -132,8 +184,12 @@ export function fit(shots: Shot[], box: Box): { rows: number; prints: Placed[] }
 
 /** One print on the stage. */
 export interface Print extends Placed, Shown {
+  /** Placed at `box`, unturned: the element that rises in. The frame inside it is the one turned by `angle`. */
   el: HTMLDivElement;
-  /** `box` and its hard shadow (paper.SHEET_SHADOW wider and taller): the box a connector joins, as diagram.node's. */
+  /**
+   * `box` and its hard shadow (paper.SHEET_SHADOW wider and taller), unturned: the box a connector joins, as
+   * diagram.node's.
+   */
   link: Box;
 }
 
@@ -150,12 +206,12 @@ function picture(src: string, w: number, h: number): HTMLImageElement {
 /** A solid ink border `px` wide, as longhands (a shorthand holding var() cannot be split into them). */
 const ink = (px: number) => `border-width:${px}px;border-style:solid;border-color:var(--ink)`;
 
-/** The phone frame at `p.box`, the picture at `p.screen`. */
+/** The phone frame, as large as `p.box`, at the corner of the print's element; the picture is `p.screen`'s size. */
 function phone(src: string, p: Placed): HTMLDivElement {
   const P = PHONE;
   const { box, screen } = p;
-  const el = htmlEl("div", `position:absolute;left:${n3(box.x)}px;top:${n3(box.y)}px;width:${n3(box.w)}px;height:${n3(box.h)}px;`
-    + `box-sizing:border-box;${ink(P.outline)};border-radius:${P.radius}px;background:var(--paper-shade)`, "kp-print kp-print-phone");
+  const el = htmlEl("div", `position:absolute;left:0;top:0;width:${n3(box.w)}px;height:${n3(box.h)}px;`
+    + `box-sizing:border-box;${ink(P.outline)};border-radius:${P.radius}px;background:var(--paper-shade)`, "kp-print-phone");
   // the slot sits in the middle of the top band; children are placed from the inside of the outline
   const slot = { w: 44, h: 8 };
   el.append(htmlEl("div", `position:absolute;left:${n3((box.w - 2 * P.outline - slot.w) / 2)}px;top:${n3((P.end - slot.h) / 2)}px;`
@@ -170,30 +226,36 @@ function phone(src: string, p: Placed): HTMLDivElement {
 }
 
 /**
- * Makes one print per shot and places each where fit() says, given the same shots and box. `el` is a layer at the
- * stage's origin that holds them all: append it where the scene's paper goes. Every print starts hidden; `show(tl, at)` brings them in
- * in order, RISE.each apart, and each print's own `show` brings in that one alone (use one or the other).
+ * Makes one print per shot and places each where fit() says, given the same shots, box and options. `el` is a layer at
+ * the stage's origin that holds them all: append it where the scene's paper goes. Each print is an element at its
+ * `box` that rises in, holding the frame, which alone carries the turn: the entrance and the turn never write the same
+ * transform. Every print starts hidden; `show(tl, at)` brings them in in order, RISE.each apart, and each print's own
+ * `show` brings in that one alone (use one or the other).
  */
-export function lay(shots: Shot[], box: Box): Shown & { el: HTMLDivElement; rows: number; prints: Print[] } {
-  const placed = fit(shots, box);
+export function lay(shots: Shot[], box: Box, o: PrintsOpts = {}): Shown & { el: HTMLDivElement; rows: number; prints: Print[] } {
+  const placed = fit(shots, box, o);
   const el = htmlEl("div", "position:absolute;left:0;top:0", "kp-prints");
   const prints = placed.prints.map((p, i): Print => {
     const src = shots[i]!.src;
+    const slot = htmlEl("div", `position:absolute;left:${n3(p.box.x)}px;top:${n3(p.box.y)}px;width:${n3(p.box.w)}px;height:${n3(p.box.h)}px`,
+      `kp-print kp-print-${p.kind}`);
     let frame: HTMLDivElement;
     if (p.kind === "desktop") {
-      const f = browserFrame({ x: p.box.x, y: p.box.y, w: p.box.w, h: p.box.h });
+      const f = browserFrame({ x: 0, y: 0, w: p.box.w, h: p.box.h });
       f.screen.append(picture(src, p.screen.w, p.screen.h));
-      // a print casts the same shadow as the paper beside it
-      f.el.style.boxShadow = hard(SHEET_SHADOW.x, SHEET_SHADOW.y);
-      f.el.classList.add("kp-print", "kp-print-desktop");
       frame = f.el;
     } else {
       frame = phone(src, p);
-      frame.style.boxShadow = hard(SHEET_SHADOW.x, SHEET_SHADOW.y);
     }
-    el.append(frame);
-    const { show } = rises(frame);
-    return { ...p, el: frame, link: { ...p.box, w: p.box.w + SHEET_SHADOW.x, h: p.box.h + SHEET_SHADOW.y }, show };
+    frame.classList.add("kp-print-body");
+    // a print casts the same shadow as the paper beside it, turned with it
+    frame.style.boxShadow = hard(SHEET_SHADOW.x, SHEET_SHADOW.y);
+    // about the frame's middle (the default origin), which is the middle of `box`
+    if (p.angle !== 0) frame.style.transform = `rotate(${p.angle}deg)`;
+    slot.append(frame);
+    el.append(slot);
+    const { show } = rises(slot);
+    return { ...p, el: slot, link: { ...p.box, w: p.box.w + SHEET_SHADOW.x, h: p.box.h + SHEET_SHADOW.y }, show };
   });
   return {
     el, rows: placed.rows, prints,

@@ -1,10 +1,11 @@
 // Screenshot prints on one slide, in two presses:
 //   claim   on the left, a note that says Brimble is already running at Harbour Court, and the caretaker on a pad
 //           under it
-//   proof   on the right, two prints rise one after the other: the pump list on a desktop and an alert on a phone,
-//           then an ink pill under them says where the screens were taken
+//   proof   on the right, two prints rise one after the other, each lying a little turned: the pump list on a desktop
+//           and an alert on a phone; then an ink pill under them says where the screens were taken
 // Nothing is drawn on the right half before the second press: no empty frame waits there.
-// The prints' boxes come from prints.lay (plain arithmetic), so the pill is placed from them; the rest from ctx.content.
+// Everything prints.lay draws, turned corners and shadows too, stays inside the box it is given, so the pill goes under
+// that box; the rest is placed from ctx.content.
 import {
   RISE, character, diagram, htmlEl, paper, prints, schedule, svgLayer, type SlideCtx,
 } from "../../../../../src/deck/index.ts";
@@ -63,8 +64,7 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
     { src: asUrl(screenSvg), w: 1600, h: 900, kind: "desktop" },
     { src: asUrl(phoneSvg), w: 390, h: 844, kind: "phone" },
   ], box);
-  const foot = Math.max(...shots.prints.map((p) => p.link.y + p.link.h));
-  const taken = paper.pill(ctx, T.taken, { cx: box.x + box.w / 2, y: foot + 26, tone: "ink" });
+  const taken = paper.pill(ctx, T.taken, { cx: box.x + box.w / 2, y: box.y + box.h + 26, tone: "ink" });
   ui.append(note.el, shots.el, taken.el);
   s.on("proof", (tl) => {
     shots.show(tl, 0.05);
