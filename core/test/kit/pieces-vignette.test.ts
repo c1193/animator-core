@@ -2,10 +2,11 @@
 // and wrap from the markup they write; riseIn from the opacity of each group either side of its start; finished() by
 // comparing a finished part with the same part seeked to its end, then seeking timelines the scene adds afterwards.
 // The pieces deck's own art scene is mounted in art boxes of the smallest, default and largest size, on both sides,
-// with and without the page frame, and every point it draws is read back against the box.
+// with and without the page frame, and in a short, wide box whose height sets its size; every point it draws is read
+// back against the box.
 import { test, expect, beforeEach } from "bun:test";
 import {
-  EASE, RISE, TAIL, cast, gsap, paper, place, preroll, props, svgEl, tl0, vignette,
+  EASE, RISE, TAIL, cast, character, gsap, isoBlock, label, paper, place, preroll, props, svgEl, tl0, vignette,
   type Box, type IsoFrame, type Timeline,
 } from "../../src/kit/index.ts";
 import * as deck from "../../src/deck/index.ts";
@@ -16,7 +17,7 @@ import { createCamera } from "../../src/runtime/camera.ts";
 import { SAFE_AREA } from "../../src/runtime/safe-area.ts";
 import { FIGURE_ART } from "../../src/kit/pieces/figures.ts";
 import * as scene from "../fixtures/deck/pieces/scenes/vignette.ts";
-import { expectDeterministic, host, norm, textCtx } from "./helpers.ts";
+import { PAGE_SVG, expectDeterministic, host, norm, textCtx } from "./helpers.ts";
 
 let root: HTMLElement;
 beforeEach(() => { root = host(); });
@@ -243,11 +244,15 @@ const boardOf = (at: number) => props.board(textCtx(["Pumps"]), F, { x: 0.2, y: 
 const personOf = (at: number) => cast.person({ x: 640, y: 700, size: 110, side: cast.SIDE.ours, fig: "man", hair: "black", mate: { fig: "woman" }, prop: { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="20" height="20" fill="#e9bc3f"/></svg>' }, at });
 const boardHtml = (b: props.Board) => norm(b.body.outerHTML + b.face.outerHTML);
 
-test("finished: island, board and person look exactly as the same part played to its end, and stay so", () => {
+test("finished: island, board, person, label, character and a rising block look as the same part played to its end, and stay so", () => {
+  const own = (p: { el: Element }) => norm(p.el.outerHTML);
   const cases: [string, () => { tl: Timeline }, (p: never) => string][] = [
-    ["island", () => props.island(F, { x: 0, y: 0, w: 4, d: 3, h: 0.3, at: 0.6 }), (p: props.Island) => norm(p.el.outerHTML)],
+    ["island", () => props.island(F, { x: 0, y: 0, w: 4, d: 3, h: 0.3, at: 0.6 }), own],
     ["board", () => boardOf(0.5), boardHtml],
-    ["person", () => personOf(0.3), (p: cast.Person) => norm(p.el.outerHTML)],
+    ["person", () => personOf(0.3), own],
+    ["label", () => label(textCtx(["Pumps"]), "Pumps", { x: 400, y: 300, variant: "pill", tone: "system", enter: { at: 0.2 } }), own],
+    ["character", () => character(PAGE_SVG, { x: 300, y: 600, size: 120, enter: { at: 0.4, kind: "pop" }, blinks: [1.2] }), own],
+    ["block", () => isoBlock(F, { x: 1, y: 1, w: 1, d: 1, h: 1.5, material: "paper", rise: { at: 0.3 } }), own],
   ];
   for (const [name, make, html] of cases) {
     const played = make();
@@ -416,6 +421,29 @@ test("the pieces deck's art scene stays inside its art box at every art size, si
     const xs = points.map((p) => p.x);
     const across = Math.max(...xs) - Math.min(...xs);
     expect(across).toBeGreaterThan(Math.min(box.w, 500) - 2);
+  }
+});
+
+test("the pieces deck's art scene reaches the box exactly on the side that sets its size, page and shadows included", () => {
+  // the art boxes of the deck are all limited across (or by the scene's largest unit): a short, wide box is limited
+  // down, so the page's fixed px above the panel and the slab's shadow below are what meet its edges
+  const cases: [Box, "across" | "down"][] = [[artSplit(FRAME.content, { side: "right", size: 0.25 }).art, "across"], [{ x: 300, y: 200, w: 700, h: 420 }, "down"]];
+  for (const [box, along] of cases) {
+    const el = host();
+    const r = mountArt(el, box);
+    r.tl.totalTime(r.tl.duration(), true);
+    const { points } = drawn(el);
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    const edges = along === "across" ? [Math.min(...xs), Math.max(...xs)] : [Math.min(...ys), Math.max(...ys)];
+    const want = along === "across" ? [box.x, box.x + box.w] : [box.y, box.y + box.h];
+    // drawn points are written to three decimals
+    expect(Math.abs(edges[0]! - want[0]!)).toBeLessThan(1e-3);
+    expect(Math.abs(edges[1]! - want[1]!)).toBeLessThan(1e-3);
+    // and the top is the board's panel, the bottom the slab's shadow
+    if (along === "down") {
+      expect(points.find((p) => Math.abs(p.y - box.y) < 1e-3)!.what).toBe("k-top");
+      expect(points.find((p) => Math.abs(p.y - box.y - box.h) < 1e-3)!.what).toBe("polygon");
+    }
   }
 });
 
