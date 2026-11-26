@@ -4,8 +4,12 @@
 // beside each entry).
 // Positions and sizes are stage px. Every height is known before anything is mounted: text sits on lineBox() lines,
 // so noteH, rosterH, billH and the `h` each piece gives back are plain arithmetic, never a DOM measure.
-// Each piece starts hidden and enters through `show(tl, at)` with the kit's entrance (show.ts); a bar or a fill takes a
-// token name ("--auto") or any CSS colour. Browser code, deterministic.
+// Entrances: card, note, roster, bill and pill start hidden and rise in through `show(tl, at)`, the kit's entrance
+// (show.ts); a banner is wiped in by its `show`; a rule is drawn by its `draw(tl, at)`; a row has no entrance of its
+// own (bring rows in with hideRows and rowsIn). A bar or a fill takes a token name ("--auto") or any CSS colour.
+// The line boxes are the deck face's (Kanit, lineBox(px)); on the video path's body face a 28 px line needs 47 px, not
+// 42, and the pieces take no other line box. So a video sequence that uses them first sets --font-body and
+// --font-display to the deck's face on its root. Browser code, deterministic.
 import { toneFill, toneText, type TextCtx, type Tone } from "../label.ts";
 import { RISE, SHADOW, fader, hard, rises, type Shown } from "../show.ts";
 import { lineBox, textLine } from "../type.ts";
@@ -33,7 +37,10 @@ const BANNER_PAD = 3;
 const DISC = 34;
 /** Gap between two entries of a roster. */
 const ENTRY_GAP = 4;
-/** A bill: the torn foot's depth, the narrowest a tooth may be, and the margin either side of the rows. */
+/**
+ * A bill: the torn foot's depth, the narrowest a tooth may be (a bill too narrow for three such teeth still gets
+ * three), and the margin either side of the rows.
+ */
 const TEAR = 10;
 const TOOTH = 22;
 const BILL_INSET = 20;
@@ -157,22 +164,34 @@ export function note(ctx: TextCtx, o: NoteOpts): Sheet & { rows: HTMLDivElement[
   return { ...sheet, rows };
 }
 
-export interface PillOpts {
-  /** Left edge, or `cx` the centre: exactly one of them. */
-  x?: number;
-  cx?: number;
+/** A pill's tail: the side of the square that is turned into a point, and how far it sits outside the body. */
+const TAIL = { side: 22, out: 13 } as const;
+/**
+ * px from the body's outline to the tip of its tail, rounded up (14.56): the turned square's half diagonal, from a
+ * centre 1 px inside the outline.
+ */
+const TAIL_REACH = Math.ceil(TAIL.out - EDGE - TAIL.side / 2 + TAIL.side / Math.SQRT2);
+
+/** Where a pill sits across: by its left edge `x`, or centred on `cx`. Exactly one of them. */
+export type PillAt = { x: number; cx?: never } | { cx: number; x?: never };
+
+export type PillOpts = PillAt & {
   /** Top of the pill's body. */
   y: number;
   /** paper (default): ink text on paper; system and ink: paper text on that fill. */
   tone?: "paper" | "system" | "ink";
   /** Dashed outline: something that may happen rather than something that will (STYLE.md §7). */
   dashed?: boolean;
-  /** A point under (down) or over (up) the middle of the body, about 15 px past its outline. */
+  /** A point under (down) or over (up) the middle of the body, `reach` px past its outline. */
   tail?: "down" | "up";
-}
+};
 
-/** A pill with rounded ends around a single 28 px line. `h` is its body's height; the tail, if any, is outside it. */
-export function pill(ctx: TextCtx, text: string, o: PillOpts): Shown & { el: HTMLDivElement; h: number } {
+/**
+ * A pill with rounded ends around a single 28 px line. `h` is its body's height; `reach` is how far the tail's tip
+ * lies past the body's outline (0 without a tail), for spacing what the tail points at.
+ */
+export function pill(ctx: TextCtx, text: string, o: PillOpts): Shown & { el: HTMLDivElement; h: number; reach: number } {
+  // the type rules out both and neither; this catches a caller the type check never sees (plain JS)
   if ((o.x === undefined) === (o.cx === undefined)) throw new Error("pill: give exactly one of x and cx");
   const tone = o.tone ?? "paper";
   const lb = lineBox(BODY_PX);
@@ -186,16 +205,17 @@ export function pill(ctx: TextCtx, text: string, o: PillOpts): Shown & { el: HTM
     + `box-shadow:${hard(0, DROP.pill)};white-space:nowrap`, "kp-pill-body");
   body.append(textLine(ctx, text, font(BODY_PX, 600, "display", toneText(tone))));
   if (o.tail) {
-    const s = 22;
+    const s = TAIL.side;
+    // placed from the body's padding edge, inside the outline: its far side lies TAIL.out - EDGE past the outline
     const at = o.tail === "down"
-      ? `bottom:-${s / 2 + 2}px;border-width:0 var(--line) var(--line) 0`
-      : `top:-${s / 2 + 2}px;border-width:var(--line) 0 0 var(--line)`;
+      ? `bottom:-${TAIL.out}px;border-width:0 var(--line) var(--line) 0`
+      : `top:-${TAIL.out}px;border-width:var(--line) 0 0 var(--line)`;
     body.append(htmlEl("div", `position:absolute;left:calc(50% - ${s / 2}px);width:${s}px;height:${s}px;box-sizing:border-box;`
       + `background:${toneFill(tone)};border-style:solid;border-color:var(--ink);transform:rotate(45deg);${at}`, "kp-pill-tail"));
   }
   el.append(body);
   const { show } = rises(el);
-  return { el, h, show };
+  return { el, h, reach: o.tail ? TAIL_REACH : 0, show };
 }
 
 export interface BannerOpts {
@@ -246,19 +266,22 @@ export interface BillOpts {
   x: number;
   y: number;
   w: number;
-  /** The whole height, torn foot included: billH() gives it from the rows. */
-  h: number;
+  /** px the rows take: the sum of their row heights and their rules' `h`. The bill's height follows (billH). */
+  content: number;
   /** px at the top that lie behind the piece the bill hangs from (default 0). */
   tuck?: number;
   /** Room above the first row, under the tuck (default 12). */
   top?: number;
+  /** Room below the last row, above the torn foot (default 12). */
+  under?: number;
   /** An uncertain charge: the sides are dashed (STYLE.md §7). */
   dashed?: boolean;
 }
 
 /**
  * Height of a bill whose rows take `content` px (the sum of their row heights and rule heights): the tuck, the room
- * above the rows, the rows, `under` px below them (default 12) and the torn foot.
+ * above the rows, the rows, `under` px below them (default 12) and the torn foot. bill() is exactly this tall; call it
+ * to lay pieces out before the bill exists.
  */
 export function billH(content: number, o: { tuck?: number; top?: number; under?: number } = {}): number {
   return (o.tuck ?? 0) + (o.top ?? 12) + content + (o.under ?? 12) + TEAR;
@@ -267,7 +290,8 @@ export function billH(content: number, o: { tuck?: number; top?: number; under?:
 /** The outline of a bill w × h, drawn half an outline inside its box: the sides and top, then the torn foot. */
 function billEdges(w: number, h: number): { sheet: string; sides: string[]; foot: string; teeth: number } {
   const e = EDGE / 2;
-  const teeth = Math.max(3, Math.floor(w / TOOTH));
+  // the teeth share the width between the two outlines' centres
+  const teeth = Math.max(3, Math.floor((w - 2 * e) / TOOTH));
   const tw = (w - 2 * e) / teeth;
   const yb = h - e - TEAR;
   // from the right corner to the left: down to the paper's last edge, back up, once per tooth
@@ -283,15 +307,18 @@ function billEdges(w: number, h: number): { sheet: string; sides: string[]; foot
 }
 
 /**
- * A bill with its top left corner at (x, y), sized w by h: a sheet with teeth torn along its foot. `inner` is a column for rows (row(), rule()),
- * starting `top` px under the tuck. A dashed bill keeps its torn foot solid: dashes across the teeth would break up.
+ * A bill with its top left corner at (x, y), `w` px across: a sheet with teeth torn along its foot, as tall as its
+ * rows need (`h` on the result, = billH(content, …)). `inner` is a column for rows (row(), rule()), starting `top` px
+ * under the tuck. A dashed bill keeps its torn foot solid: dashes across the teeth would break up.
  */
 export function bill(o: BillOpts): Sheet {
   const tuck = o.tuck ?? 0;
-  const el = htmlEl("div", `position:absolute;left:${n3(o.x)}px;top:${n3(o.y)}px;width:${n3(o.w)}px;height:${n3(o.h)}px`, "kp-bill");
-  const svg = svgEl("svg", { width: n3(o.w), height: n3(o.h), viewBox: `0 0 ${n3(o.w)} ${n3(o.h)}` });
+  const top = o.top ?? 12;
+  const h = billH(o.content, { tuck, top, under: o.under });
+  const el = htmlEl("div", `position:absolute;left:${n3(o.x)}px;top:${n3(o.y)}px;width:${n3(o.w)}px;height:${n3(h)}px`, "kp-bill");
+  const svg = svgEl("svg", { width: n3(o.w), height: n3(h), viewBox: `0 0 ${n3(o.w)} ${n3(h)}` });
   svg.style.cssText = "position:absolute;left:0;top:0;overflow:visible";
-  const edges = billEdges(o.w, o.h);
+  const edges = billEdges(o.w, h);
   const shadow = svgEl("path", { d: edges.sheet, transform: `translate(${DROP.x} ${DROP.y})`, class: "kp-bill-shadow" });
   shadow.style.cssText = `fill:${SHADOW};stroke:none`;
   const paper = svgEl("path", { d: edges.sheet, class: "kp-bill-paper" });
@@ -310,11 +337,11 @@ export function bill(o: BillOpts): Sheet {
   } else {
     paper.style.cssText = `fill:var(--paper);stroke:var(--ink);stroke-width:var(--line);stroke-linejoin:round`;
   }
-  const inner = htmlEl("div", `position:absolute;left:${BILL_INSET}px;right:${BILL_INSET}px;top:${n3(tuck + (o.top ?? 12))}px;`
+  const inner = htmlEl("div", `position:absolute;left:${BILL_INSET}px;right:${BILL_INSET}px;top:${n3(tuck + top)}px;`
     + "display:flex;flex-direction:column", "kp-bill-rows");
   el.append(svg, inner);
   const { show } = rises(el);
-  return { el, inner, w: o.w, h: o.h, show };
+  return { el, inner, w: o.w, h, show };
 }
 
 /**
@@ -354,7 +381,11 @@ export function rule(o: { strong?: boolean; above?: number; below?: number } = {
   };
 }
 
-/** One entry of a roster: a built picture (an `<svg>` or an `<img>`, sized by its maker) and its one or more lines. */
+/**
+ * One entry of a roster: a built picture (an `<svg>` or an `<img>`, sized by its maker) and its one or more lines.
+ * The picture should be at most lines × lineBox(28) px tall (42 for a one-line entry) and `picW` wide, or it reaches
+ * past its entry.
+ */
 export interface RosterRow { pic: Element; lines: string[] }
 
 /** Height in px of a roster whose entries take these numbers of lines. roster() makes its sheet exactly this tall. */
@@ -369,7 +400,8 @@ export interface RosterOpts {
   w: number;
   rows: RosterRow[];
   bar: string;
-  /** Width of the picture column in px (default 44); each picture is centred in it, so the text lines up. */
+  /** Width of the picture column in px (default 42, a one-line entry's height); each picture is centred in it, so
+   *  the text lines up. */
   picW?: number;
 }
 
@@ -383,7 +415,7 @@ export function roster(ctx: TextCtx, o: RosterOpts): Sheet & { rows: HTMLDivElem
   sheet.inner.style.cssText += `;display:flex;flex-direction:column;gap:${ENTRY_GAP}px`;
   const rows = o.rows.map((r) => {
     const entry = htmlEl("div", `display:flex;align-items:center;gap:10px;height:${r.lines.length * lineBox(BODY_PX)}px`, "kp-roster-row");
-    const pic = htmlEl("div", `flex:none;width:${o.picW ?? 44}px;display:flex;justify-content:center`, "kp-roster-pic");
+    const pic = htmlEl("div", `flex:none;width:${o.picW ?? lineBox(BODY_PX)}px;display:flex;justify-content:center`, "kp-roster-pic");
     pic.append(r.pic);
     // the text column may shrink, so a line too long for the plate overflows its own box and the check reports it
     const text = htmlEl("div", "flex:1;min-width:0", "kp-roster-text");

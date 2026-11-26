@@ -1,5 +1,5 @@
 // The paper pieces on one slide, in three columns that build one per press:
-//   today   how the estate's pumps are looked after now: a banner with a chip, a note on shaded paper, an ink pill
+//   now     how the estate's pumps are looked after now: a banner with a chip, a note on shaded paper, an ink pill
 //   watch   what the service does instead: a blue banner with an ink chip, a numbered note in two columns under a
 //           head, a roster of who and what takes part (gallery icons as pictures), a blue pill under it
 //   price   what it costs: a card that names the plan, the bill hanging from it (rows drawn in, a sum line, the total),
@@ -14,7 +14,7 @@ import mechanicSvg from "../../gallery/assets/icons/mechanic-medium.svg";
 import sensorSvg from "../../gallery/assets/icons/satellite-antenna.svg";
 
 const T = {
-  today: "Today", weekly: "Once a week",
+  now: "Today", weekly: "Once a week",
   onFoot: "A caretaker on foot",
   walks: "Walks to every pump room",
   book: "Writes the readings in a book",
@@ -38,9 +38,9 @@ const T = {
 };
 export const texts = [...Object.values(T), "1", "2", "3", "4"];
 
-/** A gallery icon as a still sticker `h` px tall, centred in its own svg box: a picture for a roster entry. */
+/** A gallery icon as a still sticker `h` px tall, centred in a square svg box `h` + 8 px across (room for its outline). */
 function sticker(svg: string, h: number): SVGSVGElement {
-  const pad = 5;
+  const pad = 4;
   const s = svgEl("svg", { width: h + 2 * pad, height: h + 2 * pad, viewBox: `${-h / 2 - pad} ${-h - pad} ${h + 2 * pad} ${h + 2 * pad}` });
   s.style.cssText = "display:block;overflow:visible";
   s.append(character(svg, { x: 0, y: 0, size: h, eyes: false, outline: 3, shadow: "none" }).el);
@@ -54,17 +54,17 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   const X = [0, 1, 2].map((i) => C.x + i * (W + GAP));
   const ui = htmlEl("div", "position:absolute;left:0;top:0", "pieces-ui");
   root.append(ui);
-  const s = schedule(["today", "watch", "price"] as const);
+  const s = schedule(["now", "watch", "price"] as const);
 
-  // ---- today: a banner, the note under it, and an ink pill under that ------------------------------------------------
-  const b1 = paper.banner(ctx, { x: X[0]!, y: C.y, name: T.today, chip: T.weekly });
+  // ---- now: a banner, the note under it, and an ink pill under that -----------------------------------------------------
+  const b1 = paper.banner(ctx, { x: X[0]!, y: C.y, name: T.now, chip: T.weekly });
   const n1 = paper.note(ctx, {
     x: X[0]!, y: C.y + b1.h + 14, w: W, head: T.onFoot, lines: [T.walks, T.book, T.dry], bar: "--ink-soft", fill: "--paper-shade",
   });
   const n1Y = C.y + b1.h + 14;
   const nights = paper.pill(ctx, T.nights, { cx: X[0]! + W / 2, y: n1Y + n1.h + 30, tone: "ink", tail: "up" });
   ui.append(b1.el, n1.el, nights.el);
-  s.on("today", (tl) => {
+  s.on("now", (tl) => {
     b1.show(tl, 0.05);
     n1.show(tl, 0.3);
     nights.show(tl, 0.8);
@@ -79,9 +79,10 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   const people = paper.roster(ctx, {
     x: X[1]!, y: rosterY, w: W, bar: "--system",
     rows: [
+      // 34 px stickers in 42 px boxes: as tall as a one-line entry, as wide as the picture column
       { pic: sticker(sensorSvg, 34), lines: [T.sensor] },
       { pic: sticker(bellSvg, 34), lines: [T.message] },
-      { pic: sticker(mechanicSvg, 36), lines: [T.duty, T.before] },
+      { pic: sticker(mechanicSvg, 34), lines: [T.duty, T.before] },
     ],
   });
   const ten = paper.pill(ctx, T.every, { cx: X[1]! + W / 2, y: rosterY + people.h + 30, tone: "system", tail: "up" });
@@ -116,10 +117,7 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   const total = paper.row(lineBox(40), textLine(ctx, T.month, TEXT.strong), right(T.p65, TEXT.big));
   const TUCK = 30;
   const mainY = C.y + head.h - TUCK;
-  const main = paper.bill({
-    x: X[2]! + 10, y: mainY, w: W - 20, tuck: TUCK,
-    h: paper.billH(3 * line + sum.h + lineBox(40), { tuck: TUCK }),
-  });
+  const main = paper.bill({ x: X[2]! + 10, y: mainY, w: W - 20, tuck: TUCK, content: 3 * line + sum.h + lineBox(40) });
   main.inner.append(...items, sum.el, total);
   hideRows([...items, total]);
 
@@ -130,8 +128,9 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
     paper.row(line, textLine(ctx, T.month, TEXT.soft)),
   ];
   const between = paper.rule();
-  const maybeY = ifAskedY + ifAsked.h + 28;
-  const maybe = paper.bill({ x: X[2]! + 10, y: maybeY, w: W - 20, h: paper.billH(2 * line + between.h), dashed: true });
+  // past the tail's tip, 13 px of air before the bill it points at
+  const maybeY = ifAskedY + ifAsked.h + ifAsked.reach + 13;
+  const maybe = paper.bill({ x: X[2]! + 10, y: maybeY, w: W - 20, content: 2 * line + between.h, dashed: true });
   maybe.inner.append(extra[0]!, between.el, extra[1]!);
   // the bills under the card they hang from
   ui.append(main.el, maybe.el, head.el, ifAsked.el);

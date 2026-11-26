@@ -1,7 +1,7 @@
 // The paper pieces under happy-dom, which lays nothing out: every box is arithmetic, so these tests read the inline
 // geometry back and compare it with numbers worked out by hand, and seek the entrance timelines.
 import { test, expect, beforeEach } from "bun:test";
-import { RISE, SHADOW, gsap, lineBox, paper, preroll, svgEl, textLine, tl0, TEXT } from "../../src/kit/index.ts";
+import { RISE, SHADOW, gsap, hard, lineBox, paper, preroll, svgEl, textLine, tl0, TEXT } from "../../src/kit/index.ts";
 import * as deck from "../../src/deck/index.ts";
 import { expectDeterministic, host, textCtx } from "./helpers.ts";
 
@@ -16,7 +16,7 @@ const S = {
   sense: "Sense", compare: "Compare", alert: "Alert", repair: "Repair", log: "Log",
   ten: "Every ten minutes",
   ask: "Only if you ask",
-  today: "Today", six: "6 buildings",
+  now: "Today", six: "6 buildings",
   duty: "The caretaker on duty",
   msg: "One message per fault", name: "with the pump's name",
 };
@@ -97,7 +97,7 @@ test("every line of every paper piece sits on the line box of its own size", () 
     paper.note(c, { x: 0, y: 0, w: 500, lines: [S.walk, S.week], head: S.hand }),
     paper.note(c, { x: 0, y: 0, w: 500, lines: [S.sense, S.compare], nums: true, px: 36 }),
     paper.pill(c, S.ten, { cx: 300, y: 0, tone: "system", tail: "down" }),
-    paper.banner(c, { x: 0, y: 0, name: S.today, chip: S.six }),
+    paper.banner(c, { x: 0, y: 0, name: S.now, chip: S.six }),
     paper.roster(c, { x: 0, y: 0, w: 500, bar: "--system", rows: [{ pic: pic(), lines: [S.duty] }, { pic: pic(), lines: [S.msg, S.name] }] }),
   ];
   for (const p of pieces) root.append(p.el);
@@ -140,7 +140,7 @@ test("every sheet and pill is hidden and RISE.px low from mount, and settled whe
     card: paper.card({ x: 0, y: 0, w: 200, h: 100 }),
     note: paper.note(c, { x: 0, y: 0, w: 400, lines: [S.week] }),
     roster: paper.roster(c, { x: 0, y: 0, w: 400, bar: "--auto", rows: [{ pic, lines: [S.duty] }] }),
-    bill: paper.bill({ x: 0, y: 0, w: 300, h: 160 }),
+    bill: paper.bill({ x: 0, y: 0, w: 300, content: 126 }),
     pill: paper.pill(c, S.ask, { x: 0, y: 0, dashed: true }),
   };
   for (const [name, p] of Object.entries(all)) {
@@ -157,17 +157,19 @@ test("every sheet and pill is hidden and RISE.px low from mount, and settled whe
   }
 });
 
-test("a pill: one line in a 54 px body, the tone's fill and text, a dashed outline, the tail on the side asked for", () => {
+test("a pill: one line in a 54 px body with a hard shadow, the tone's fill and text, a dashed outline, the tail on the side asked for", () => {
   const c = ctx();
   const tones = (["paper", "system", "ink"] as const).map((tone) => {
     const p = paper.pill(c, S.ten, { x: 0, y: 0, tone });
     const body = p.el.querySelector<HTMLElement>(".kp-pill-body")!;
-    return [tone, p.h, body.style.background, body.style.height, (body.firstElementChild as HTMLElement).style.color];
+    return [tone, p.h, body.style.background, body.style.height, (body.firstElementChild as HTMLElement).style.color, body.style.boxShadow];
   });
+  // the shadow falls straight down, hard, in the kit's shadow colour
+  expect(hard(0, 6)).toBe(`0px 6px 0 0 ${SHADOW}`);
   expect(tones).toEqual([
-    ["paper", 54, "var(--paper)", "54px", "var(--ink)"],
-    ["system", 54, "var(--system)", "54px", "var(--paper)"],
-    ["ink", 54, "var(--ink)", "54px", "var(--paper)"],
+    ["paper", 54, "var(--paper)", "54px", "var(--ink)", hard(0, 6)],
+    ["system", 54, "var(--system)", "54px", "var(--paper)", hard(0, 6)],
+    ["ink", 54, "var(--ink)", "54px", "var(--paper)", hard(0, 6)],
   ]);
   const outline = (o: { dashed?: boolean }) => {
     const body = paper.pill(c, S.ask, { x: 0, y: 0, ...o }).el.querySelector<HTMLElement>(".kp-pill-body")!;
@@ -175,34 +177,43 @@ test("a pill: one line in a 54 px body, the tone's fill and text, a dashed outli
   };
   expect(outline({})).toEqual(["var(--line)", "solid", "var(--ink)"]);
   expect(outline({ dashed: true })).toEqual(["var(--line)", "dashed", "var(--ink)"]);
-  expect(paper.pill(c, S.ask, { x: 0, y: 0 }).el.querySelector(".kp-pill-tail")).toBeNull();
-  const down = paper.pill(c, S.ask, { x: 0, y: 0, tail: "down" }).el.querySelector<HTMLElement>(".kp-pill-tail")!;
-  const up = paper.pill(c, S.ask, { x: 0, y: 0, tail: "up" }).el.querySelector<HTMLElement>(".kp-pill-tail")!;
+  const bare = paper.pill(c, S.ask, { x: 0, y: 0 });
+  expect([bare.el.querySelector(".kp-pill-tail"), bare.reach]).toEqual([null, 0]);
+  const downPill = paper.pill(c, S.ask, { x: 0, y: 0, tail: "down" });
+  const upPill = paper.pill(c, S.ask, { x: 0, y: 0, tail: "up" });
+  const down = downPill.el.querySelector<HTMLElement>(".kp-pill-tail")!;
+  const up = upPill.el.querySelector<HTMLElement>(".kp-pill-tail")!;
   expect([down.style.bottom, down.style.top]).toEqual(["-13px", ""]);
   expect([up.style.top, up.style.bottom]).toEqual(["-13px", ""]);
+  // a 22 px square turned by 45°, its centre 1 px inside the body's outline: its tip lies 14.56 px past it
+  expect([downPill.reach, upPill.reach]).toEqual([15, 15]);
+  expect(down.style.width).toBe("22px");
 
   // placed by its left edge, or centred on cx through a zero-wide flex box (no transform of its own)
   const left = paper.pill(c, S.ask, { x: 240, y: 300 });
   expect([left.el.style.left, left.el.style.top, left.el.style.width]).toEqual(["240px", "300px", ""]);
   const mid = paper.pill(c, S.ask, { cx: 960, y: 300 });
   expect([mid.el.style.left, mid.el.style.width, mid.el.style.justifyContent]).toEqual(["960px", "0px", "center"]);
+  // the type refuses both and neither (tsc fails if these calls ever type-check); plain JS gets a throw
+  // @ts-expect-error neither x nor cx
   expect(() => paper.pill(c, S.ask, { y: 0 })).toThrow(/exactly one of x and cx/);
+  // @ts-expect-error both x and cx
   expect(() => paper.pill(c, S.ask, { x: 0, cx: 0, y: 0 })).toThrow(/exactly one of x and cx/);
 });
 
 test("a banner: the band in its tone, a chip that stands apart from it, hidden until its wipe has run", () => {
   const c = ctx();
-  const b = paper.banner(c, { x: 96, y: 288, name: S.today, chip: S.six });
+  const b = paper.banner(c, { x: 96, y: 288, name: S.now, chip: S.six });
   root.append(b.el);
   expect(b.h).toBe(48);
   const band = b.el.querySelector<HTMLElement>(".kp-banner-band")!;
   const chip = b.el.querySelector<HTMLElement>(".kp-banner-chip")!;
   expect([band.style.background, (band.firstElementChild as HTMLElement).style.color]).toEqual(["var(--ink)", "var(--paper)"]);
   expect([chip.style.background, (chip.firstElementChild as HTMLElement).style.color]).toEqual(["var(--paper)", "var(--ink)"]);
-  const sys = paper.banner(c, { x: 0, y: 0, name: S.today, chip: S.six, tone: "system" });
+  const sys = paper.banner(c, { x: 0, y: 0, name: S.now, chip: S.six, tone: "system" });
   expect(sys.el.querySelector<HTMLElement>(".kp-banner-band")!.style.background).toBe("var(--system)");
   expect(sys.el.querySelector<HTMLElement>(".kp-banner-chip")!.style.background).toBe("var(--ink)");
-  const amber = paper.banner(c, { x: 0, y: 0, name: S.today, tone: "auto" });
+  const amber = paper.banner(c, { x: 0, y: 0, name: S.now, tone: "auto" });
   expect((amber.el.querySelector(".kp-banner-band")!.firstElementChild as HTMLElement).style.color).toBe("var(--ink)");
   expect(amber.el.querySelector(".kp-banner-chip")).toBeNull();
 
@@ -235,20 +246,40 @@ function points(d: string): [number, number][] {
   return out;
 }
 
+test("a bill is as tall as billH makes it for its rows, tuck and room, and says so", () => {
+  const b = paper.bill({ x: 0, y: 0, w: 300, content: 100, tuck: 30, top: 16, under: 18 });
+  expect([b.h, b.el.style.height]).toEqual([174, "174px"]);
+  expect(b.h).toBe(paper.billH(100, { tuck: 30, top: 16, under: 18 }));
+  expect(b.el.querySelector("svg")!.getAttribute("height")).toBe("174");
+  // the torn foot is drawn at the bottom of that height
+  expect(Math.max(...points(b.el.querySelector(".kp-bill-paper")!.getAttribute("d")!).map(([, y]) => y))).toBe(172.5);
+  expect(paper.bill({ x: 0, y: 0, w: 300, content: 100 }).h).toBe(134);
+});
+
 test("a bill's foot is torn into teeth at least 22 px wide, from its right corner to its left, inside its box", () => {
-  const b = paper.bill({ x: 0, y: 0, w: 300, h: 200 });
+  const b = paper.bill({ x: 0, y: 0, w: 300, content: 166 }); // 200 px tall
   const paperPath = b.el.querySelector(".kp-bill-paper")!;
   const pts = points(paperPath.getAttribute("d")!);
-  // the top and right side, then 13 teeth (300 / 22), two points each
+  // the top and right side, then 13 teeth (297 px between the outlines' centres, 22 at least), two points each
   expect(pts.slice(0, 3)).toEqual([[1.5, 1.5], [298.5, 1.5], [298.5, 188.5]]);
   const foot = pts.slice(3);
   expect(foot).toHaveLength(26);
   expect(foot.map(([, y], i) => y)).toEqual(foot.map((_, i) => (i % 2 === 0 ? 198.5 : 188.5)));
   for (let i = 1; i < foot.length; i++) expect(foot[i]![0]).toBeLessThan(foot[i - 1]![0]);
   expect(foot[foot.length - 1]![0]).toBeCloseTo(1.5, 6);
-  expect((foot[0]![0] - foot[2]![0])).toBeGreaterThanOrEqual(22);
-  // a narrow bill still gets three teeth
-  expect(points(paper.bill({ x: 0, y: 0, w: 40, h: 100 }).el.querySelector(".kp-bill-paper")!.getAttribute("d")!)).toHaveLength(3 + 6);
+  // every width: the teeth fill the foot and none is narrower than 22 px (287 used to make 13 teeth of 21.8 px)
+  const toothOf = (w: number) => {
+    const f = points(paper.bill({ x: 0, y: 0, w, content: 100 }).el.querySelector(".kp-bill-paper")!.getAttribute("d")!).slice(3);
+    return { teeth: f.length / 2, w: (f[0]![0] - f[f.length - 1]![0]) / (f.length / 2 - 0.5) };
+  };
+  for (const w of [69, 70, 90, 286, 287, 288, 300, 521, 1000]) {
+    const t = toothOf(w);
+    expect({ w, ok: t.w >= 22 - 1e-9 && t.w < 44 }).toEqual({ w, ok: true });
+  }
+  expect(toothOf(287).teeth).toBe(12);
+  expect(toothOf(300).teeth).toBe(13);
+  // a bill too narrow for three such teeth still gets three
+  expect(toothOf(40).teeth).toBe(3);
 
   // solid: the sheet itself is outlined; its shadow is the same shape, 6 px right and 7 px down
   expect((paperPath as SVGElement).style.stroke).toBe("var(--ink)");
@@ -258,7 +289,7 @@ test("a bill's foot is torn into teeth at least 22 px wide, from its right corne
 });
 
 test("a dashed bill dashes its sides, from the torn end up to the middle of the top, and keeps its torn foot solid", () => {
-  const b = paper.bill({ x: 0, y: 0, w: 300, h: 200, dashed: true });
+  const b = paper.bill({ x: 0, y: 0, w: 300, content: 166, dashed: true });
   expect(b.el.querySelector<SVGElement>(".kp-bill-paper")!.style.stroke).toBe("none");
   const sides = [...b.el.querySelectorAll<SVGElement>(".kp-bill-side")];
   expect(sides.map((s) => points(s.getAttribute("d")!))).toEqual([
@@ -273,8 +304,8 @@ test("a dashed bill dashes its sides, from the torn end up to the middle of the 
 });
 
 test("a bill's rows start under its tuck and the room above them", () => {
-  expect(paper.bill({ x: 0, y: 0, w: 300, h: 200 }).inner.style.top).toBe("12px");
-  expect(paper.bill({ x: 0, y: 0, w: 300, h: 200, tuck: 30, top: 16 }).inner.style.top).toBe("46px");
+  expect(paper.bill({ x: 0, y: 0, w: 300, content: 100 }).inner.style.top).toBe("12px");
+  expect(paper.bill({ x: 0, y: 0, w: 300, content: 100, tuck: 30, top: 16 }).inner.style.top).toBe("46px");
 });
 
 test("a row sets its parts on one baseline and lets them shrink; a rule's height counts its margins", () => {
@@ -311,7 +342,8 @@ test("rosterH and roster: a line box per line, 4 px between entries, each pictur
   expect(r.rows.map((e) => [...e.querySelector(".kp-roster-text")!.children].map((l) => l.textContent))).toEqual([[S.duty], [S.msg, S.name]]);
   expect(r.inner.style.gap).toBe("4px");
   expect(r.el.querySelector<HTMLElement>(".kp-bar")!.style.background).toBe("var(--system)");
-  expect(r.el.querySelector<HTMLElement>(".kp-roster-pic")!.style.width).toBe("44px");
+  // the default picture column is as wide as a one-line entry is tall
+  expect(r.el.querySelector<HTMLElement>(".kp-roster-pic")!.style.width).toBe("42px");
   expect(paper.roster(ctx(), { x: 0, y: 0, w: 400, bar: "--auto", picW: 60, rows: [{ pic: svgEl("svg"), lines: [S.duty] }] })
     .el.querySelector<HTMLElement>(".kp-roster-pic")!.style.width).toBe("60px");
 });
@@ -319,13 +351,13 @@ test("rosterH and roster: a line box per line, 4 px between entries, each pictur
 test("every class a paper piece writes starts with kp- (the text helper's word spans aside)", () => {
   const c = ctx();
   const r = paper.rule();
-  const b = paper.bill({ x: 0, y: 0, w: 300, h: 200, dashed: true });
+  const b = paper.bill({ x: 0, y: 0, w: 300, content: 166, dashed: true });
   b.inner.append(paper.row(42, textLine(c, S.walk, TEXT.body)), r.el);
   const els = [
     paper.card({ x: 0, y: 0, w: 100, h: 100, bar: "--ink" }).el,
     paper.note(c, { x: 0, y: 0, w: 400, lines: [S.sense, S.compare], head: S.hand, nums: true, cols: 2 }).el,
     paper.pill(c, S.ten, { cx: 0, y: 0, tail: "up" }).el,
-    paper.banner(c, { x: 0, y: 0, name: S.today, chip: S.six }).el,
+    paper.banner(c, { x: 0, y: 0, name: S.now, chip: S.six }).el,
     b.el,
     paper.roster(c, { x: 0, y: 0, w: 400, bar: "--ink", rows: [{ pic: svgEl("svg"), lines: [S.duty] }] }).el,
   ];
@@ -343,7 +375,7 @@ test("the pieces' entrances are deterministic", () => {
     return { el: n.el, tl: settle(n.show, 0.1) };
   }, times);
   expectDeterministic(() => {
-    const b = paper.banner(c, { x: 0, y: 0, name: S.today, chip: S.six });
+    const b = paper.banner(c, { x: 0, y: 0, name: S.now, chip: S.six });
     root.append(b.el);
     return { el: b.el, tl: settle(b.show, 0.1) };
   }, times);
@@ -353,7 +385,7 @@ test("the pieces' entrances are deterministic", () => {
     return { el: p.el, tl: settle(p.show, 0.1) };
   }, times);
   expectDeterministic(() => {
-    const b = paper.bill({ x: 0, y: 0, w: 300, h: 200, dashed: true });
+    const b = paper.bill({ x: 0, y: 0, w: 300, content: 166, dashed: true });
     const r = paper.rule({ strong: true });
     b.inner.append(r.el);
     root.append(b.el);
