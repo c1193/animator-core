@@ -5,6 +5,8 @@
 //                       the repo LICENSE is fetched and verified (MIT) before the first download
 // Writes <project>/assets.lock.json (source URL, license, author, fetched date, sha256) and appends
 // one row per new asset to <project>/LICENSES-assets.md. Node side (not browser code).
+// The cached GET, the Iconify set lookup and the svg fetch are exported on their own: `anim deck icons`
+// (core/src/deck/icons.ts) fetches through them and keeps its recoloured files in the same lock and register.
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -32,6 +34,10 @@ export interface LockEntry {
   fetched: string;
   sha256: string;
   note?: string;
+  /** A modified copy (a recoloured icon): the sha256 of the file as it was fetched, before the change. */
+  sourceSha256?: string;
+  /** A recoloured icon: each colour of the fetched file and the colour written in its place (#rrggbb). */
+  colors?: Record<string, string>;
 }
 
 export interface LicenseCheck { url: string; spdx: string; holder: string; checked: string; sha256: string }
@@ -90,16 +96,26 @@ export function fluent3dCandidates(name: string): string[] {
   ];
 }
 
-async function readLock(path: string): Promise<AssetsLock> {
+export async function readLock(path: string): Promise<AssetsLock> {
   if (!existsSync(path)) return { version: 1, assets: {}, licenseChecks: {} };
   const j = JSON.parse(await readFile(path, "utf8")) as AssetsLock;
   return { version: 1, assets: j.assets ?? {}, licenseChecks: j.licenseChecks ?? {} };
 }
 
-function licensesHeader(projectDir: string): string {
+/** The lock file's text: entries sorted by key, two-space JSON, a final newline. */
+export function lockText(lock: AssetsLock): string {
+  const sorted: AssetsLock = {
+    version: 1,
+    assets: Object.fromEntries(Object.entries(lock.assets).sort(([a], [b]) => a.localeCompare(b))),
+    licenseChecks: lock.licenseChecks,
+  };
+  return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+export function licensesHeader(projectDir: string): string {
   return `# Asset license register (${basename(resolve(projectDir))})
 
-Written by \`addAssets()\` (core/src/assets). One row per asset fetched into \`assets/\`; provenance and hashes are in \`${LOCK_FILE}\`.
+Written by \`addAssets()\` (core/src/assets) and \`anim deck icons\`. One row per asset fetched into \`assets/\`; provenance and hashes are in \`${LOCK_FILE}\`.
 Spec §6.6: every asset used in the clip is listed with its source, license and check date. Brand logos are trademarks: a file license is not a trademark grant.
 
 | id | file | source | license | author | fetched |
@@ -107,7 +123,74 @@ Spec §6.6: every asset used in the clip is listed with its source, license and 
 `;
 }
 
-const mdCell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+export const mdCell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+
+/** One register row: the licence cell carries the licence URL and the entry's note (a modification, a check). */
+export function licenseRow(projectDir: string, e: LockEntry): string {
+  const dir = resolve(projectDir);
+  const lic = `${e.license}${e.licenseUrl ? ` (${e.licenseUrl})` : ""}${e.note ? `; ${e.note}` : ""}`;
+  return `| ${mdCell(e.id)} | ${mdCell(relative(dir, join(dir, e.file)))} | ${mdCell(e.source)} | ${mdCell(lic)} | ${mdCell(e.author)} | ${e.fetched} |`;
+}
+
+/** Where a GET of `url` is kept in an HTTP body cache: the sha256 of the URL, as a file name. */
+export const cachePath = (cacheDir: string, url: string) => join(cacheDir, sha256(url));
+
+export type CachedGet = { ok: true; body: Uint8Array } | { ok: false; status: number };
+
+/** GET with a body cache keyed by URL. Non-2xx responses are never cached. */
+export async function cachedGet(url: string, o: { fetch: typeof fetch; cacheDir: string }): Promise<CachedGet> {
+  const cpath = cachePath(o.cacheDir, url);
+  if (existsSync(cpath)) return { ok: true, body: new Uint8Array(await readFile(cpath)) };
+  const res = await o.fetch(url);
+  if (!res.ok) return { ok: false, status: res.status };
+  const body = new Uint8Array(await res.arrayBuffer());
+  await mkdir(o.cacheDir, { recursive: true });
+  await writeFile(cpath, body);
+  return { ok: true, body };
+}
+
+export interface IconifySetInfo { name: string; license: string; licenseUrl: string; author: string; authorUrl?: string }
+
+/** An Iconify set's name, SPDX licence and author, from the API's collections endpoint (through the cache). */
+export async function iconifySet(prefix: string, o: { fetch: typeof fetch; cacheDir: string }): Promise<IconifySetInfo> {
+  const url = `${ICONIFY_API}/collections?prefixes=${encodeURIComponent(prefix)}`;
+  const r = await cachedGet(url, o);
+  if (!r.ok) throw new Error(`addAssets: ${url} -> HTTP ${r.status}`);
+  const info = (JSON.parse(new TextDecoder().decode(r.body)) as Record<string, {
+    name?: string; author?: { name?: string; url?: string }; license?: { title?: string; spdx?: string; url?: string };
+  }>)[prefix];
+  if (!info) throw new Error(`addAssets: Iconify has no icon set "${prefix}"`);
+  const meta: IconifySetInfo = {
+    name: info.name ?? prefix,
+    license: info.license?.spdx ?? "",
+    licenseUrl: info.license?.url ?? "",
+    author: info.author?.name ?? "",
+    authorUrl: info.author?.url,
+  };
+  if (!meta.license) throw new Error(`addAssets: icon set "${prefix}" has no SPDX license in Iconify metadata (${info.license?.title ?? "none"})`);
+  return meta;
+}
+
+/** The URL Iconify serves `<prefix>:<name>` at as an svg. */
+export const iconifySvgUrl = (prefix: string, name: string) => `${ICONIFY_API}/${prefix}/${name}.svg`;
+
+/**
+ * One icon's svg markup, trimmed, through the cache. `missing` is true when the API answers 404 (the set has no
+ * such icon); any other failure, or a body that is not a plain <svg> (a script, foreignObject or an on* handler),
+ * throws.
+ */
+export async function iconifySvg(prefix: string, name: string, o: { fetch: typeof fetch; cacheDir: string }):
+  Promise<{ url: string; svg: string; missing: false } | { url: string; missing: true }> {
+  const url = iconifySvgUrl(prefix, name);
+  const r = await cachedGet(url, o);
+  if (!r.ok) {
+    if (r.status === 404) return { url, missing: true };
+    throw new Error(`addAssets: ${url} -> HTTP ${r.status}`);
+  }
+  const svg = new TextDecoder().decode(r.body).trim();
+  if (!svg.startsWith("<svg") || /<script|<foreignObject|\son[a-z]+=/i.test(svg)) throw new Error(`addAssets: ${url} did not return a clean <svg>`);
+  return { url, svg, missing: false };
+}
 
 export async function addAssets(projectDir: string, ids: string[], opts: AddAssetsOpts = {}): Promise<AddAssetsResult> {
   const dir = resolve(projectDir);
@@ -118,41 +201,14 @@ export async function addAssets(projectDir: string, ids: string[], opts: AddAsse
   const allowed = new Set([...DEFAULT_ALLOWED, ...(opts.allowLicenses ?? [])]);
   const lockPath = join(dir, LOCK_FILE);
   const lock = await readLock(lockPath);
-  const collections = new Map<string, { name: string; license: string; licenseUrl: string; author: string; authorUrl?: string }>();
-
-  /** GET with a body cache keyed by URL. Non-2xx responses are never cached. */
-  async function get(url: string): Promise<{ ok: true; body: Uint8Array } | { ok: false; status: number }> {
-    const cpath = join(cacheDir, sha256(url));
-    if (existsSync(cpath)) return { ok: true, body: new Uint8Array(await readFile(cpath)) };
-    const res = await doFetch(url);
-    if (!res.ok) return { ok: false, status: res.status };
-    const body = new Uint8Array(await res.arrayBuffer());
-    await mkdir(cacheDir, { recursive: true });
-    await writeFile(cpath, body);
-    return { ok: true, body };
-  }
-
-  async function iconifySet(prefix: string) {
-    const hit = collections.get(prefix);
-    if (hit) return hit;
-    const url = `${ICONIFY_API}/collections?prefixes=${encodeURIComponent(prefix)}`;
-    const r = await get(url);
-    if (!r.ok) throw new Error(`addAssets: ${url} -> HTTP ${r.status}`);
-    const info = (JSON.parse(new TextDecoder().decode(r.body)) as Record<string, {
-      name?: string; author?: { name?: string; url?: string }; license?: { title?: string; spdx?: string; url?: string };
-    }>)[prefix];
-    if (!info) throw new Error(`addAssets: Iconify has no icon set "${prefix}"`);
-    const meta = {
-      name: info.name ?? prefix,
-      license: info.license?.spdx ?? "",
-      licenseUrl: info.license?.url ?? "",
-      author: info.author?.name ?? "",
-      authorUrl: info.author?.url,
-    };
-    if (!meta.license) throw new Error(`addAssets: icon set "${prefix}" has no SPDX license in Iconify metadata (${info.license?.title ?? "none"})`);
-    collections.set(prefix, meta);
-    return meta;
-  }
+  const net = { fetch: doFetch, cacheDir };
+  const get = (url: string) => cachedGet(url, net);
+  const collections = new Map<string, IconifySetInfo>();
+  const setOf = async (prefix: string) => {
+    const hit = collections.get(prefix) ?? await iconifySet(prefix, net);
+    collections.set(prefix, hit);
+    return hit;
+  };
 
   async function fluentLicense(): Promise<LicenseCheck> {
     const known = lock.licenseChecks["fluent-3d"];
@@ -203,15 +259,13 @@ export async function addAssets(projectDir: string, ids: string[], opts: AddAsse
         fetched: today, sha256: sha256(b), note: `repo LICENSE verified ${lic.checked} (sha256 ${lic.sha256.slice(0, 12)})`,
       };
     } else {
-      const set = await iconifySet(prefix);
+      const set = await setOf(prefix);
       if (!allowed.has(set.license)) {
         throw new Error(`addAssets: ${id} is licensed ${set.license}, not in the allowed list (${[...allowed].join(", ")}); pass allowLicenses to opt in`);
       }
-      const url = `${ICONIFY_API}/${prefix}/${name}.svg`;
-      const r = await get(url);
-      if (!r.ok) throw new Error(`addAssets: ${url} -> HTTP ${r.status}${r.status === 404 ? " (no such icon)" : ""}`);
-      const svg = new TextDecoder().decode(r.body).trim();
-      if (!svg.startsWith("<svg") || /<script|<foreignObject|\son[a-z]+=/i.test(svg)) throw new Error(`addAssets: ${url} did not return a clean <svg>`);
+      const r = await iconifySvg(prefix, name, net);
+      if (r.missing) throw new Error(`addAssets: ${r.url} -> HTTP 404 (no such icon)`);
+      const { url, svg } = r;
       const file = join("assets", "icons", prefix, `${name}.svg`);
       await mkdir(dirname(join(dir, file)), { recursive: true });
       await writeFile(join(dir, file), `${svg}\n`);
@@ -224,23 +278,19 @@ export async function addAssets(projectDir: string, ids: string[], opts: AddAsse
     added.push(entry);
   }
 
-  const sorted: AssetsLock = {
-    version: 1,
-    assets: Object.fromEntries(Object.entries(lock.assets).sort(([a], [b]) => a.localeCompare(b))),
-    licenseChecks: lock.licenseChecks,
-  };
-  await writeFile(lockPath, `${JSON.stringify(sorted, null, 2)}\n`);
+  const text = lockText(lock);
+  await writeFile(lockPath, text);
 
   if (added.length) {
     const mdPath = join(dir, LICENSES_FILE);
     let md = existsSync(mdPath) ? await readFile(mdPath, "utf8") : licensesHeader(dir);
     if (!md.endsWith("\n")) md += "\n";
     for (const e of added) {
-      if (md.includes(`| ${mdCell(e.id)} |`)) continue;
-      const lic = `${e.license}${e.licenseUrl ? ` (${e.licenseUrl})` : ""}${e.note ? `; ${e.note}` : ""}`;
-      md += `| ${mdCell(e.id)} | ${mdCell(relative(dir, join(dir, e.file)))} | ${mdCell(e.source)} | ${mdCell(lic)} | ${mdCell(e.author)} | ${e.fetched} |\n`;
+      // a row is this asset's when it names the same id and the same file (a recoloured copy has a row of its own)
+      if (md.includes(`| ${mdCell(e.id)} | ${mdCell(relative(dir, join(dir, e.file)))} |`)) continue;
+      md += `${licenseRow(dir, e)}\n`;
     }
     await writeFile(mdPath, md);
   }
-  return { added, skipped, lock: sorted };
+  return { added, skipped, lock: JSON.parse(text) as AssetsLock };
 }

@@ -233,6 +233,7 @@ Don't:
 - **Caching.** The HTTP cache lives in `<project>/cache/assets` (git-ignored), and the lock makes re-runs free.
 - **Licence allowlist:** MIT, ISC, Apache-2.0, CC0, CC-BY, OFL, BSD. Anything else is refused unless you opt in with `allowLicenses`.
 - **Fluent 3D.** The repo LICENSE is fetched and verified as MIT before the first download. The result is recorded in the lock under `licenseChecks`.
+- **A deck's icons.** `anim deck icons <deck.yaml>` fetches the deck's Fluent Emoji flat icons through the same cache and writes them with every colour replaced by a palette colour, as the deck's `icons.yaml` maps it (a token, a hex or an OKLab mix). Its lock entries and register rows mark the files as modified, and it puts the licence file beside them. See "Icons" in `core/skills/animtool/DECK.md`.
 - **Fluent Emoji licence check (2026-11-15).** `microsoft/fluentui-emoji/main/LICENSE` is the MIT License, "Copyright (c) Microsoft Corporation". The GitHub API reports `spdx_id: MIT`, and the README adds no extra terms. Both the flat SVGs (via Iconify, whose metadata also says MIT) and the 3D PNGs are therefore MIT. Keep the copyright notice in `LICENSES-assets.md`.
 
 ## 11. Component index (`core/src/kit`)

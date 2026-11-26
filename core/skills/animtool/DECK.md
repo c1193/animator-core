@@ -23,6 +23,7 @@ bun core/src/cli/anim.ts deck narrate project/<name>/deck.yaml [--dry-run] [--sl
 bun core/src/cli/anim.ts deck present project/<name>/deck.yaml [--port N] [--no-build]
 bun core/src/cli/anim.ts deck script-check project/<name>/deck.yaml [--times] [--slide <id>,<id>...]
 bun core/src/cli/anim.ts deck script-edit project/<name>/deck.yaml [--port N]
+bun core/src/cli/anim.ts deck icons project/<name>/deck.yaml
 ```
 
 | command | does |
@@ -34,15 +35,17 @@ bun core/src/cli/anim.ts deck script-edit project/<name>/deck.yaml [--port N]
 | `anim deck present` | for the talk: builds into `<deck dir>/out/deck` and serves it on 127.0.0.1 with a narrated deck's clips at `voice/`, then prints `http://localhost:<port>/` (see "Narration") |
 | `anim deck script-check` | checks the narration script against the deck and the deck's rules, and prints the speech time; writes nothing (see "The script check" under "Narration") |
 | `anim deck script-edit` | a page on 127.0.0.1 where the owner rewrites the script slide by slide, each save written straight into the script file; prints `http://localhost:<port>/` (see "The script page" under "Narration") |
+| `anim deck icons` | bakes the icons that `icons.yaml` lists into the deck palette, with their licence file, lock entries and register rows (see "Icons") |
 
 Exit codes: 0 ok, 1 check found issues (script-check: errors in the script; narrate: the script check found errors,
 no owner-rewrite line for a voice other than fake, clips failed their checks, or an mp3 with no manifest entry could
 not be read), 2 error (a loader error names the slide and the field; narrate and script-check: also an unknown slide
 or a rules file that is not valid; narrate: a manifest that is not a JSON object, a missing key, a run stopped by the
-voice; present: a port in use, or `--no-build` with no build; script-edit: a port in use). Build, serve, check and
-present print their video clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout,
-and its notices, warnings and errors on stderr; script-check prints its findings and totals on stdout; script-edit
-prints its URL on stdout and a line per save on stderr. A deck with Thai text needs `uv`
+voice; present: a port in use, or `--no-build` with no build; script-edit: a port in use; icons: anything in
+`icons.yaml` that cannot be baked, every such problem listed). Build, serve, check and present print their video
+clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout, and its notices,
+warnings and errors on stderr; script-check prints its findings and totals on stdout; script-edit prints its URL on
+stdout and a line per save on stderr; icons prints a line per icon on stdout. A deck with Thai text needs `uv`
 (PyThaiNLP segments every Thai string at build); a deck with video slides, or narration, needs ffmpeg.
 
 ## The deck folder
@@ -53,10 +56,14 @@ project/<name>/
 ├─ theme.css        optional token overrides (meta.theme)
 ├─ runtime.ts       optional browser code of the deck's own (meta.runtime)
 ├─ scenes/          scene modules and art scenes (.ts)
+├─ icons.yaml       the deck's icons and their colours (see "Icons")
 ├─ assets/          icons, pictures, the logo (svg, png, webp, jpg)
+├─ assets.lock.json  where each fetched icon came from and what was changed (anim deck icons writes it)
+├─ LICENSES-assets.md  a licence row per fetched icon
 ├─ media/           recorded clips and their marks files
 ├─ narration/<lang>/  voiced clips, manifest.json, listen.html (meta.narration, see "Narration")
-├─ cache/           ignored by git: media/ (clip encodes), tts/ (speech), narration-old/ (clips no longer used)
+├─ cache/           ignored by git: media/ (clip encodes), tts/ (speech), narration-old/ (clips no longer used),
+│                   assets/ (icon downloads)
 └─ out/             deck/ (the build), check/ (stills, contact.png, deck.pdf)
 ```
 
@@ -252,13 +259,62 @@ The steps (compact, tight, split, table sizes) are taken on their own. What stil
 - Stat values are meant to be numbers. A Thai text value on a card with an icon pushes every card's value lower on
   that slide.
 
+## Icons
+
+A deck takes every icon from one set, Fluent Emoji flat, in the deck's own colours. A layout inlines an `.svg` icon
+with the fills it was saved with, so the recolour happens before the build: `icons.yaml` beside `deck.yaml` lists
+each icon and gives every colour it paints with a colour of the palette, and `anim deck icons` writes the files. An
+example in the gallery's pump world, its alarm bell and a weekly report:
+
+```
+# icons.yaml
+icons:
+  - name: bell                   # assets/icons/bell.svg, from the set's icon "bell"
+    colors:
+      "#f9c23c": --deck-marker
+      "#ffb02e": { mix: [--deck-marker, --deck-ink, 0.15] }
+      "#ff822d": { mix: [--deck-marker, --deck-ink, 0.3] }
+  - name: report                 # fetches page-facing-up, writes assets/icons/report.svg
+    from: page-facing-up
+    colors: { "#f3eef8": --deck-plate, "#cdc4d6": --deck-plate-shade, "#b4acbc": --deck-rule, "#998ea4": --deck-ink-soft }
+```
+
+```
+$ bun core/src/cli/anim.ts deck icons project/<name>/deck.yaml
+assets/icons/bell.svg written
+assets/icons/report.svg written
+```
+
+- **The file:** `icons` (required), each `{ name, from, colors }`; `out` (default `assets/icons`, a folder inside the
+  deck folder); `auto` (default false); `set` (only `fluent-emoji-flat`). Each icon is written to `<out>/<name>.svg`;
+  `from` says which icon of the set to fetch when it is not `name` (the set's names are listed at
+  https://icon-sets.iconify.design/fluent-emoji-flat/).
+- **Colours:** each key is a colour the icon paints with, in quotes (unquoted, `#` starts a yaml comment). Each value
+  is a token (`--deck-accent`), a hex in quotes, or `{ mix: [a, b, t] }`, t of the way from a to b in OKLab, as the
+  kit's `mixVar` mixes. The palette is `core/tokens/tokens.css`, then `core/tokens/deck.css`, then `meta.theme`,
+  a later file overriding an earlier one, and only literal hex values count: a token set to `var()` or
+  `color-mix()` is an error when an icon names it. Prefer the deck tokens: they are the ones a theme changes.
+- **Every colour, exactly:** a colour the icon paints with that `colors` leaves out is an error that lists them all,
+  and so is a key the icon does not paint with (a typo, or the set changed its art). The first run with a new icon
+  can use `auto: true`: each colour left out takes the nearest palette colour (OKLab), and the command prints the
+  icon's entry with every colour written out. Paste it over the entry, adjust, and turn `auto` off.
+- **What it writes:** `<out>/<name>.svg`; `LICENSE-fluent-emoji.txt` in `<out>` when it is missing (the set's MIT
+  licence); `assets.lock.json` (source, licence, the fetched file's hash, the colour map) and a row per file in
+  `LICENSES-assets.md`, marked modified. Nothing is written unless every icon can be baked, and then only the
+  files whose bytes change. It refuses to overwrite a file in `<out>` that it did not write, or that was changed
+  by hand since. An icon taken out of `icons.yaml` keeps its file, lock entry and row: delete them by hand.
+- **Re-runs:** downloads are kept in `<deck dir>/cache/assets`, so after a theme change the next run bakes again
+  with no network and rewrites only the icons whose colours changed. Run it after every change to the theme or to
+  `icons.yaml`; `anim deck build` does not run it.
+- Only `meta.theme` is read from `deck.yaml`, so the slides may name icons that the first run will write.
+
 ## Look and type
 
 The deck lives in the Explainer Kit's illustrated world (`core/kit/STYLE.md`; its type section is the video path's):
 1. The stage is a cool table (`--deck-bg`). Words sit on paper (`--deck-plate`) with a 3 px ink outline and a hard offset shadow. No gradients, blur, glow or soft shadows.
 2. Colour means something: blue (`--deck-accent`) is the system and the one accent, amber (`--deck-marker`) is the highlighter; the kit's status colours (ok, warn, bad) mean status only.
 3. A solid ink path is what a person did, a dashed amber path what the system did by itself. An ink outline marks an actor; iso ground has none.
-4. One icon set per deck: Fluent Emoji flat, recoloured to the palette. Copy its licence file into the project; never mix sets or put emoji in text.
+4. One icon set per deck: Fluent Emoji flat, recoloured to the palette by `anim deck icons` (see "Icons"), which also puts the set's licence file beside them; never mix sets or put emoji in text.
 5. Things build, never just appear: text rises (fade + 24 px, 0.45 s, 0.08 s apart), paths draw, blocks extrude, characters pop. No bounce, spin or full-frame crossfade; one hero action per step.
 6. A claim about a real product needs a real screenshot. Drawings on their own look invented, so when a slide says a product exists, is in use or does something, show its screen beside the drawing. In a scene, `prints.lay(shots, box)` (`core/src/kit/pieces/prints.ts`) frames 1 to 4 screenshots and lays them in a box like photos put down on the table, desktop screens in the kit's browser window and phone screens in a phone body. A shot is `{ src, w, h, kind? }`: import each `.png` (the import is its URL), give its pixel size as `w` and `h` exactly as the file has it, since nothing is measured, and set `kind` to `phone` for a phone screen (the default is `desktop`). Append the result's `el` to the scene and call its `show(tl, at)` in the step that brings the proof; example: `core/test/fixtures/deck/pieces/scenes/proof.ts`. A shot is never enlarged and its sides are never cut (the frames only round its corners): capture it at least as large as it will be shown, and cut away what the audience must not see before the file goes into the deck. Give the prints a box of their own, large enough: the browser bar keeps its height, so three or four desktop shots need the full content width (in half of it the bar takes about a fifth of each print), and a box that would show a picture under 48 px on its short side is an error. The prints lie slightly turned by default, each at its own small fixed angle, so they read as paper on the table; pass `{ turn: false }` as the third argument to lay them straight. `anim deck check` does not see three things here: a wrong `w`/`h` stretches the picture and nothing is reported (read the size from the file); a file that loads but does not decode shows as an empty dark screen and checks clean (a missing import fails the build, a 404 fails the check); and the check reads text, so a print laid over other content is not reported: look at the stills.
 

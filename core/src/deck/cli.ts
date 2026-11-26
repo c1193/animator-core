@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildDeck, type DeckBuild } from "./build.ts";
 import { checkDeck } from "./check.ts";
+import { deckIcons } from "./icons.ts";
 import { scriptCheck } from "./narration/check.ts";
 import { narrate } from "./narration/narrate.ts";
 import { SCRIPT_EDIT_PORT, scriptEdit } from "./narration/script-edit.ts";
@@ -22,6 +23,7 @@ Usage:
   anim deck present <deck.yaml> [--port N] [--no-build]
   anim deck script-check <deck.yaml> [--times] [--slide <id>,<id>...]
   anim deck script-edit <deck.yaml> [--port N]
+  anim deck icons <deck.yaml>
 
 Commands:
   build   deck.yaml + scenes -> one static folder: index.html, bundle.js, fonts, css, media/.
@@ -86,6 +88,18 @@ Commands:
           does, with today's date, when the script on disk is the one the page shows and no spoken line still
           holds a placeholder of the starter script. Reads no key and sends nothing to a voice. Prints
           http://localhost:<port>/ to open in Chrome on this machine, and runs until Ctrl+C.
+  icons   Bakes the icons that icons.yaml (beside deck.yaml) lists into the deck's palette. Each is an icon of the
+          Fluent Emoji flat set, fetched from Iconify once and kept in <deck dir>/cache/assets; every colour it
+          paints with becomes the colour icons.yaml maps it to: a token (--name), a hex, or { mix: [a, b, t] }
+          (t of the way from a to b, in OKLab). The palette is core/tokens/tokens.css, then core/tokens/deck.css,
+          then meta.theme, a later file overriding an earlier one, so after a theme change a run bakes again from
+          the cache. Writes <out>/<name>.svg (out: in icons.yaml, default assets/icons), LICENSE-fluent-emoji.txt
+          in <out> when it is missing, and the deck's assets.lock.json and LICENSES-assets.md, where each file is
+          marked modified (recoloured). Writes nothing unless every icon can be baked, and then only the files
+          whose bytes change. A colour the icon paints with that icons.yaml does not map is an error, unless
+          auto: true gives it the nearest palette colour (OKLab); those icons' entries are then printed with every
+          colour pinned, to paste into icons.yaml. A mapped colour the icon does not paint with is an error too.
+          Prints one line per icon: its file, then written or unchanged.
 
 Options:
   --out <dir>   build: output folder (default: <deck dir>/out/deck)
@@ -111,12 +125,13 @@ Exit codes: 0 ok, 1 check found issues (script-check: errors in the script; narr
 errors, no owner-rewrite line for a voice other than fake, clips failed their checks, or an mp3 with no manifest
 entry could not be read), 2 error (narrate and script-check: also an unknown slide or a rules file that is not
 valid; narrate: a manifest that is not a JSON object, a missing key, or a run stopped by an error from the voice;
-present: also a port in use, or --no-build with no build; script-edit: also a port in use).
+present: also a port in use, or --no-build with no build; script-edit: also a port in use; icons: anything in
+icons.yaml that cannot be baked, every such problem listed).
 `;
 
 class UsageError extends Error {}
 
-const COMMANDS = ["build", "serve", "check", "narrate", "present", "script-check", "script-edit"] as const;
+const COMMANDS = ["build", "serve", "check", "narrate", "present", "script-check", "script-edit", "icons"] as const;
 type Command = (typeof COMMANDS)[number];
 
 function parse(argv: string[]) {
@@ -164,6 +179,7 @@ function parse(argv: string[]) {
   if (command === "narrate" && values.out !== undefined) throw new UsageError("--out is for build and check (narrate writes into meta.narration.audio)");
   if (command === "script-check" && values.out !== undefined) throw new UsageError("--out is for build and check (script-check writes nothing)");
   if (command === "script-edit" && values.out !== undefined) throw new UsageError("--out is for build and check (script-edit writes only into the script file)");
+  if (command === "icons" && values.out !== undefined) throw new UsageError("--out is for build and check (icons writes where icons.yaml's out says)");
   if (command !== "narrate" && (values["dry-run"] || values.all || values.quota || values.force)) {
     throw new UsageError("--dry-run, --all, --quota and --force are for narrate");
   }
@@ -230,6 +246,18 @@ export async function deckMain(argv: string[]): Promise<number> {
       return await narrate(args.deck, { dryRun: args.dryRun, slides: args.slides, all: args.all, quota: args.quota, force: args.force }, io);
     }
     if (args.command === "script-check") return await scriptCheck(args.deck, { slides: args.slides, times: args.times }, io);
+    if (args.command === "icons") {
+      const r = await deckIcons(args.deck);
+      for (const i of r.icons) io.out(`${i.file} ${i.written ? "written" : "unchanged"}`);
+      if (r.pin) {
+        const n = r.icons.reduce((sum, i) => sum + i.auto.length, 0);
+        io.out(`# auto gave ${n} colour${n === 1 ? "" : "s"} the nearest palette colour; to pin them, put these entries in icons.yaml in place of their own:`);
+        process.stdout.write(r.pin);
+      }
+      const w = r.icons.filter((i) => i.written).length;
+      console.error(`anim deck icons: ${r.icons.length} icon${r.icons.length === 1 ? "" : "s"}, ${w} written -> ${r.out}`);
+      return 0;
+    }
     if (args.command === "script-edit") {
       const s = await scriptEdit(args.deck, { port: args.port, log: (line) => console.error(`anim deck script-edit: ${line}`) });
       process.stdout.write(`${s.url}\n`);

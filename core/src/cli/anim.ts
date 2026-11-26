@@ -44,7 +44,7 @@ Usage:
   anim build  <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]]
   anim check  <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]]
   anim render <video.yaml> [--out <dir>] [--sequence <id>[,<id>...]] [--quality draft|looks|delivery] [--workers N]
-  anim deck   build|serve|check|narrate|present|script-check|script-edit <deck.yaml> …  (live decks: see anim deck --help)
+  anim deck   build|serve|check|narrate|present|script-check|script-edit|icons <deck.yaml> …  (live decks: see anim deck --help)
   anim new    <template> <name> [--title <text>] [--lang <code>] [--speech <code>]
 
 Commands:

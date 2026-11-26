@@ -2,7 +2,8 @@
 // frontmatter present, every `anim <cmd>` it mentions is a real CLI subcommand (and every --flag on those
 // lines is a real option), every `core/...` path it cites exists, and it carries no client content.
 // The live deck manual (core/skills/animtool/DECK.md) is held to the same rules against `anim deck --help`,
-// and its examples must work: every yaml example loads, every layout has one, and the scene skeleton mounts.
+// and its examples must work: every yaml example loads, every layout has one, the scene skeleton mounts, and the
+// icons.yaml example is one `anim deck icons` takes.
 // The narration manual (core/skills/animtool/NARRATION.md) too: its commands are real and whole on their line, each
 // flag is one its own command takes, its core/ paths and its links (headings included) exist, it is English, and its
 // yaml blocks are the files of one deck folder that loads with the fake voice and passes the script check.
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "yaml";
+import { deckPalette, iconColors, readIconsSpec } from "../src/deck/icons.ts";
 import { checkScript, findingText } from "../src/deck/narration/check.ts";
 import { loadNarration, narrationClips } from "../src/deck/narration/config.ts";
 import { LAYOUT_NAMES, loadDeck } from "../src/deck/spec.ts";
@@ -130,14 +132,14 @@ test("DECK.md cites only real anim commands, and every anim deck command", () =>
   const unknown = [...new Set([...md.matchAll(ANIM_CMD)].map((m) => m[1]!))].filter((c) => !helpCommands().has(c));
   expect(unknown).toEqual([]);
   const real = deckCommands();
-  expect([...real].sort()).toEqual(["build", "check", "narrate", "present", "script-check", "script-edit", "serve"]); // parsed the help, not nothing
+  expect([...real].sort()).toEqual(["build", "check", "icons", "narrate", "present", "script-check", "script-edit", "serve"]); // parsed the help, not nothing
   const cited = new Set([...md.matchAll(DECK_CMD)].map((m) => m[1]!));
   expect([...cited].sort()).toEqual([...real].sort()); // all of them documented, nothing else
 });
 
 test("every --flag on an anim command line in DECK.md is an option of that command's help", () => {
   const md = deckMd();
-  const deckFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+(build|serve|check|narrate|present|script-check|script-edit)\b/);
+  const deckFlags = flagsOn(md, /\banim(?:\.ts)?[ \t]+deck[ \t]+(build|serve|check|narrate|present|script-check|script-edit|icons)\b/);
   expect(deckFlags.size).toBeGreaterThan(2);
   expect([...deckFlags].filter((f) => !listedIn(deckHelp)(f))).toEqual([]);
   // narrate is cited with every flag it takes
@@ -197,6 +199,23 @@ test("every yaml example in DECK.md loads", async () => {
       }
     }
     expect(failed).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the icons.yaml example in DECK.md is a valid icons.yaml whose colours resolve in the core palette", () => {
+  // a plain fence whose first line names the file (a yaml fence would be taken for a deck by the test above)
+  const examples = [...deckMd().matchAll(/^```\n(# icons\.yaml\n[\s\S]*?)^```/gm)].map((m) => m[1]!);
+  expect(examples.length).toBe(1);
+  const dir = mkdtempSync(join(tmpdir(), "deck-md-icons-"));
+  try {
+    writeFileSync(join(dir, "deck.yaml"), 'meta:\n  title: Example\n  aspect: "16:9"\n  lang: en\nslides: []\n');
+    writeFileSync(join(dir, "icons.yaml"), examples[0]!);
+    const spec = readIconsSpec(dir);
+    expect(spec.icons.map((i) => i.name)).toEqual(["bell", "report"]);
+    const colors = iconColors(spec, deckPalette(join(dir, "deck.yaml")));
+    expect([...colors.values()].map((m) => m.size)).toEqual([3, 4]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
