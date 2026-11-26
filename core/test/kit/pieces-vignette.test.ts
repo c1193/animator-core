@@ -262,10 +262,10 @@ test("finished: island, board, person, label, character and a rising block look 
     played.tl.totalTime(played.tl.duration(), true);
     const part = make();
     const old = part.tl;
-    expect(vignette.finished(part)).toBe(part);
+    expect(vignette.finished(part) === part).toBe(true);
     expect({ name, html: html(part as never) }).toEqual({ name, html: html(played as never) });
     // the part's timeline is a new, empty one; the old one keeps no tween at any depth; neither stays on GSAP's root
-    expect(part.tl).not.toBe(old);
+    expect(part.tl !== old).toBe(true);
     expect([part.tl.duration(), part.tl.paused(), old.getChildren(true, true, false).length]).toEqual([0, true, 0]);
     // compared as booleans and a count: a timeline in a failed expectation makes the runner print GSAP's whole graph
     expect({ name, offRoot: [part.tl.parent === null, old.parent === null] }).toEqual({ name, offRoot: [true, true] });
@@ -399,6 +399,24 @@ test("finished part made of several: a part inside it placed afterwards stays as
   for (const t of [0, 0.5, 1.2, 4, 0.2, 0]) {
     later.totalTime(t, true);
     expect({ t, now: { board: boardHtml(b), person: norm(p.el.outerHTML) } }).toEqual({ t, now: done });
+  }
+});
+
+test("finished part made of several: a call made afterwards on a timeline left inside it draws nothing, at once or later", () => {
+  const { b, unit } = unitOf();
+  const old = unit.tl;
+  vignette.finished(unit);
+  // the board's own timeline is still inside the emptied one, which no slide plays; row 0 has no mark
+  b.notice(b.tl, 0, 0.5);
+  const kept = { v: 0 };
+  old.to(kept, { v: 1, duration: 0.2 }, 0.1);
+  expect({ row: rowState(b, 0), v: kept.v }).toEqual({ row: { mark: UNMARKED, dot: "var(--ok)" }, v: 0 });
+  const slide = tl0();
+  slide.to({}, { duration: 3 }, 0);
+  preroll(slide);
+  for (const t of [0, 1, 3, 0]) {
+    slide.totalTime(t, true);
+    expect({ t, row: rowState(b, 0), v: kept.v }).toEqual({ t, row: { mark: UNMARKED, dot: "var(--ok)" }, v: 0 });
   }
 });
 

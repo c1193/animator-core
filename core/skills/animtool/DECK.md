@@ -237,7 +237,8 @@ The steps (compact, tight, split, table sizes) are taken on their own. What stil
   the spread of x − y; down: the spread of (x + y) / 2 − 1.15 z) and how far it reaches left of and above the
   grid's origin. A plate's stepped shadow counts: it reaches `PLATE_SHADOW.right` and `PLATE_SHADOW.down` past the
   plate's front corners. Only grid units grow with the frame: size people as a multiple of `u`, and take what is
-  fixed in px off the box first (a board's page stands `props.boardH(rows)` px above its panel). Then
+  fixed in px off the box first (a board's panel, with its page on it, stands `props.boardH(rows)` px above the
+  top of its posts). Then
   `vignette.stage(root, ctx.size, "<name>")` adds the layers (`world`, `faces`, `actors`, `ui`). Build each part
   with `at: 0` and pass it to `vignette.finished(part)`: it is drawn as its build leaves it, and nothing replays
   that build. Collect the parts in groups on their layers, `vignette.group(layer, cls, ...els)` for SVG and

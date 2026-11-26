@@ -79,10 +79,14 @@ function loose(): Timeline {
  * outermost clock they reach. A call made before finishing, on the part's timeline or on one nested in it, now reaches
  * the emptied timeline and starts at or before 0 there; a call on the slide starts at 0 or later (the deck keeps its
  * root timelines paused on GSAP's root, which starts at 0). So a settle on the slide fades a mark noticed before.
- * Two cases are not covered. A timeline that was inside the part, kept by the caller and placed afterwards (the old
+ * Four cases are not covered. A timeline that was inside the part, kept by the caller and placed afterwards (the old
  * `tl`, or the `tl` of a board inside a part made of several) replays nothing, being empty, but the calls made on it
- * then start on the slide's clock, where a board may order them after the slide's own. And a slide whose root timeline
- * is playing rather than paused has a root clock this ordering does not hold for.
+ * then start on the slide's clock, where a board may order them after the slide's own. A call made after finishing on
+ * such a timeline, left unplaced, is never played: after finishing, calls go on the slide's timelines. Calls from two
+ * finishes of one board (finished, given more calls on its new `tl`, then finished again, alone or inside a part made
+ * of several) are not ordered among themselves: finish a part once. And the ordering needs the slide's root timeline
+ * to start at or after 0 on GSAP's root, as the deck's paused roots do; a root seeked while it plays moves its start
+ * below 0 and keeps it there once paused.
  *
  * For parts built with an `at` and a `tl` of their own (props.island, props.board, cast.person, label(), character(),
  * iso blocks with a rise…). A paper piece has no `tl`: it needs no finishing, its own show() goes into riseIn().
@@ -105,6 +109,8 @@ export function finished<P extends { tl: Timeline }>(part: P): P {
   t.totalTime(end, true);
   // tweens only: a timeline nested in t keeps t as its parent, so the calls made on it keep t's clock
   for (const tw of t.getChildren(true, true, false)) tw.parent?.remove(tw);
+  // back to 0, with nothing left in it to draw: under a playhead left at the end, whatever is added later is drawn at once
+  t.totalTime(0, true);
   // the start before leaving the root: on a timeline with no parent, startTime() puts it back on the root
   t.startTime(-end / (t.timeScale() || 1));
   t.parent?.remove(t);
@@ -221,8 +227,8 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
  *
  * Only what is drawn in grid units grows with u. Anything set in px stays the same size at every u: a board's page
  * (its height comes from its rows, not from u), outlines, and a figure given a size in px. Give a figure a size in
- * units of u (size = k · u), and take a fixed px reach off the box before the call (a board's page above its panel:
- * move box.y down and cut box.h by the page's height).
+ * units of u (size = k · u), and take a fixed px reach off the box before the call (a board's panel, which carries
+ * its page, stands props.boardH(rows) px above the top of its posts: move box.y down and cut box.h by that).
  * Throws on a box with a w or h not above 0 or a non-finite x or y, a span with a w or h not above 0 or a non-finite
  * left or up, a max that is not a number above 0, and a box and span so far apart in size that u comes out 0 or
  * Infinity (or the origin not a finite point).
