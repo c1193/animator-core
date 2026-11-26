@@ -8,11 +8,16 @@
      line. The status's first line is the version line. The header of STORYBOARD.md and the "outline:" field of
      PROGRESS.md copy it as it stands, so it has one fixed form (#<n> is a row of RULINGS.md):
        v0 · not signed
+       v<N> · not signed
        v<N> · signed v<N> <date> (#<n>)
+       v<N+1> · signed v<N> <date> (#<n>) · 04 of v<N+1> on its card, not signed
        v<N+1> · signed v<N> <date> (#<n>) · 04 of v<N+1> signed on its card <date> (#<m>)
-     The last is a version made from a storyboard comment: the owner signs its changed slide by ticking that card
-     (several slides of one review: "04, 07 of v<N+1> signed on their cards"). Once the outline is signed, the line
-     under the version line reads, with the same in one gate row of RULINGS.md:
+     The second is a later draft the owner has not signed yet. The last two are a version made from a storyboard
+     comment, before and after the owner signs its changed slide by ticking that card (several slides of one review:
+     "04, 07 of v<N+1> signed on their cards"). Each further version made from a storyboard comment adds one more such
+     part at the end, so with two (here v2 signed, then v3 and v4 from the storyboard) the line reads:
+       v4 · signed v2 <date> (#9) · 04 of v3 signed on its card <date> (#12) · 07 of v4 signed on its card <date> (#15)
+     Once the outline is signed, the line under the version line reads, with the same in one gate row of RULINGS.md:
        signed v<N> <date>: 01 ok, 02 ok, … · backup: 13 ok, … · owner: "<the owner's words, as said>"
      Backup slides are signed like the main ones: the gate waits until every slide, backup included, is ok. -->
 
@@ -27,7 +32,7 @@ exactly as it will appear. The speech language: **Say**. The owner's working lan
 the coverage map, the check findings (Claim, Evidence, Suggestion, Recheck) and the change log, the owner's words
 quoted as said. The content rules: word for word as `BRIEF.md` has them. English: headings and section names (the
 time table's too), labels, slide ids, form names and the fixed values (Severity: high, medium, low; Outcome: applied,
-to the owner, dropped).
+to the owner, dropped; Asked by: owner, AI).
 
 ## Who reads what
 
@@ -142,4 +147,4 @@ of the new version, and the status's version line gains its "signed on its card"
 
 | Version | Date | Change | Asked by |
 |---|---|---|---|
-| v0 | {{date}} | first draft | AI |
+| v0 | {{date}} | <first draft, written in the owner's working language> | AI |

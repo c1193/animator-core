@@ -26,7 +26,7 @@ the change log are written in the owner's working language (`BRIEF.md`, Language
 On-screen text quoted inside a hold stays in the slide language, exactly as it will appear, and the lines under
 `Say now:` are in the speech language, as the outline has them. Card headings, slide ids, form names (the Shown as
 column's among them), the fixed labels (`Idea:`, `Open:`, `Answer:`, `AI:`, `Say now:`, `Owner: [ ] ok [ ] change:`),
-the fixed words `none` and `backup`, the Status values and the Builder block stay in English.
+the fixed words `none` and `backup`, the Status and Asked by values (owner, AI) and the Builder block stay in English.
 
 ## Proof points
 
@@ -79,4 +79,4 @@ so the owner ticks words already read. That tick signs that slide of the new ver
 
 | Date | Card | Change | Asked by |
 |---|---|---|---|
-| {{date}} | all | file opened | AI |
+|  |  |  |  |

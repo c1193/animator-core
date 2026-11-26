@@ -351,12 +351,13 @@ test("the brief asks for the owner's working language beside the slide and speec
   expect(storyboard).toContain("written in the owner's working language (`BRIEF.md`, Languages)");
 });
 
-test("the brief seeds Q0 with the title and languages as scaffolded, and has a line for the title and the project repo", async () => {
+test("the brief offers the title and languages as scaffolded as Q0's default, and has a line for the title and the project repo", async () => {
   const r = await scaffold({ template: "presentation", name: "seeded", root: makeRoot(), title: "Seeded", lang: "en", speech: "th", date: DATE });
   const brief = readFileSync(join(r.dir, "BRIEF.md"), "utf8");
   const q0 = brief.split("\n").find((l) => l.startsWith("| Q0 |"))!;
+  // the scaffold cannot know whether the owner gave these: they are the default offered, and Answer and Date stay empty
   expect(q0.split("|").map((c) => c.trim()).slice(1, -1)).toEqual([
-    "Q0", "", "", "every file", "before scaffold", "", '"Seeded", slides `en`, speech `th` (as scaffolded)', DATE,
+    "Q0", "", "", "every file", "before scaffold", '"Seeded", slides `en`, speech `th` (as scaffolded)', "", "",
   ]);
   expect(brief.split("\n## Occasion\n")[1]!.split("\n")[1]).toStartWith('- Title: "Seeded" (Q0).');
   expect(brief).toContain("\n## Project repo\n");

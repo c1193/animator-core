@@ -5,8 +5,8 @@ came with the brief first: the request, the tender or invitation, the sources, a
 used before" (a reference, not a look to match). Then ask every "before outline" question in one round, in the
 owner's working language (see Languages), most important first, each with a default the owner can accept in one word.
 
-Gate: every "before outline" question has an answer. Before it, no outline. The answers are the gate's yes: a
-default counts once the owner has accepted it, an answer read from the sources once the owner has confirmed it. A
+Gate: every "before outline" question has an answer, Q0 included. Before it, no outline. The answers are the gate's
+yes: a default counts once the owner has accepted it, an answer read from the sources once the owner has confirmed it. A
 question the owner hands over ("you decide") counts as answered: its Answer cell quotes the hand-over and names the
 AI's choice with its provisional row in `RULINGS.md`. One gate row in `RULINGS.md` gives the date of the last answer
 and lists those provisional rows.
@@ -18,23 +18,26 @@ scaffold"). An answer the AI read from the sources rather than heard from the ow
 quoted back before it becomes a ruling in `RULINGS.md`. Question, Why it matters, Default offered and Answer are
 written in the owner's working language (the owner's own answer quoted as said); the column labels, the ids and the
 notes under the sections below stay in English. Q0 is the title and the two languages, asked before the scaffold
-since the scaffold writes them into many files: its Answer is what the scaffold wrote, and its Question is written
-like the others. If the owner had not given them, ask Q0 in the round like the rest.
+since the scaffold writes them into many files; its Question is written like the others, and its Default offered is
+what the scaffold wrote. When the owner gave them before the scaffold, its Answer quotes the owner's words with their
+date; if not, ask Q0 in the round like the rest. The owner's answer is also a `confirms #1` row in `RULINGS.md`
+(`replaces #1` when it differs from the scaffold's).
 
 Came with the brief: `<the request, the tender or invitation, the sources>` · round sent: `<date>` · answered: `<date>`
 
 | # | Question | Why it matters | Affects (stage or slide) | Needed by | Default offered | Answer | Date |
 |---|---|---|---|---|---|---|---|
-| Q0 |  |  | every file | before scaffold |  | "{{title}}", slides `{{lang}}`, speech `{{speech}}` (as scaffolded) | {{date}} |
+| Q0 |  |  | every file | before scaffold | "{{title}}", slides `{{lang}}`, speech `{{speech}}` (as scaffolded) |  |  |
 | Q1 |  |  |  | before outline |  |  |  |
 | Q2 |  |  |  | before outline |  |  |  |
 | Q3 |  |  |  | by stage 3 |  |  |  |
 
 ## Occasion
 
-- Title: "{{title}}" (Q0). Once work is in the project, a new title is changed by hand, never by scaffolding again:
-  `meta.title` in `deck.yaml`, `dev-look.yaml` and `dev-example.yaml`, the title slide, and the first heading of each
-  `.md` file.
+- Title: "{{title}}" (Q0). Once work is in the project, a new title is changed by hand, never by scaffolding again,
+  wherever the old one stands: `meta.title` and the `footer:` line (commented out or not) in `deck.yaml`,
+  `dev-look.yaml` and `dev-example.yaml`, the comment on the first line of `deck.yaml`, the title slide, and the first
+  heading of each `.md` file. A search of the project for the old title finds every one.
 - Date, start time and time zone:
 - Venue, or the meeting app (and who hosts the call):
 - Presenting machine: operating system, browser, whose machine:

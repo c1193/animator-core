@@ -5,8 +5,9 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
 [playbook's working rules](../../core/templates/presentation/PLAYBOOK.md#2-working-rules).
 
 - **What gets a row.** The brief's answers stay in `BRIEF.md`. From the brief, this file gets its gate row, one
-  provisional row per call handed over, and a row for an answer that confirms a scaffold call (such as #1) or skips a
-  stage. From the outline on, every decision is a row.
+  provisional row per call handed over, a `confirms #1` row for the owner's answer to Q0 (the title and languages;
+  `replaces #1` when it differs from the scaffold's), and a row for an answer that skips a stage. From the outline on,
+  every decision is a row.
 - **Where the yes comes from.** The owner answers in chat or edits a file; either way the AI writes the row and
   quotes the owner's reply. A tick the AI sets in a file on the owner's behalf (a storyboard card) records that
   reply; the row here is the evidence.
@@ -14,9 +15,10 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
   Then write the owner's words as said, and the reading they confirmed.
 - **Calls on the owner's behalf** are `provisional`, one row per call, with what they cost if wrong. They are named
   to the owner, each with the choice made, once per stage gate (in the list that goes with that gate's review), not at
-  every review. Each becomes `firm` only on the owner's yes. That yes is a new row, `confirms #N`, with the owner's
-  words; in row N only the Status cell changes, to `firm (#M)`. One reply that says yes to several calls, each named,
-  may be one row that confirms them all (`confirms #N, #P`).
+  every review. Each becomes `firm` on the owner's yes, or on a second hand-over as the next point says, and in no
+  other way. That yes is a new row, `confirms #N`, with the owner's words; in row N only the Status cell changes, to
+  `firm (#M)`. One reply that says yes to several calls, each named, may be one row that confirms them all
+  (`confirms #N, #P`).
 - **A call the owner hands over** ("you decide, and note it") is one of these calls: `provisional`, one row per call
   even when one reply hands over several, each row quoting the words that handed it over. A first hand-over is not a
   yes to what was chosen and never makes a call firm: the next stage gate names the choice like any other call. If
@@ -33,8 +35,8 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
   the script rewrite done, the ear gate, the full listen, the rehearsal. No gate is passed by a skip row: the look
   verdict is given on the sheet, the default look's too, and a reply given without seeing it leaves the gate open.
   An owner who declines look samples in words gets a choice row (the look chosen); the starter sheet still goes out
-  with the outline, and the gate passes on the reply to it. Only a stage the brief rules out is skipped (stage 6 with
-  no demo, stage 8 for a deck the owner speaks), marked so in `PROGRESS.md` with the brief's answer.
+  with the outline, and the gate passes on the owner's yes in reply to it. Only a stage the brief rules out is skipped
+  (stage 6 with no demo, stage 8 for a deck the owner speaks), marked so in `PROGRESS.md` with the brief's answer.
 - **Languages.** The owner's words are quoted as said, in the language they were said in; the rest of every row is
   in English.
 - A ruling that would hold for every deck is proposed as a change to the playbook, in core, not only written here.
