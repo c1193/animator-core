@@ -114,6 +114,10 @@ Ruling: `--bg` and `--ink` were retuned from the navy placeholder to this light 
   - It renders pre-segmented newmm words as nowrap spans and throws if the string was not segmented.
   - List every string in the sequence's `texts` export, including `"+"` and `"1"`.
 - Line height is `--lh-th` (1.65) and never lower for Thai.
+- **The deck face is Kanit** (400–700, Thai and Latin in one tone). `core/tokens/deck.css` sets both `--font-display` and `--font-body` to it, so on a deck the kit's parts are set in Kanit too.
+  - Its glyph box (ascent plus descent, the room Thai marks take above and below a line) is 1.495 em. `GLYPH_EM` in `type.ts` holds it, with Plex's 1.65 and Anuphan's 1.3.
+  - Text a scene sets in px takes `lineBox(px)` as its line height: the glyph box rounded up to a whole px (28 → 42, 30 → 45, 36 → 54, 40 → 60). The `TEXT` presets carry these boxes; `textLine(ctx, text, TEXT.body)` sets one line with one. A tighter line lets the marks hang into the next line, and the deck's check reports it.
+  - Never theme `--lh-th` below the face's glyph box (1.495 on a deck), not even on a slide with no Thai.
 - Labels are 1–4 words on one line. Sticky notes may wrap, and they wrap by words.
 - **Numbers** use Anuphan 700. Counters roll as an odometer with fixed digit cells, so there is no dependency on tabular figures.
 - Latin inside Thai uses the same face. No all-caps Latin labels and no tracked-out eyebrows.
@@ -217,3 +221,6 @@ Don't:
 | `pop` · `stagger` · `wipe` · `highlight` · `glow` | fx.ts | Entrance and emphasis helpers. |
 | `background` · `grain` | ground.ts | Static screen-space ground, grain PNG, night cross-fade. |
 | `shot` · `SHOT` · `EASE` · `BEAT` · `place` · `preroll` · `theme` · `rng` | util.ts | Camera grammar, vocabulary, plumbing. |
+| `GLYPH_EM` · `lineBox` · `TEXT` · `textLine` | type.ts | Glyph boxes of the bundled faces, px line boxes from them (§6.1), Kanit text presets, one nowrap line through `ctx.text.th`. |
+| `RISE` · `rises` · `riser` · `rowsIn` · `hideRows` · `fader` · `hiddenUntil` · `SHADOW` · `hard` | show.ts | The one entrance of paper and UI: hidden from mount, then a fade and a 24 px rise over 0.45 s, rows 0.08 s apart (`RISE`; the deck's `MOTION` reads it). An opacity channel, a switch that keeps a popping part undrawn until its pop, the hard shadow. |
+| `steps` · `schedule` · `TAIL` | steps.ts | One step per press, a hold at the end of each. `schedule(ids)` names the steps first and fills them in any order (`on`, `put`), each ending with a 0.06 s tail; an unknown id throws. |

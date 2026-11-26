@@ -303,6 +303,17 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   `texts`), no measuring the DOM: positions come from `ctx.content` and the kit's maths.
 - **Steps:** every step needs a tween. A step starts exactly at the hold before it, so a `tl.set` at step time 0
   already shows during that hold: reveal with a tween. Returning a bare paused timeline gives one hold at its end.
+- **Many parts per step:** `schedule(["road", "build"])` names the steps up front, so each part is scheduled where it
+  is drawn: `on(step, (tl) => …)` adds a build to a step, `put(step, layer, part)` appends a part and starts its
+  timeline with the step. `done()` builds the steps in that order and ends each with `TAIL` (0.06 s), so a hold never
+  rests on the last frame of a tween. An unknown step id, or a step with nothing on it, throws.
+- **Entrances:** paper and UI enter with the kit's one entrance (`RISE`: fade and a 24 px rise over 0.45 s, rows
+  0.08 s apart); never hand-type those numbers in a scene. `rises(el)` for an HTML piece, `riser(cls, ...parts)` for
+  SVG parts, `hideRows` and `rowsIn` for rows; `show(tl, at)` puts the entrance on a timeline. `hiddenUntil(el, tl,
+  at)` keeps a part that pops in from scale 0 undrawn until its pop. A hard shadow is `hard(dx, dy)`.
+- **Line boxes:** text a scene sets in px takes `lineBox(px)` as its line height (Kanit's glyph box rounded up: 28 px
+  text on a 42 px line), or a `TEXT` preset through `textLine(ctx, text, TEXT.body)`. Never theme `--lh-th` lower to
+  fit a pill or a note.
 - **Text:** every string goes through the kit (`label`) or `ctx.text.th`. Every Thai string must be in `texts` (an
   array, or a function of `params`), or the deck fails to start with `text not pre-segmented`; list Latin ones too.
 - Read `core/kit/STYLE.md` before designing a scene; build worlds from the kit's iso parts and characters.

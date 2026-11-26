@@ -1,13 +1,15 @@
 // Live deck motion and page geometry: one place for the numbers every layout, scene and the page frame share.
-// Browser code (also importable from Node: plain data).
-import type { Box } from "../../kit/util.ts";
+// Browser code, also importable from Node: plain data, plus the kit's entrance numbers (which load the kit's gsap).
+import { RISE } from "../../kit/show.ts";
+import { BEAT, type Box } from "../../kit/util.ts";
 
 /**
- * Seconds and px. enter/rise/stagger = the classic entrance (fade + rise); swapOut = the slide change: the old slide
- * fades out over swapOut, then the new one is shown at once (no fade: its own build is its entrance) and starts its
- * build. Two slides' text is never on screen at once.
+ * Seconds and px. enter/rise/stagger = the classic entrance (fade + rise), the kit's own (RISE, BEAT), so classic
+ * layouts and scenes enter alike; swapOut = the slide change: the old slide fades out over swapOut, then the new one
+ * is shown at once (no fade: its own build is its entrance) and starts its build. Two slides' text is never on screen
+ * at once.
  */
-export const MOTION = { enter: 0.45, rise: 24, stagger: 0.08, swapOut: 0.25 } as const;
+export const MOTION = { enter: BEAT.enter, rise: RISE.px, stagger: BEAT.stagger, swapOut: 0.25 } as const;
 
 /**
  * Page frame geometry at 1920×1080, inside the 16:9 safe area (96 px left/right, 54 px top/bottom).

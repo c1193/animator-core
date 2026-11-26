@@ -1,5 +1,5 @@
 import { test, expect, beforeEach } from "bun:test";
-import { gsap, logo, spotlight, steps, type Box, type SpotStop } from "../../src/kit/index.ts";
+import { TAIL, gsap, logo, schedule, spotlight, steps, tl0, type Box, type SpotStop, type Timeline } from "../../src/kit/index.ts";
 import { expectDeterministic, host, PAGE_SVG } from "./helpers.ts";
 
 let root: HTMLElement;
@@ -50,6 +50,85 @@ test("done() prerolls: a step's start values are the mount-time state", () => {
   gsap.set(el, { opacity: 0.3 }); // a change after mount must not become the tween's start
   r.tl.totalTime(0.25, true);
   expect(el.style.opacity).toBe("0.5"); // halfway from 0 (mount), not from 0.3
+});
+
+// ---- schedule -----------------------------------------------------------------------
+
+test("schedule: the holds of steps() with the same builds, each step longer by TAIL", () => {
+  expect(TAIL).toBe(0.06);
+  const builds: [string, number][] = [["a", 0.5], ["b", 1.25], ["c", 0.3]];
+  const plain = steps();
+  for (const [id, d] of builds) plain.step(id, (tl) => { tl.to({}, { duration: d }); });
+  const p = plain.done();
+  const s = schedule(["a", "b", "c"]);
+  // filled out of order, as a scene does while it lays itself out
+  for (const [id, d] of [...builds].reverse()) s.on(id as "a" | "b" | "c", (tl) => { tl.to({}, { duration: d }); });
+  const r = s.done();
+  expect(r.ids).toEqual(p.ids);
+  expect(r.holds).toHaveLength(3);
+  r.holds.forEach((h, i) => expect(h).toBeCloseTo(p.holds[i]! + (i + 1) * TAIL, 9));
+  expect(r.tl.duration()).toBeCloseTo(r.holds.at(-1)!, 9);
+  expect(r.tl.paused()).toBe(true);
+});
+
+test("schedule: the builds of a step run in the order they were added, on the step's own timeline", () => {
+  const seen: string[] = [];
+  const s = schedule(["one", "two"]);
+  s.on("two", (tl) => { seen.push("two:first"); tl.to({}, { duration: 0.2 }); });
+  s.on("one", (tl) => { seen.push("one"); tl.to({}, { duration: 0.4 }); });
+  // a second build of the same step starts at the step's time 0 too: the step is as long as the longer one
+  s.on("two", (tl) => { seen.push("two:second"); tl.to({}, { duration: 0.7 }, 0); });
+  const r = s.done();
+  expect(seen).toEqual(["one", "two:first", "two:second"]);
+  expect(r.holds[0]).toBeCloseTo(0.4 + TAIL, 9);
+  expect(r.holds[1]).toBeCloseTo(0.4 + TAIL + 0.7 + TAIL, 9);
+});
+
+test("schedule: put appends the part and starts its timeline with its step", () => {
+  const layer = document.createElement("div");
+  root.append(layer);
+  const el = document.createElement("div");
+  gsap.set(el, { opacity: 0 });
+  const tl = tl0();
+  tl.to(el, { opacity: 1, duration: 0.5, ease: "none" }, 0);
+  const s = schedule(["first", "second"]);
+  s.on("first", (t) => { t.to({}, { duration: 1 }); });
+  const part = s.put("second", layer, { el, tl });
+  expect(part.el).toBe(el);
+  expect(el.parentElement).toBe(layer);
+  const r = s.done();
+  const start = r.holds[0]!; // 1 + TAIL
+  r.tl.totalTime(start, true);
+  expect(el.style.opacity).toBe("0");
+  r.tl.totalTime(start + 0.25, true);
+  expect(el.style.opacity).toBe("0.5");
+  r.tl.totalTime(start + 0.5, true);
+  expect(el.style.opacity).toBe("1");
+  expect(r.holds[1]).toBeCloseTo(start + 0.5 + TAIL, 9);
+});
+
+test("schedule throws on an unknown step id, in on and in put (and put appends nothing)", () => {
+  const s = schedule(["a", "b"]);
+  const f = (tl: Timeline) => { tl.to({}, { duration: 0.2 }); };
+  expect(() => s.on("c" as "a", f)).toThrow(/unknown step id "c"/);
+  const layer = document.createElement("div");
+  expect(() => s.put("nope" as "a", layer, { el: document.createElement("div"), tl: tl0() })).toThrow(/unknown step id "nope"/);
+  expect(layer.children).toHaveLength(0);
+});
+
+test("schedule throws on duplicate or missing ids, on a step with nothing on it, and on use after done()", () => {
+  const f = (tl: Timeline) => { tl.to({}, { duration: 0.2 }); };
+  expect(() => schedule(["a", "a"])).toThrow(/duplicate step id "a"/);
+  expect(() => schedule([])).toThrow(/no step ids/);
+  // TAIL alone does not make a step: an empty one is a press that shows nothing
+  const empty = schedule(["a", "b"]);
+  empty.on("a", f);
+  expect(() => empty.done()).toThrow(/step "b" has no duration/);
+  const s = schedule(["a"]);
+  s.on("a", f);
+  s.done();
+  expect(() => s.on("a", f)).toThrow(/after done\(\)/);
+  expect(() => s.done()).toThrow(/already called/);
 });
 
 // ---- spotlight ----------------------------------------------------------------------

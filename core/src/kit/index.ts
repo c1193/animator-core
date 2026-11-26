@@ -3,6 +3,8 @@
 // timeline you pass at a time you pass.
 // Convention: every `at` option is a SEQUENCE time; place each part at 0 with place(main, part, 0).
 export * from "./util.ts";
+export * from "./type.ts";
+export * from "./show.ts";
 export * from "./art.ts";
 export * from "./character.ts";
 export * from "./label.ts";
