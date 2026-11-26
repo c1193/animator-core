@@ -6,7 +6,7 @@
 import { test, expect, beforeEach } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { cast, colorsOf, lineBox, paper, preroll, schedule, svgLayer, type Box } from "../../src/kit/index.ts";
+import { cast, character, colorsOf, lineBox, paper, preroll, schedule, svgLayer, type Box } from "../../src/kit/index.ts";
 import * as deck from "../../src/deck/index.ts";
 import { FIGURES, FIGURE_ART, FIGURE_COLORS, FIGURE_ICONS } from "../../src/kit/pieces/figures.ts";
 import { expectDeterministic, host, PAGE_SVG, textCtx } from "./helpers.ts";
@@ -341,6 +341,71 @@ test("a hop during or before the pop leaves the pop as it is: the body moves exa
   preroll(mid.tl);
   mid.tl.totalTime(0.87, true);
   expect(hopOf(mid)).toBe("translate(500 584) scale(0.94 1.08) translate(-500 -600)");
+});
+
+/** A hop group's transform read back as its lift (px) and its two scales; no transform is the rest state. */
+const hopState = (p: { el: Element }) => {
+  const t = hopOf(p);
+  if (t === null) return { y: 0, sx: 1, sy: 1 };
+  const m = /^translate\(500 ([-\d.]+)\) scale\(([-\d.]+) ([-\d.]+)\) translate\(-500 -600\)$/.exec(t)!;
+  return { y: Number(m[1]) - 600, sx: Number(m[2]), sy: Number(m[3]) };
+};
+/** Each value is written rounded to 3 decimals, so a sum or product of two may differ from the written one by this. */
+const near = (a: number, b: number) => Math.abs(a - b) <= 0.003;
+
+test("hops that overlap add up: the lifts are summed and the squashes multiplied", () => {
+  // two hops starting together: at the top, twice the lift, each scale squared
+  const both = make();
+  const at = both.tl.duration();
+  both.hop(both.tl, at);
+  both.hop(both.tl, at);
+  preroll(both.tl);
+  both.tl.totalTime(at + 0.17, true);
+  expect(hopOf(both)).toBe("translate(500 568) scale(0.884 1.166) translate(-500 -600)");
+  // two hops 0.1 s apart against each one alone, through the whole overlap
+  const first = make(), second = make(), pair = make();
+  first.hop(first.tl, at);
+  second.hop(second.tl, at + 0.1);
+  pair.hop(pair.tl, at);
+  pair.hop(pair.tl, at + 0.1);
+  for (const p of [first, second, pair]) preroll(p.tl);
+  for (const t of [0.05, 0.12, 0.17, 0.22, 0.3, 0.36, 0.42, 0.5, 0.6, 0.68]) {
+    for (const p of [first, second, pair]) p.tl.totalTime(at + t, true);
+    const [a, b, ab] = [hopState(first), hopState(second), hopState(pair)];
+    expect({ t, y: near(ab.y, a.y + b.y), sx: near(ab.sx, a.sx * b.sx), sy: near(ab.sy, a.sy * b.sy) }).toEqual({ t, y: true, sx: true, sy: true });
+  }
+  // the pair really overlaps: at 0.22 s both are under way and both lift
+  for (const p of [first, second]) p.tl.totalTime(at + 0.22, true);
+  expect([hopState(first).y < -1, hopState(second).y < -1]).toEqual([true, true]);
+});
+
+test("the cast's hop moves as character()'s own hop does, key by key and between the keys", () => {
+  // character()'s hop on a figure that is already standing, beside a person hopping after its entrance
+  const layer = svgLayer(root, { w: 1920, h: 1080 });
+  const ch = character(FIGURES.woman, { x: 500, y: 600, size: 100, eyes: false, hops: [0] });
+  layer.append(ch.el);
+  const p = make();
+  const at = p.tl.duration();
+  p.hop(p.tl, at);
+  preroll(p.tl);
+  /** character()'s body transform as lift and scales: translate(0 y) scale(sx sy), each part left out at rest. */
+  const bodyState = () => {
+    const t = ch.el.querySelector(".k-body")!.getAttribute("transform") ?? "";
+    const y = /translate\(0 ([-\d.]+)\)/.exec(t);
+    const s = /scale\(([-\d.]+) ([-\d.]+)\)/.exec(t);
+    return { y: y ? Number(y[1]) : 0, sx: s ? Number(s[1]) : 1, sy: s ? Number(s[2]) : 1 };
+  };
+  for (const t of [0.08, 0.17, 0.25, 0.32, 0.36, 0.39, 0.5]) {
+    ch.tl.totalTime(t, true);
+    p.tl.totalTime(at + t, true);
+    const [want, got] = [bodyState(), hopState(p)];
+    expect({ t, y: near(got.y, want.y), sx: near(got.sx, want.sx), sy: near(got.sy, want.sy) }).toEqual({ t, y: true, sx: true, sy: true });
+  }
+  // and the comparison is not of two rests: the character is up at 0.17 and squashed at 0.39
+  ch.tl.totalTime(0.17, true);
+  expect(bodyState().y).toBeLessThan(-10);
+  ch.tl.totalTime(0.39, true);
+  expect(bodyState().sx).toBeGreaterThan(1.05);
 });
 
 const TIMES = [0, 0.15, 0.3, 0.5, 0.52, 0.56, 0.62, 0.7, 0.75, 0.8, 0.87, 0.9, 1.1, 1.3, 1.5, 1.7, 2.1, 2.6];
