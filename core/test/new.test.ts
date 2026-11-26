@@ -376,6 +376,10 @@ test("newMain: exit 0, the next steps on stdout, and no git run", async () => {
   const dir = join(root, "project", "steps");
   expect(r.out).toContain(dir); // the root is not under the working folder here: the full path
   expect(r.out).toContain("git init");
+  // the private remote and a title changed late are the brief's: the output points at the lines that hold them
+  const flat = r.out.replace(/\s+/g, " ");
+  expect(flat).toContain("BRIEF.md's Project repo line");
+  expect(flat).toContain("BRIEF.md's Title line");
   expect(r.out).toContain(join(dir, "CLAUDE.md"));
   expect(r.out).toContain("the brief");
   // what was written, and how to redo it; the playbook is read before the project's CLAUDE.md, as the root CLAUDE.md says

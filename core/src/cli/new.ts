@@ -254,11 +254,14 @@ function nextSteps(root: string, template: string, r: Scaffolded): string {
   return `anim new: ${template} project written: ${at} (${r.files.length} files)
   Title ${JSON.stringify(r.title)}, slides in ${r.lang}, speech in ${r.speech}.
   Not what the owner asked for? Before any work is in it, delete the folder, then
-  run anim new again with --title, --lang and --speech.
+  run anim new again with --title, --lang and --speech. Once work is in it, a new
+  title is changed by hand where BRIEF.md's Title line says.
 
 Next:
-  1. Make it a private repo of its own: cd ${at} && git init, then add the private remote the owner names (ask
-     where it lives and who creates it). Nothing from it ever goes into core/ or tools/.
+  1. Make it a private repo of its own: cd ${at} && git init.
+     Its private remote is the owner's answer on BRIEF.md's Project repo line (where it lives,
+     who creates it), asked in the brief's round; add it once it exists. Nothing from it ever
+     goes into core/ or tools/.
   2. Read ${shown(join(root, "core", "templates", template, "PLAYBOOK.md"))}, the method, then
      ${join(at, "CLAUDE.md")}, this project's rules.
   3. Start the playbook's first stage, the brief.
