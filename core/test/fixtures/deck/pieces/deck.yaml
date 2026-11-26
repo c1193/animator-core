@@ -10,3 +10,7 @@ slides:
     scene: scenes/paper.ts
     tag: The offer
     title: Pump care at Harbour Court, before and after Brimble
+  - id: flow
+    scene: scenes/flow.ts
+    tag: A repair
+    title: The caretaker books a repair, and Brimble sends the crew
