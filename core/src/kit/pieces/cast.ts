@@ -1,7 +1,8 @@
 // The cast: the people of a scene, dressed in the colour of the side they stand for, each with the thing they carry,
 // and still pictures of them (or of any emoji) for rows of paper.
-// - SIDE holds the three sides (ours, theirs, neutral), one record each: a person's jacket, a roster's bar and a
-//   banner of the same side read the same token, so a side changes colour in one place.
+// - SIDE holds the three sides (ours, theirs, neutral), one record each: a person's jacket and a roster's or a note's
+//   bar (`bar: side.key`) read the same token, so a side changes colour in one place. A paper.banner takes a tone
+//   name instead: `system` for ours, `auto` for theirs.
 // - suit(side, hair) turns the source colours of a figure (figures.ts) into tokens: the clothes take the side, the
 //   face keeps the colours it was drawn with, and the tie is ink on every side.
 // - person() stands a figure on the stage. It pops in, its prop follows, and a mate may stand half behind it.
@@ -20,14 +21,14 @@ export interface Emoji { svg: string; colors?: Record<string, string> }
 
 /**
  * A side of the story and its colours, each a token name or a CSS colour (cssColor() makes a CSS value of either):
- * `key` is the side's own colour (a jacket, a bar, a banner), `ink` the colour of text set on a fill of `key`, and
- * `soft` a paler colour of the same side (a lapel).
+ * `key` is the side's own colour (a jacket, a bar), `ink` the colour of text set on a fill of `key`, and `soft` a
+ * paler colour of the same side (a lapel).
  */
 export interface Side { key: string; ink: string; soft: string }
 
 /**
  * The three sides. ours: the system blue, the colour of what is ours (STYLE.md §2); theirs: amber, the other party;
- * neutral: soft ink, for a person who stands for no side. A slide gives each colour one meaning (STYLE.md §5).
+ * neutral: soft ink, for a person who stands for no side. A slide gives each colour one meaning (STYLE.md §5.1).
  */
 export const SIDE = {
   ours: { key: "--system", ink: "--paper", soft: mixVar("--system", "--paper", 0.32) },

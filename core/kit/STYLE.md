@@ -113,15 +113,16 @@ Ruling: `--bg` and `--ink` were retuned from the navy placeholder to this light 
   - `theirs` wears `--auto` amber: the other party.
   - `neutral` wears soft ink (`--ink-soft`): a person who stands for no side.
   - The lapels are a paler tone of the jacket. Shirt and collar are paper, and the tie is ink on every side.
-  - A bar, a banner or a roster that belongs to a side takes its colour from the same `SIDE` record as the jacket.
+  - The bar of a note or a roster that belongs to a side is the side's `key` from the same `SIDE` record as the jacket (`bar: SIDE.ours.key`). A `paper.banner` takes a tone name, not a token: `system` for ours, `auto` for theirs (neutral has no banner tone).
 - **One meaning per colour on a slide.**
   - Amber already means "the system did it by itself" (§2, §7). On a slide where a side wears amber, amber means that side and nothing else: no dashed amber path, no amber highlight.
   - A slide that needs the dashed amber path dresses its people as `ours` or `neutral`.
   - Status colours (`--ok`, `--warn`, `--bad`) never dress a person, not even a tie.
 - **How many people.**
   - A slide carries the people its roles need and no extras. A role is one figure; a group is a figure with a mate half behind it, never a crowd.
-  - One step brings in a few people at most (about four, a mate counted as one), so each pop can still be followed.
-  - Past about a dozen on the stage the faces stop reading as people. List the roles in a `paper.roster` instead, with a `bust` or a `picture` in each entry.
+  - Count roles, not figures: a figure with its mate is one role.
+  - One step brings in a few roles at most (about four), so each pop can still be followed.
+  - Past about a dozen roles on the stage the faces stop reading as people. List the roles in a `paper.roster` instead, with a `bust` or a `picture` in each entry.
   - About 70 px is the smallest figure whose face still reads on a slide. In a row of paper, a `bust` one line box tall (42 px) shows a face larger than the whole figure would.
 - **One face acts per hold.** A step may bring several people in, their pops staggered, but in any one hold only one of them then hops or otherwise reacts. The eye follows one face at a time.
 - **Entrances.**
