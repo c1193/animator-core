@@ -5,6 +5,7 @@
 // - board() returns two things to mount: an SVG group of three iso blocks (two ink posts and a thin panel) and an
 //   HTML div. The div holds a page of px, a heading over a list of rows, each row a status dot and one bar, and a CSS
 //   matrix maps that page onto the panel. notice() and settle() put changes to one row on any timeline.
+// - boardH() is that page's height in px for a number of rows, known before any board is built.
 // Grid units or stage px, as each option says; every box comes from iso maths, never from the DOM. Browser code,
 // deterministic.
 import { faces, iso, isoBlock, isoTile, type Faces, type IsoFrame, type IsoMaterial, type IsoPart } from "../iso.ts";
@@ -117,6 +118,18 @@ const BOARD_FACES: Faces = { top: mixVar("--ink", "--paper", 0.3), left: "var(--
  * row's left end; bar: the height of the row's one bar.
  */
 const SCREEN = { bezel: 10, band: 6, titlePx: 30, row: 24, gap: 5, inset: 8, dot: 14, dotIn: 8, bar: 9 } as const;
+/**
+ * The height in px of the page on a board with `rows` rows, which is also the height of the panel's lit side: a bezel
+ * above and below, the heading under its band, and for each row a gap and the row, with one more gap under the last.
+ * It is set in px, so it is the same at every grid unit; a scene sizing a picture with a board in it (vignette.fit)
+ * takes it off the box. Throws on a count that is not a whole number above 0.
+ */
+export function boardH(rows: number): number {
+  if (!(Number.isInteger(rows) && rows > 0)) throw new Error(`props.boardH: rows must be a whole number above 0, got ${rows}`);
+  const S = SCREEN;
+  return 2 * S.bezel + S.band + lineBox(S.titlePx) + rows * (S.row + S.gap) + S.gap;
+}
+
 /** Bar lengths as shares of the free width right of the dot, taken in turn by row index, so neighbours differ. */
 const BARS = [0.66, 0.5, 0.74, 0.58, 0.7, 0.46] as const;
 /**
@@ -243,7 +256,7 @@ export function board(ctx: TextCtx, f: IsoFrame, o: BoardOpts): Board {
   const S = SCREEN;
   const head = S.band + lineBox(S.titlePx);
   const W = o.w * f.u;
-  const H = 2 * S.bezel + head + n * (S.row + S.gap) + S.gap;
+  const H = boardH(n);
   // the board is as tall, in grid units, as the page is in px
   const h = H / zPx(f);
   const tl = tl0();

@@ -1,12 +1,15 @@
 // Helpers for a scene that shows a picture already complete and only brings it on. Most often that is the `art` scene
-// beside the text of a classic layout, where the picture must also fit whatever box the slide gives it.
+// beside the text of a classic layout, where the picture must also fit whatever box the slide gives it. In the order a
+// scene calls them:
+// - fit(): the frame (origin and unit) that sets a picture of a known extent, in grid units, as large as a box allows.
 // - stage(): four empty full-size layers on the scene's root, in paint order: world (SVG), faces (HTML), actors
 //   (SVG), ui (HTML).
 // - finished(): runs a part's own build to its end at once, so the part is drawn complete and nothing replays it.
 // - group() / wrap(): a new container on a layer for finished parts (SVG / HTML), hidden and lowered until its show()
 //   brings it in with the kit's entrance (show.ts). Only the container is ever moved; nothing is written on the parts.
-// - riseIn(): the scene's one step, its groups shown one after another, EACH s apart.
-// - fit(): the frame (origin and unit) that sets a picture of a known extent, in grid units, as large as a box allows.
+//   A piece with an entrance of its own (a paper piece, diagram.pad, prints.lay) never goes in one: riseIn takes it.
+// - riseIn(): puts the show() of every entry it is given on the timeline of a single step, each EACH s after the one
+//   before, and hands back that step.
 // Stage px and grid units as each says; nothing is measured. Browser code, deterministic.
 import type { IsoFrame } from "../iso.ts";
 import { riser, rises, type Shown } from "../show.ts";
@@ -57,16 +60,29 @@ export function stage(root: HTMLElement, size: { w: number; h: number }, cls: st
  */
 const ENDLESS = 1e8;
 
+/** A paused timeline that is on no other timeline, GSAP's root included. */
+function loose(): Timeline {
+  const t = tl0();
+  t.parent?.remove(t);
+  return t;
+}
+
 /**
  * Shows a part complete without playing its build. `part.tl` (paused, never placed) is taken to its end with events
- * off and emptied. It stays where every unplaced timeline sits, on GSAP's root timeline, with its start moved back so
- * that it ends at time 0 there. The part then gets a new empty paused timeline as its `tl`, so placing it later
- * (schedule().put, place) adds nothing and the part stays as it is. Returns the same object.
+ * off. Then every tween in it comes out, however deeply nested, while the timelines nested in it stay where they are
+ * (a board's or a person's inside a part made of several). The emptied timeline's start is moved back so that it ends
+ * at time 0, and it is taken off GSAP's root. The part gets a new empty paused timeline as its `tl`, also on no
+ * timeline, so placing the part later (schedule().put, place) adds nothing. Returns the same object.
  *
  * What still moves after this: only what the scene adds on its own timelines. A person's hop(tl, at) and a board's
- * notice() and settle() keep working from the finished state. A board sorts the calls on a row by their start on the
- * outermost clock, and the move above puts every call made on the old timeline before any call on the slide's (whose
- * clocks start at 0 or later), so a settle on the slide fades a mark that was noticed before finishing.
+ * notice() and settle() keep working from the finished state. A board orders the calls on a row by their start on the
+ * outermost clock they reach. A call made before finishing, on the part's timeline or on one nested in it, now reaches
+ * the emptied timeline and starts at or before 0 there; a call on the slide starts at 0 or later (the deck keeps its
+ * root timelines paused on GSAP's root, which starts at 0). So a settle on the slide fades a mark noticed before.
+ * Two cases are not covered. A timeline that was inside the part, kept by the caller and placed afterwards (the old
+ * `tl`, or the `tl` of a board inside a part made of several) replays nothing, being empty, but the calls made on it
+ * then start on the slide's clock, where a board may order them after the slide's own. And a slide whose root timeline
+ * is playing rather than paused has a root clock this ordering does not hold for.
  *
  * For parts built with an `at` and a `tl` of their own (props.island, props.board, cast.person, label(), character(),
  * iso blocks with a rise…). A paper piece has no `tl`: it needs no finishing, its own show() goes into riseIn().
@@ -87,9 +103,12 @@ export function finished<P extends { tl: Timeline }>(part: P): P {
   if (!(end < ENDLESS)) throw new Error("vignette.finished: the part's timeline repeats without end, so it has no finished state");
   t.paused(true);
   t.totalTime(end, true);
-  t.clear();
+  // tweens only: a timeline nested in t keeps t as its parent, so the calls made on it keep t's clock
+  for (const tw of t.getChildren(true, true, false)) tw.parent?.remove(tw);
+  // the start before leaving the root: on a timeline with no parent, startTime() puts it back on the root
   t.startTime(-end / (t.timeScale() || 1));
-  (part as { tl: Timeline }).tl = tl0();
+  t.parent?.remove(t);
+  (part as { tl: Timeline }).tl = loose();
   return part;
 }
 
@@ -111,8 +130,10 @@ function checkEls(fn: string, els: unknown[], svg: boolean): Element[] {
 /**
  * A new `<g class="kp-group <cls>">` on the SVG `layer`, holding `els` (moved into it, in order), with the kit's
  * entrance (riser): from now on it is transparent, hidden and RISE.px lower; its show(tl, at) brings it to its place.
- * Throws on an HTML layer, an empty `els`, anything in `els` that is not an SVG element, or a cls that is not a
- * class name.
+ * For finished parts and plain elements only. The element of a piece with its own show() (diagram.pad, a paper piece,
+ * prints.lay) stays hidden inside a group, and nothing here can tell it apart, since such a piece may hide its own
+ * element or only what is inside it: pass that piece to riseIn() instead. Throws on an HTML layer, an empty `els`,
+ * anything in `els` that is not an SVG element, or a cls that is not a class name.
  */
 export function group(layer: Element, cls: string, ...els: Element[]): Shown & { el: SVGGElement } {
   className("group", cls);
@@ -125,8 +146,9 @@ export function group(layer: Element, cls: string, ...els: Element[]): Shown & {
 /**
  * A new `<div class="kp-wrap <cls>">` at the origin of the HTML `layer` (absolute, no size, so the parts in it keep
  * their stage px), holding `els`, with the kit's entrance (rises): hidden and RISE.px lower from now on, until its
- * show(tl, at). Throws on an SVG layer, an empty `els`, an element that is neither HTML nor an <svg> root, or a cls
- * that is not a class name.
+ * show(tl, at). As with group(), a piece with its own show() (a paper piece, prints.lay) goes to riseIn(), not in
+ * here, or it stays hidden. Throws on an SVG layer, an empty `els`, an element that is neither HTML nor an <svg> root,
+ * or a cls that is not a class name.
  */
 export function wrap(layer: Element, cls: string, ...els: Element[]): Shown & { el: HTMLDivElement } {
   className("wrap", cls);
@@ -152,11 +174,12 @@ export const EACH = 0.14;
 const LEAD = 0.05;
 
 /**
- * Builds one step from `groups`: entry i is shown at LEAD + i * EACH. An entry may be a list, and then every member of it
- * starts at that same moment (for one part split over two layers). The step ends TAIL after the last tween, as
- * schedule() ends every step. The result has steps().done()'s shape and one hold, ready for a scene to return.
- * Anything with a show(tl, at) goes in: what group() and wrap() return, or a paper piece, which then enters by its own
- * show. Throws on no groups, an empty list, an entry with no show(), and an entry given twice.
+ * Makes a schedule() of one step and, on that step's timeline, calls show(tl, LEAD + i * EACH) on entry i of `groups`,
+ * or on each member of entry i when it is an array. Returns the schedule's done(): the paused timeline, its one hold
+ * TAIL after the last tween ends, and the step's id, which is what a scene's mount() returns.
+ * An entry is anything with a show(tl, at): what group() and wrap() return, or a piece with an entrance of its own
+ * (a paper piece, diagram.pad, prints.lay), which goes in as it is and never inside a group, where it would stay
+ * hidden. Throws on no groups, an empty array, an entry with no show(), and an entry given twice.
  */
 export function riseIn(groups: (Shown | Shown[])[]): { tl: Timeline; holds: number[]; ids: string[] } {
   if (!Array.isArray(groups) || groups.length === 0) throw new Error("vignette.riseIn: no groups to bring in");
@@ -201,7 +224,8 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
  * units of u (size = k · u), and take a fixed px reach off the box before the call (a board's page above its panel:
  * move box.y down and cut box.h by the page's height).
  * Throws on a box with a w or h not above 0 or a non-finite x or y, a span with a w or h not above 0 or a non-finite
- * left or up, and a max not above 0.
+ * left or up, a max that is not a number above 0, and a box and span so far apart in size that u comes out 0 or
+ * Infinity (or the origin not a finite point).
  */
 export function fit(box: Box, span: Span, max: number = Infinity): IsoFrame {
   if (!(finite(box?.x) && finite(box?.y) && finite(box?.w) && finite(box?.h) && box.w > 0 && box.h > 0)) {
@@ -210,7 +234,12 @@ export function fit(box: Box, span: Span, max: number = Infinity): IsoFrame {
   if (!(finite(span?.w) && finite(span?.h) && finite(span?.left) && finite(span?.up) && span.w > 0 && span.h > 0)) {
     throw new Error(`vignette.fit: span needs a w and h above 0 and a finite left and up, got ${JSON.stringify(span)}`);
   }
-  if (!(typeof max === "number" && max > 0)) throw new Error(`vignette.fit: max must be above 0, got ${String(max)}`);
+  if (!(typeof max === "number" && max > 0)) throw new Error(`vignette.fit: max must be a number above 0, got ${String(max)}`);
   const u = Math.min(box.w / span.w, box.h / span.h, max);
-  return { ox: box.x + (box.w - span.w * u) / 2 + span.left * u, oy: box.y + (box.h - span.h * u) / 2 + span.up * u, u };
+  const f = { ox: box.x + (box.w - span.w * u) / 2 + span.left * u, oy: box.y + (box.h - span.h * u) / 2 + span.up * u, u };
+  // sizes many orders of magnitude apart overflow to Infinity or round to 0
+  if (!(u > 0 && Number.isFinite(u) && Number.isFinite(f.ox) && Number.isFinite(f.oy))) {
+    throw new Error(`vignette.fit: box and span are too far apart in size to give a frame (u comes out ${u}): give both in sensible units`);
+  }
+  return f;
 }

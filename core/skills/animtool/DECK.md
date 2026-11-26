@@ -231,16 +231,20 @@ The steps (compact, tight, split, table sizes) are taken on their own. What stil
   itself out from that box, its whole timeline plays inside the slide's first step and adds no hold, and it exports
   `texts`. Example: `core/test/fixtures/deck/gallery/scenes/vignette.ts`.
 - A picture that is shown already complete and simply rises in beside the text is quickest to write with the
-  `vignette` helpers (`core/src/kit/pieces/vignette.ts`). `vignette.stage(root, ctx.size, "<name>")` adds the
-  layers (`world`, `faces`, `actors`, `ui`). Build each part with `at: 0` and pass it to `vignette.finished(part)`:
-  it is drawn as its build leaves it, and nothing replays that build. Collect the parts in groups on their layers,
-  `vignette.group(layer, cls, ...els)` for SVG and `vignette.wrap(layer, cls, ...els)` for HTML, and return
-  `vignette.riseIn([...])`: one group after another, 0.14 s apart, a list of groups (a board's posts on `world`, its
-  page on `faces`) coming on together, a paper piece by its own entrance. For the size, `vignette.fit(box, span,
-  max)` gives the largest grid frame that keeps the picture inside the art box, centred in it. `span` is the picture's extent in
-  grid units as the screen shows it (across: the spread of x − y, a slab's stepped shadow included; down: the spread
-  of (x + y) / 2 − 1.15 z) and how far it reaches left of and above the grid's origin. Only grid units grow with the
-  frame: size people as a multiple of `u`, and take what is fixed in px (a board's page) off the box first. Example,
+  `vignette` helpers (`core/src/kit/pieces/vignette.ts`), called in this order. The frame comes first, because
+  every part is built on it: `vignette.fit(box, span, max)` gives the largest grid frame that keeps the picture
+  inside the art box, centred in it. `span` is the picture's extent in grid units as the screen shows it (across:
+  the spread of x − y; down: the spread of (x + y) / 2 − 1.15 z) and how far it reaches left of and above the
+  grid's origin. A plate's stepped shadow counts: it reaches `PLATE_SHADOW.right` and `PLATE_SHADOW.down` past the
+  plate's front corners. Only grid units grow with the frame: size people as a multiple of `u`, and take what is
+  fixed in px off the box first (a board's page stands `props.boardH(rows)` px above its panel). Then
+  `vignette.stage(root, ctx.size, "<name>")` adds the layers (`world`, `faces`, `actors`, `ui`). Build each part
+  with `at: 0` and pass it to `vignette.finished(part)`: it is drawn as its build leaves it, and nothing replays
+  that build. Collect the parts in groups on their layers, `vignette.group(layer, cls, ...els)` for SVG and
+  `vignette.wrap(layer, cls, ...els)` for HTML, and return `vignette.riseIn([...])`: one entry after another,
+  0.14 s apart. An entry that is a list comes on together: a board is two elements, `board.body` in a group on
+  `world` and `board.face` in a wrap on `faces`. A piece with an entrance of its own (a paper piece,
+  `diagram.pad`, `prints.lay`) is an entry as it is; inside a group or a wrap it would stay hidden. Example,
   checked at every art size: `core/test/fixtures/deck/pieces/scenes/vignette.ts`.
 - `mark:` on `statement` and on bullets items: the exact phrase (case included), widened to whole words, swiped by
   the highlighter as the text lands. A phrase not in the text is a loader error.

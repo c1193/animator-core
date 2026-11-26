@@ -4,7 +4,7 @@
 import { test, expect, beforeEach } from "bun:test";
 import { createHash } from "node:crypto";
 import {
-  faceQuad, faces, flatPoly, htmlEl, iso, isoBlock, isoBuilding, isoDesk, isoFactory, isoScene, isoServer, isoTile, isoTree,
+  PLATE_SHADOW, faceQuad, faces, flatPoly, htmlEl, iso, isoBlock, isoBuilding, isoDesk, isoFactory, isoScene, isoServer, isoTile, isoTree,
   place, preroll, props, ptsAttr, schedule, svgEl, tl0, type IsoFrame, type Pt, type Timeline,
 } from "../../src/kit/index.ts";
 import * as deck from "../../src/deck/index.ts";
@@ -22,9 +22,9 @@ const near = (a: Pt, b: Pt) => {
   expect(a.y).toBeCloseTo(b.y, 2);
 };
 
-test("the kit and the deck entry carry one props namespace: frames, island, board", () => {
+test("the kit and the deck entry carry one props namespace: frames, island, board, boardH", () => {
   expect(deck.props).toBe(props);
-  expect(Object.keys(props).sort()).toEqual(["board", "frames", "island"]);
+  expect(Object.keys(props).sort()).toEqual(["board", "boardH", "frames", "island"]);
 });
 
 // ---- iso.ts: two helpers exported, every block drawn as before --------------------------------------------------------
@@ -53,6 +53,24 @@ test("iso blocks draw the markup they drew before ptsAttr and flatPoly were expo
     h.update(norm(s.el.outerHTML));
   }
   expect(h.digest("hex")).toBe("6239f5c917454fa4db7f5a0e8c40d66144c0b975c60d005635957d5dc87e76a2");
+});
+
+test("PLATE_SHADOW is what isoTile draws: bands stepping down and right, the last one reaching `down` and `right` past the front corners", () => {
+  expect(PLATE_SHADOW.bands).toEqual([0.07, 0.05, 0.035]);
+  expect([PLATE_SHADOW.step, PLATE_SHADOW.slant]).toEqual([0.22, 0.55]);
+  expect(PLATE_SHADOW.down).toBeCloseTo(0.66, 12);
+  expect(PLATE_SHADOW.right).toBeCloseTo(0.363, 12);
+  const o = { x: 1, y: 0.5, w: 3, d: 2 };
+  const bands = [...isoTile(F, o).el.querySelectorAll(".k-plate-shadow polygon")];
+  expect(bands.map((b) => (b as SVGElement).style.opacity)).toEqual(PLATE_SHADOW.bands.map(String));
+  // each band: the right, front and left corners at ground level, then the same three moved, in reverse order
+  const front = [iso(F, o.x + o.w, o.y), iso(F, o.x + o.w, o.y + o.d), iso(F, o.x, o.y + o.d)];
+  bands.forEach((b, i) => {
+    const p = pointsOf(b);
+    const k = (i + 1) / PLATE_SHADOW.bands.length;
+    front.forEach((q, j) => near(p[j]!, q));
+    front.slice().reverse().forEach((q, j) => near(p[3 + j]!, { x: q.x + k * PLATE_SHADOW.right * F.u, y: q.y + k * PLATE_SHADOW.down * F.u }));
+  });
 });
 
 test("ptsAttr writes points to three decimals; flatPoly is a polygon stroked in its own fill, as a block's faces are", () => {
@@ -223,6 +241,16 @@ test("board: a page as tall as its rows need, the title on a 30 px line in its o
   expect([title.style.left, title.style.right, title.style.whiteSpace]).toEqual(["14px", "14px", "nowrap"]);
   const dots = [...four.face.querySelectorAll<HTMLElement>(".kp-board-dot")].map((d) => d.style.getPropertyValue("--kp-dot"));
   expect(dots).toEqual(TONES.map((t) => `var(${t})`));
+});
+
+test("boardH(rows) is the height of the page board() draws for that many rows, known before any board exists", () => {
+  // 10 of bezel twice, a 6 px band over a 45 px heading, then a 5 px gap and a 24 px row for each row, and 5 more
+  expect(props.boardH(3)).toBe(20 + 6 + 45 + 3 * 29 + 5);
+  for (let n = 1; n <= 6; n++) {
+    const b = props.board(ctx(), F, { ...OPTS, rows: TONES.concat(TONES).slice(0, n) });
+    expect({ n, h: parseFloat(b.face.querySelector<HTMLElement>(".kp-board-page")!.style.height) }).toEqual({ n, h: props.boardH(n) });
+  }
+  for (const bad of [0, -1, 1.5, NaN, "3"]) expect(() => props.boardH(bad as number)).toThrow(/props\.boardH: rows must be a whole number above 0/);
 });
 
 /** The page coordinates of a stage point on the board's screen (undoing the shear). */

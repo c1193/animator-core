@@ -171,6 +171,25 @@ function propOf(cls: string, blocks: IsoBlock[], deco: Element[], tl: Timeline, 
 
 export interface TileOpts { x: number; y: number; w: number; d: number; h?: number; material?: IsoMaterial; at?: number; shadow?: boolean }
 
+/** The ink opacity of each band of a plate's shadow, nearest first. */
+const SHADOW_BANDS = [0.07, 0.05, 0.035] as const;
+const SHADOW_STEP = 0.22;
+const SHADOW_SLANT = 0.55;
+
+/**
+ * isoTile's stepped shadow, in grid units. Each band repeats the plate's three front corners at ground level, band i
+ * (from 1) moved (i · step) down and (i · step · slant) to the right, so `bands` holds one opacity per band. `down`
+ * and `right` are how far the last band reaches past the plate's front corners: the room a picture's extent must
+ * keep below and to the right of a plate for its shadow (vignette.fit's span).
+ */
+export const PLATE_SHADOW = {
+  bands: SHADOW_BANDS,
+  step: SHADOW_STEP,
+  slant: SHADOW_SLANT,
+  down: SHADOW_BANDS.length * SHADOW_STEP,
+  right: SHADOW_BANDS.length * SHADOW_STEP * SHADOW_SLANT,
+} as const;
+
 /** A base plate (the diorama table top) with a stepped flat long shadow (3 tones, no blur). */
 export function isoTile(f: IsoFrame, o: TileOpts): IsoPart {
   const h = o.h ?? 0.35;
@@ -179,10 +198,10 @@ export function isoTile(f: IsoFrame, o: TileOpts): IsoPart {
   const sh = svgEl("g", { class: "k-plate-shadow" });
   if (o.shadow !== false) {
     const foot = [iso(f, o.x + o.w, o.y), iso(f, o.x + o.w, o.y + o.d), iso(f, o.x, o.y + o.d)];
-    [0.07, 0.05, 0.035].forEach((a, i) => {
-      const off = (i + 1) * f.u * 0.22;
+    PLATE_SHADOW.bands.forEach((a, i) => {
+      const off = (i + 1) * f.u * PLATE_SHADOW.step;
       const p = svgEl("polygon", {
-        points: ptsAttr([...foot, ...foot.slice().reverse().map((q) => ({ x: q.x + off * 0.55, y: q.y + off }))]),
+        points: ptsAttr([...foot, ...foot.slice().reverse().map((q) => ({ x: q.x + off * PLATE_SHADOW.slant, y: q.y + off }))]),
       });
       p.style.cssText = `fill:var(--ink);opacity:${a}`;
       sh.append(p);

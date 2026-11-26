@@ -92,7 +92,10 @@ test("fit: a degenerate box, span or max throws, saying which", () => {
   for (const s of [{ ...span, w: 0 }, { ...span, h: -1 }, { ...span, left: NaN }, { ...span, up: Infinity }, { w: 2, h: 2 }]) {
     expect(() => vignette.fit(box, s as vignette.Span)).toThrow(/vignette\.fit: span needs/);
   }
-  for (const m of [0, -3, NaN]) expect(() => vignette.fit(box, span, m)).toThrow(/vignette\.fit: max must be above 0/);
+  for (const m of [0, -3, NaN, "3"]) expect(() => vignette.fit(box, span, m as number)).toThrow(/vignette\.fit: max must be a number above 0/);
+  // sizes so far apart that the unit overflows to Infinity or rounds to 0
+  expect(() => vignette.fit(box, { ...span, w: 1e-320, h: 1e-320 })).toThrow(/vignette\.fit: box and span are too far apart in size .*u comes out Infinity/);
+  expect(() => vignette.fit({ x: 0, y: 0, w: 1e-300, h: 1e-300 }, { w: 1e300, h: 1e300, left: 0, up: 0 })).toThrow(/u comes out 0\b/);
 });
 
 // ---- stage, group, wrap ----------------------------------------------------------------------------------------------
@@ -261,9 +264,12 @@ test("finished: island, board, person, label, character and a rising block look 
     const old = part.tl;
     expect(vignette.finished(part)).toBe(part);
     expect({ name, html: html(part as never) }).toEqual({ name, html: html(played as never) });
-    // the part's timeline is a new, empty one; the old one is emptied and kept off the slide's clocks
+    // the part's timeline is a new, empty one; the old one keeps no tween at any depth; neither stays on GSAP's root
     expect(part.tl).not.toBe(old);
-    expect([part.tl.duration(), part.tl.paused(), old.duration()]).toEqual([0, true, 0]);
+    expect([part.tl.duration(), part.tl.paused(), old.getChildren(true, true, false).length]).toEqual([0, true, 0]);
+    // compared as booleans and a count: a timeline in a failed expectation makes the runner print GSAP's whole graph
+    expect({ name, offRoot: [part.tl.parent === null, old.parent === null] }).toEqual({ name, offRoot: [true, true] });
+    expect(gsap.globalTimeline.getChildren(false, false, true).filter((c) => c === old || c === part.tl).length).toBe(0);
     // placed after all, as a scene might do with put(): nothing in it moves the part
     const onto = tl0();
     place(onto, part, 0.3);
@@ -330,6 +336,70 @@ test("finished board placed on the slide all the same: the order of its row call
   preroll(slide);
   for (const t of [slide.duration(), 0, 0.3, slide.duration()]) slide.totalTime(t, true);
   expect(rowState(b, 1)).toEqual({ mark: UNMARKED, dot: "var(--ok)" });
+});
+
+/**
+ * Row 1 of `b` settled to ok 0.1 s into a slide whose root timeline starts `rootAt` s into GSAP's root (the deck makes
+ * its roots whenever it mounts a slide); the row at the slide's end and back at its start.
+ */
+function settleOnSlide(b: props.Board, rootAt: number) {
+  const slide = tl0();
+  slide.startTime(rootAt);
+  const step = tl0();
+  b.settle(step, 1, 0.1, "--ok");
+  place(slide, step, 0);
+  preroll(slide);
+  slide.totalTime(slide.duration(), true);
+  const after = rowState(b, 1);
+  slide.totalTime(0, true);
+  return { after, before: rowState(b, 1) };
+}
+const SETTLED = { after: { mark: UNMARKED, dot: "var(--ok)" }, before: { mark: MARKED, dot: "var(--warn)" } };
+
+test("finished board: a notice on a timeline nested in the board's own comes before the slide's calls, wherever the slide's root starts", () => {
+  for (const rootAt of [0, 5]) {
+    const b = boardOf(0);
+    const sub = tl0();
+    b.notice(sub, 1, 0.5);
+    place(b.tl, sub, 2);
+    vignette.finished(b);
+    expect({ rootAt, row: settleOnSlide(b, rootAt) }).toEqual({ rootAt, row: SETTLED });
+  }
+});
+
+/** A part made of several: a board noticed on its own timeline and a person, both on one timeline. */
+function unitOf() {
+  const b = boardOf(0);
+  b.notice(b.tl, 1, 2.5);
+  const p = personOf(0.4);
+  const unit = { el: b.body, tl: tl0() };
+  place(unit.tl, b, 0);
+  place(unit.tl, p, 0.6);
+  return { b, p, unit };
+}
+
+test("finished part made of several: the board inside keeps its notice before the slide's calls, wherever the slide's root starts", () => {
+  for (const rootAt of [0, 5]) {
+    const { b, unit } = unitOf();
+    vignette.finished(unit);
+    expect({ rootAt, row: settleOnSlide(b, rootAt) }).toEqual({ rootAt, row: SETTLED });
+  }
+});
+
+test("finished part made of several: a part inside it placed afterwards stays as finished, its build not replayed", () => {
+  const { b, p, unit } = unitOf();
+  vignette.finished(unit);
+  const done = { board: boardHtml(b), person: norm(p.el.outerHTML) };
+  expect(rowState(b, 1)).toEqual({ mark: MARKED, dot: "var(--warn)" });
+  const later = tl0();
+  place(later, b, 0);
+  place(later, p, 1);
+  later.to({}, { duration: 4 }, 0);
+  preroll(later);
+  for (const t of [0, 0.5, 1.2, 4, 0.2, 0]) {
+    later.totalTime(t, true);
+    expect({ t, now: { board: boardHtml(b), person: norm(p.el.outerHTML) } }).toEqual({ t, now: done });
+  }
 });
 
 test("finished person: a hop on the slide's timeline lifts it and lands it back where it was finished", () => {

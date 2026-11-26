@@ -5,7 +5,7 @@
 // one after another (vignette.riseIn): slab, board, caretaker, engineer.
 // vignette.fit derives the frame from ctx.content, the box the slide gives its art, so the picture takes the room it
 // is given, however wide and on whichever side; the people are sized in grid units, so they grow and shrink with it.
-import { cast, iso, props, vignette, type IsoFrame, type SlideCtx } from "../../../../../src/deck/index.ts";
+import { PLATE_SHADOW, cast, iso, props, vignette, type IsoFrame, type SlideCtx } from "../../../../../src/deck/index.ts";
 
 const T = { pumps: "Pumps" };
 export const texts = Object.values(T);
@@ -15,11 +15,8 @@ const SLAB = { w: 4.4, d: 2.6, h: 0.3 } as const;
 /** The board on the slab's top: where its panel starts and how long it is, how tall its posts are (grid units), and
  *  one status colour per row. */
 const PUMPS = { x: 0.4, y: 0.3, w: 3, leg: 0.45, rows: ["--ok", "--ok", "--ok"] };
-/**
- * The board's page in px: 10 of bezel at top and bottom, a 6 px band and a 45 px heading, then three rows of 24, each
- * with 5 above it, and 5 under the last. props.board sets it in px, so it is this tall at every u.
- */
-const PAGE = 163;
+/** The board's page, px: the same at every u, so it is kept out of what fit() scales. */
+const PAGE = props.boardH(PUMPS.rows.length);
 /** Where the two people stand on the slab's top (grid units), and their size in units of u. */
 const CARETAKER = { x: 1.2, y: 2 };
 const ENGINEER = { x: 3.7, y: 2.15 };
@@ -29,13 +26,12 @@ const MAX_U = 70;
 
 // ---- the picture's extent, grid units from the frame's origin (the slab's back corner, on the table) -----------------
 const unit: IsoFrame = { ox: 0, oy: 0, u: 1 };
-/** How far an isoTile's stepped shadow reaches past the slab's front corners: right, and down. */
-const SHADOW = { right: 0.363, down: 0.66 };
 const leftEdge = iso(unit, 0, SLAB.d).x;
-const rightEdge = iso(unit, SLAB.w, 0).x + SHADOW.right;
+// the slab's stepped shadow reaches past its front corners
+const rightEdge = iso(unit, SLAB.w, 0).x + PLATE_SHADOW.right;
 // the highest of the slab's back corner and the board's panel at its posts' top; the page goes above that in px
 const topEdge = Math.min(iso(unit, 0, 0, SLAB.h).y, iso(unit, PUMPS.x, PUMPS.y, SLAB.h + PUMPS.leg).y);
-const bottomEdge = iso(unit, SLAB.w, SLAB.d).y + SHADOW.down;
+const bottomEdge = iso(unit, SLAB.w, SLAB.d).y + PLATE_SHADOW.down;
 const SPAN: vignette.Span = { w: rightEdge - leftEdge, h: bottomEdge - topEdge, left: -leftEdge, up: -topEdge };
 
 export function mount(root: HTMLElement, ctx: SlideCtx) {
