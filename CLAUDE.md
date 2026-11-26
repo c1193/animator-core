@@ -10,6 +10,7 @@ When a commit or push is asked for, Claude may put it straight on `main` (no bra
 
 1. **Tests and typecheck pass:**
    - `cd core && bun test` has 0 failures, and `bunx tsc --noEmit -p core` is clean.
+   - Some browser tests run only with `ANIMTOOL_E2E=1` and are skipped without it. Set it for this run when the change touches `core/src/deck`.
    - The same holds for every touched package under `tools/` (`bun test` and `bunx tsc --noEmit -p .` inside it).
 2. **The staged diff has been read** (`git diff --cached --stat`, plus a look at anything unexpected):
    - Only intended files are staged.
@@ -56,7 +57,7 @@ One project uses one template. Templates live in `core/templates/<name>/`; stage
 
 | Kind of work | Start with | Then read |
 |---|---|---|
-| Presentation, pitch or talk (a live deck, narrated or not) | `bun core/src/cli/anim.ts new presentation <name>` | `core/templates/presentation/PLAYBOOK.md`, then the new project's `CLAUDE.md` |
+| Presentation, pitch or talk (a live deck, narrated or not) | Ask the owner the title, the slide language and the speech language, then `bun core/src/cli/anim.ts new presentation <name> --title <text> --lang <code> --speech <code>` | `core/templates/presentation/PLAYBOOK.md`, then the new project's `CLAUDE.md` |
 | Video (explainer, story clip) | no template in core yet | `core/skills/animtool/SKILL.md`; a project's own playbook, when it has one, comes first |
 
 A request for a presentation here means a live deck made with the presentation template, not a .pptx, unless a file is asked for.
