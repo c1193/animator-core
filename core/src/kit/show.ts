@@ -16,9 +16,10 @@ export const hard = (dx: number, dy: number): string => `${n3(dx)}px ${n3(dy)}px
 export interface Shown { show(tl: Timeline, at: number): void }
 
 /**
- * An opacity channel on `el`: the `opacity` and `visibility` attributes on SVG, the same style properties on HTML.
- * At 0 the element is hidden (not drawn, so the check does not count it); above 0 its visibility is "inherit", so a
- * hidden ancestor still hides it.
+ * A tweenable `{ v }` (0..1, clamped) that drives `el`'s opacity. On an SVG element it writes the `opacity` and
+ * `visibility` attributes, on an HTML element the matching style properties. At v = 0 it also writes "hidden", so the
+ * element is not painted and the check skips it; any other v writes "inherit", which leaves a hidden ancestor in
+ * charge. `init` (default 1) is written at once.
  */
 export function fader(el: Element, init = 1): { v: number } {
   const write = el instanceof HTMLElement
@@ -27,15 +28,20 @@ export function fader(el: Element, init = 1): { v: number } {
   return channel(init, (v) => write(n3(clamp(v)), v > 0.001 ? "inherit" : "hidden"));
 }
 
-/** An HTML piece with the entrance: hidden and `px` (default RISE.px) low from now on, `show` fades and raises it. */
+/**
+ * Gives the HTML element `el` the kit's entrance. The call itself makes `el` transparent, hidden and `px` (default
+ * RISE.px) below its place, so make it while mounting. `show(tl, at)` adds the tween that brings `el` back to full
+ * opacity at its place, starting at `at` and lasting RISE.dur.
+ */
 export function rises<E extends HTMLElement>(el: E, o: { px?: number } = {}): Shown & { el: E } {
   gsap.set(el, { autoAlpha: 0, y: o.px ?? RISE.px });
   return { el, show(tl, at) { tl.to(el, { autoAlpha: 1, y: 0, duration: RISE.dur, ease: EASE.enter }, at); } };
 }
 
 /**
- * SVG `parts` in one group (class `cls`) that enter as one piece: hidden and RISE.px low from now on, `show` fades
- * and raises the group, at the pace of rises().
+ * Wraps the SVG `parts` in a new `<g class="cls">` and gives that group the same entrance rises() gives an HTML
+ * element: from creation it is transparent, hidden and RISE.px lower; `show(tl, at)` tweens its opacity and offset
+ * back over RISE.dur. Append the returned `el` to a layer yourself.
  */
 export function riser(cls: string, ...parts: Element[]): Shown & { el: SVGGElement } {
   const el = svgEl("g", { class: cls });
@@ -52,25 +58,26 @@ export function riser(cls: string, ...parts: Element[]): Shown & { el: SVGGEleme
 }
 
 /**
- * Rows (inside a sheet, a list) entering one after the other from `at`, `each` s apart (default RISE.each). Hide
- * them with hideRows() at mount. Returns the time the last row starts.
+ * Adds the entrance of every element of `rows` to `tl`: row i starts at `at + i * each` (`each` defaults to
+ * RISE.each) and takes RISE.dur. Put the rows in their starting state with hideRows() while mounting. Gives back the
+ * start time of the final row, for placing what follows the list.
  */
 export function rowsIn(tl: Timeline, rows: Element[], at: number, each: number = RISE.each): number {
   rows.forEach((r, i) => tl.to(r, { autoAlpha: 1, y: 0, duration: RISE.dur, ease: EASE.enter }, at + i * each));
   return at + Math.max(0, rows.length - 1) * each;
 }
 
-/** Hides rows until rowsIn(): call it once, at mount. */
+/** Sets each element of `rows` to the state rowsIn() starts from: transparent, hidden, `px` lower. Use at mount. */
 export function hideRows(rows: Element[], px: number = RISE.px): void {
   for (const r of rows) gsap.set(r, { autoAlpha: 0, y: px });
 }
 
 /**
- * `el` is not drawn at all until `at`, then it is (visibility "inherit"). For a part that pops in from scale 0: at
- * scale 0 its strokes would still be drawn, as lines 0 px wide, and the check would report them. The switch is a
- * short tween starting at `at`, not a set, so the part is still hidden at `at` itself (a hold at the start of the
- * step that shows it). A descendant that writes its own visibility="visible" (an iso block, a drawn path) is not
- * hidden by it.
+ * Writes visibility "hidden" on `el` now and "inherit" just after time `at` of `tl`. Meant for a part that pops in
+ * from scale 0: a stroke shrunk to nothing is still painted, and the check would flag it as a line too thin. The
+ * change is a 0.02 s tween beginning at `at` rather than a set, so at `at` itself (often the hold that opens the
+ * step) the part stays hidden. Descendants that set visibility="visible" themselves, such as iso blocks and drawn
+ * paths, are not covered.
  */
 export function hiddenUntil(el: SVGElement, tl: Timeline, at: number): void {
   const on = channel(0, (v) => el.setAttribute("visibility", v > 0 ? "inherit" : "hidden"));

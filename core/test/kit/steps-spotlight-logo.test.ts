@@ -93,18 +93,21 @@ test("schedule: put appends the part and starts its timeline with its step", () 
   tl.to(el, { opacity: 1, duration: 0.5, ease: "none" }, 0);
   const s = schedule(["first", "second"]);
   s.on("first", (t) => { t.to({}, { duration: 1 }); });
+  // a build already on the step: the part still starts at the step's time 0, not after that build
+  s.on("second", (t) => { t.to({}, { duration: 1 }); });
   const part = s.put("second", layer, { el, tl });
   expect(part.el).toBe(el);
   expect(el.parentElement).toBe(layer);
   const r = s.done();
   const start = r.holds[0]!; // 1 + TAIL
+  expect(tl.startTime()).toBe(0); // the part's own timeline, inside its step
   r.tl.totalTime(start, true);
   expect(el.style.opacity).toBe("0");
   r.tl.totalTime(start + 0.25, true);
   expect(el.style.opacity).toBe("0.5");
   r.tl.totalTime(start + 0.5, true);
   expect(el.style.opacity).toBe("1");
-  expect(r.holds[1]).toBeCloseTo(start + 0.5 + TAIL, 9);
+  expect(r.holds[1]).toBeCloseTo(start + 1 + TAIL, 9); // the longer build sets the step's length
 });
 
 test("schedule throws on an unknown step id, in on and in put (and put appends nothing)", () => {

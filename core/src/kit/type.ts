@@ -14,10 +14,10 @@ export const GLYPH_EM = { kanit: 1.495, plex: 1.65, anuphan: 1.3 } as const;
 
 /**
  * The line box, in whole px, of one line of text set at `px` in `face` (default Kanit): the glyph box, rounded up.
- * Kanit: 28 → 42, 30 → 45, 36 → 54, 40 → 60. A product a millionth of a px over a whole px (float noise) stays on it.
+ * Kanit: 28 → 42, 30 → 45, 36 → 54, 40 → 60.
  */
 export function lineBox(px: number, face: keyof typeof GLYPH_EM = "kanit"): number {
-  return Math.ceil(px * GLYPH_EM[face] - 1e-6);
+  return Math.ceil(px * GLYPH_EM[face]);
 }
 
 /** A `font` shorthand with its line box, and a colour: one preset of TEXT. */

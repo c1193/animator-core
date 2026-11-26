@@ -303,12 +303,12 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   `texts`), no measuring the DOM: positions come from `ctx.content` and the kit's maths.
 - **Steps:** every step needs a tween. A step starts exactly at the hold before it, so a `tl.set` at step time 0
   already shows during that hold: reveal with a tween. Returning a bare paused timeline gives one hold at its end.
-- **Many parts per step:** `schedule(["road", "build"])` names the steps up front, so each part is scheduled where it
+- **Many parts per step:** `schedule(["hot", "told"])` names the steps up front, so each part is scheduled where it
   is drawn: `on(step, (tl) => …)` adds a build to a step, `put(step, layer, part)` appends a part and starts its
-  timeline with the step. `done()` builds the steps in that order and ends each with `TAIL` (0.06 s), so a hold never
-  rests on the last frame of a tween. An unknown step id, or a step with nothing on it, throws.
-- **Entrances:** paper and UI enter with the kit's one entrance (`RISE`: fade and a 24 px rise over 0.45 s, rows
-  0.08 s apart); never hand-type those numbers in a scene. `rises(el)` for an HTML piece, `riser(cls, ...parts)` for
+  timeline with the step. `done()` builds the steps in that order and pads each with `TAIL` (0.06 s) of empty time,
+  so the deck stops just after a step's motion has ended. An unknown step id, or a step with nothing on it, throws.
+- **Entrances:** paper and UI enter with the kit's one entrance (`RISE`: it fades in while climbing 24 px, in
+  0.45 s; rows start 0.08 s apart); never hand-type those numbers in a scene. `rises(el)` for an HTML piece, `riser(cls, ...parts)` for
   SVG parts, `hideRows` and `rowsIn` for rows; `show(tl, at)` puts the entrance on a timeline. `hiddenUntil(el, tl,
   at)` keeps a part that pops in from scale 0 undrawn until its pop. A hard shadow is `hard(dx, dy)`.
 - **Line boxes:** text a scene sets in px takes `lineBox(px)` as its line height (Kanit's glyph box rounded up: 28 px

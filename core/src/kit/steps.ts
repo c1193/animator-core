@@ -38,7 +38,7 @@ export function steps(): Steps {
   return api;
 }
 
-/** Seconds of rest at the end of every step of schedule(), so a hold never rests on the last frame of a tween. */
+/** Seconds of empty time schedule() appends to each step: the player stops a moment after its final tween ends. */
 export const TAIL = 0.06;
 
 /**
