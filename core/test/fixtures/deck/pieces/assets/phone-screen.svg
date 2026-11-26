@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" width="390" height="844">
+<rect width="390" height="844" fill="#fbf7ee"/>
+<rect width="390" height="112" fill="#1f2633"/>
+<rect x="22" y="50" width="40" height="40" rx="11" fill="#2e6db4"/><rect x="78" y="60" width="150" height="20" rx="10" fill="#fbf7ee"/>
+<circle cx="346" cy="70" r="20" fill="#cfe0f2"/>
+<rect x="20" y="140" width="350" height="250" rx="20" fill="#fbf7ee" stroke="#1f2633" stroke-width="3"/>
+<rect x="21.5" y="141.5" width="347" height="60" rx="18" fill="#d5533f"/>
+<circle cx="56" cy="171" r="15" fill="#fbf7ee"/><rect x="84" y="162" width="170" height="18" rx="9" fill="#fbf7ee"/>
+<rect x="44" y="224" width="200" height="18" rx="9" fill="#1f2633"/><rect x="44" y="252" width="130" height="12" rx="6" fill="#d8cfbd"/>
+<polyline points="44,330 74,322 104,326 134,314 164,318 194,300 224,304 254,284 284,288 314,266 344,258" fill="none" stroke="#d5533f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="44" y="352" width="300" height="14" rx="7" fill="#ece5d6"/><rect x="44" y="352" width="272" height="14" rx="7" fill="#d5533f"/>
+<rect x="20" y="410" width="350" height="70" rx="20" fill="#2e6db4" stroke="#1f2633" stroke-width="3"/><rect x="120" y="436" width="150" height="18" rx="9" fill="#fbf7ee"/>
+<rect x="20" y="506" width="350" height="64" rx="16" fill="#fbf7ee" stroke="#1f2633" stroke-width="3"/>
+<circle cx="54" cy="538" r="12" fill="#e3a92b"/><rect x="80" y="530" width="150" height="16" rx="8" fill="#5d6677"/><rect x="300" y="531" width="48" height="14" rx="7" fill="#ece5d6"/>
+<rect x="20" y="584" width="350" height="64" rx="16" fill="#fbf7ee" stroke="#1f2633" stroke-width="3"/>
+<circle cx="54" cy="616" r="12" fill="#3e9e68"/><rect x="80" y="608" width="180" height="16" rx="8" fill="#5d6677"/><rect x="300" y="609" width="48" height="14" rx="7" fill="#ece5d6"/>
+<rect x="20" y="662" width="350" height="64" rx="16" fill="#fbf7ee" stroke="#1f2633" stroke-width="3"/>
+<circle cx="54" cy="694" r="12" fill="#3e9e68"/><rect x="80" y="686" width="120" height="16" rx="8" fill="#5d6677"/><rect x="300" y="687" width="48" height="14" rx="7" fill="#ece5d6"/>
+<rect y="760" width="390" height="84" fill="#ece5d6"/>
+<rect x="44" y="788" width="28" height="28" rx="8" fill="#2e6db4"/><rect x="138" y="788" width="28" height="28" rx="8" fill="#5d6677"/>
+<rect x="224" y="788" width="28" height="28" rx="8" fill="#5d6677"/><rect x="318" y="788" width="28" height="28" rx="8" fill="#5d6677"/>
+</svg>

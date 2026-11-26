@@ -1,6 +1,7 @@
 # The pieces deck: a scene slide for each family of the kit's pieces (core/src/kit/pieces), drawn in the gallery's
-# invented world (Brimble, a pump monitor offered to the Harbour Court estate; no real company is meant). Its icons are
-# the gallery's own files. `anim deck check` on it must come back clean; its stills are where the pieces are judged.
+# invented world (Brimble, a pump monitor offered to the Harbour Court estate; no real company is meant). Its icons and
+# the desktop screen are the gallery's own files; the phone screen (assets/phone-screen.svg) was drawn for this deck.
+# `anim deck check` on it must come back clean; its stills are where the pieces are judged.
 meta:
   title: Kit pieces
   aspect: "16:9"
@@ -14,3 +15,7 @@ slides:
     scene: scenes/flow.ts
     tag: A repair
     title: The caretaker books a repair, and Brimble sends the crew
+  - id: proof
+    scene: scenes/proof.ts
+    tag: In use
+    title: Brimble already watches every pump at Harbour Court

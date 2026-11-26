@@ -52,6 +52,7 @@ Add a row per set/file when one lands (spec §6.6).
 |---|---|---|---|
 | Fluent Emoji, flat style: 19 pictures under `test/fixtures/deck/gallery/assets/icons/` and the three that make up `test/fixtures/deck/gallery/assets/running-hot.svg` (gear, thermometer, warning). **Modified:** recoloured to the deck palette, and `running-hot.svg` is a composition of its three. © Microsoft Corporation | https://github.com/microsoft/fluentui-emoji (fetched as SVG from the Iconify set `fluent-emoji-flat`, https://icon-sets.iconify.design/fluent-emoji-flat/) | MIT (`test/fixtures/deck/gallery/assets/icons/LICENSE-fluent-emoji.txt`, the upstream LICENSE file unchanged) | 2026-11-23 |
 | `test/fixtures/deck/gallery/assets/brand-mark.svg`, `test/fixtures/deck/gallery/assets/screen.svg`: drawn for the gallery fixture (an invented brand mark, a mock screen with no text) | original to this repo | no third-party rights | 2026-11-23 |
+| `test/fixtures/deck/pieces/assets/phone-screen.svg`: drawn for the pieces fixture (a mock phone screen with no text, in the colours of the gallery's `screen.svg`) | original to this repo | no third-party rights | 2026-11-26 |
 
 ## Notes
 

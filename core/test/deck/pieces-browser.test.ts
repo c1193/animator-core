@@ -26,6 +26,8 @@ test("the pieces deck checks clean, with a still at every hold of every slide", 
   expect(names.filter((n) => n.startsWith("01-paper-"))).toEqual(["01-paper-h1.png", "01-paper-h2.png", "01-paper-h3.png"]);
   // the diagram slide too: each line and the node it reaches are checked before and after they come in
   expect(names.filter((n) => n.startsWith("02-flow-"))).toEqual(["02-flow-h1.png", "02-flow-h2.png", "02-flow-h3.png"]);
+  // the prints slide: the claim alone, then the two framed screens beside it with the pill under them
+  expect(names.filter((n) => n.startsWith("03-proof-"))).toEqual(["03-proof-h1.png", "03-proof-h2.png"]);
   const ids = (await loadDeck(DECK)).spec.slides.map((s) => s.id);
   for (const [i, id] of ids.entries()) expect(names.some((n) => n.startsWith(`${String(i + 1).padStart(2, "0")}-${id}-h1`))).toBe(true);
   expect(existsSync(c.contact)).toBe(true);
