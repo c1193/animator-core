@@ -5,9 +5,9 @@ explicit yes, written here with the owner's words; silence is not a yes. See the
 [playbook's working rules](../../core/templates/presentation/PLAYBOOK.md#2-working-rules).
 
 - **What gets a row.** The brief's answers stay in `BRIEF.md`. From the brief, this file gets its gate row, one
-  provisional row per call handed over, a `confirms #1` row for the owner's answer to Q0 (the title and languages;
-  `replaces #1` when it differs from the scaffold's), and a row for an answer that skips a stage. From the outline on,
-  every decision is a row.
+  provisional row per call handed over, a `confirms #1` row for the languages of the owner's answer to Q0
+  (`replaces #1` when they differ from the scaffold's; the title is recorded in `BRIEF.md` alone), and a row for an
+  answer that skips a stage. From the outline on, every decision is a row.
 - **Where the yes comes from.** The owner answers in chat or edits a file; either way the AI writes the row and
   quotes the owner's reply. A tick the AI sets in a file on the owner's behalf (a storyboard card) records that
   reply; the row here is the evidence.

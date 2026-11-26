@@ -20,8 +20,8 @@ written in the owner's working language (the owner's own answer quoted as said);
 notes under the sections below stay in English. Q0 is the title and the two languages, asked before the scaffold
 since the scaffold writes them into many files; its Question is written like the others, and its Default offered is
 what the scaffold wrote. When the owner gave them before the scaffold, its Answer quotes the owner's words with their
-date; if not, ask Q0 in the round like the rest. The owner's answer is also a `confirms #1` row in `RULINGS.md`
-(`replaces #1` when it differs from the scaffold's).
+date; if not, ask Q0 in the round like the rest. The languages of the owner's answer are also a `confirms #1` row in
+`RULINGS.md` (`replaces #1` when they differ from the scaffold's); the title is recorded here alone.
 
 Came with the brief: `<the request, the tender or invitation, the sources>` · round sent: `<date>` · answered: `<date>`
 

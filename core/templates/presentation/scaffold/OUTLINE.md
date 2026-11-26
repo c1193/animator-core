@@ -147,4 +147,4 @@ of the new version, and the status's version line gains its "signed on its card"
 
 | Version | Date | Change | Asked by |
 |---|---|---|---|
-| v0 | {{date}} | <first draft, written in the owner's working language> | AI |
+| v0 | {{date}} | `<first draft, written in the owner's working language>` | AI |

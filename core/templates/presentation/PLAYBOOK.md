@@ -117,7 +117,8 @@ Purpose: every answer that shapes the outline is known before the outline is wri
 
 Gate: every "before outline" question answered. The answers are the yes (a default once the owner accepts it, an
 answer read from the sources once the owner confirms it); one `RULINGS.md` row dates the last. A question the owner
-hands over counts as answered: the AI's choice is a provisional row, which the gate row lists. Before it: no outline.
+hands over counts as answered: the AI's choice is a provisional `RULINGS.md` row, and the gate row lists those rows.
+Before it: no outline.
 
 **Why this gate.** On an earlier deck the questions went out in five batches over four days. Each batch of answers
 reshaped slides that were already built, and the real screenshots, asked for late, were swapped in the night before.
