@@ -4,3 +4,4 @@ export * as paper from "./paper.ts";
 export * as diagram from "./diagram.ts";
 export * as prints from "./prints.ts";
 export * as cast from "./cast.ts";
+export * as props from "./props.ts";

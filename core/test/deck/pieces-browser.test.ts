@@ -22,12 +22,15 @@ test("the pieces deck checks clean, with a still at every hold of every slide", 
   expect(c.issues).toEqual([]);
   expect(c.warnings).toEqual([]);
   const names = c.stills.map((s) => basename(s));
+  // the iso slide leads the deck: the world built, then a row marked with the path to the caretaker, then the row
+  // settled; the skewed page on the board goes through the audit at every one of them
+  expect(names.filter((n) => n.startsWith("01-world-"))).toEqual(["01-world-h1.png", "01-world-h2.png", "01-world-h3.png"]);
   // the paper slide builds in three presses, so its entrances are seen half-way and settled
-  expect(names.filter((n) => n.startsWith("01-paper-"))).toEqual(["01-paper-h1.png", "01-paper-h2.png", "01-paper-h3.png"]);
+  expect(names.filter((n) => n.startsWith("02-paper-"))).toEqual(["02-paper-h1.png", "02-paper-h2.png", "02-paper-h3.png"]);
   // the diagram slide too: each line and the node it reaches are checked before and after they come in
-  expect(names.filter((n) => n.startsWith("02-flow-"))).toEqual(["02-flow-h1.png", "02-flow-h2.png", "02-flow-h3.png"]);
+  expect(names.filter((n) => n.startsWith("03-flow-"))).toEqual(["03-flow-h1.png", "03-flow-h2.png", "03-flow-h3.png"]);
   // the prints slide: the claim alone, then the two framed screens beside it with the pill under them
-  expect(names.filter((n) => n.startsWith("03-proof-"))).toEqual(["03-proof-h1.png", "03-proof-h2.png"]);
+  expect(names.filter((n) => n.startsWith("04-proof-"))).toEqual(["04-proof-h1.png", "04-proof-h2.png"]);
   const ids = (await loadDeck(DECK)).spec.slides.map((s) => s.id);
   for (const [i, id] of ids.entries()) expect(names.some((n) => n.startsWith(`${String(i + 1).padStart(2, "0")}-${id}-h1`))).toBe(true);
   expect(existsSync(c.contact)).toBe(true);

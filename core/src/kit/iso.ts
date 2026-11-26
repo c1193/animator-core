@@ -30,9 +30,15 @@ export function faces(m: IsoMaterial): Faces {
   return { top: mixVar(t, "--paper", 0.3), left: mixVar(t, "--paper", 0.06), right: mixVar(t, "--ink", 0.26) };
 }
 
-const pts = (p: Pt[]) => p.map((q) => `${n3(q.x)},${n3(q.y)}`).join(" ");
+/** Screen points as the value of a `points` attribute: "x,y x,y …", each number to 3 decimals (n3). */
+export const ptsAttr = (p: Pt[]): string => p.map((q) => `${n3(q.x)},${n3(q.y)}`).join(" ");
 
-function poly(fill: string, cls: string, extra = ""): SVGPolygonElement {
+/**
+ * An empty `<polygon class="cls">` painted flat in `fill`, its outline drawn in the same colour 0.6 px wide: a seam
+ * that closes the hairline gaps between neighbouring faces (the deck's check does not count it as a line). `extra` is
+ * CSS appended to the style as it is (start it with ";"). Give it its corners with ptsAttr().
+ */
+export function flatPoly(fill: string, cls: string, extra = ""): SVGPolygonElement {
   const e = svgEl("polygon", { class: cls });
   e.style.cssText = `fill:${fill};stroke:${fill};stroke-width:0.6;stroke-linejoin:round${extra}`;
   return e;
@@ -79,9 +85,9 @@ export function isoBlock(f: IsoFrame, o: BlockOpts): IsoBlock {
   const z0 = o.z ?? 0;
   const fc = faces(o.material ?? "concrete");
   const g = svgEl("g", { class: "k-iso-block" });
-  const top = poly(fc.top, "k-top");
-  const left = poly(fc.left, "k-left");
-  const right = poly(fc.right, "k-right");
+  const top = flatPoly(fc.top, "k-top");
+  const left = flatPoly(fc.left, "k-left");
+  const right = flatPoly(fc.right, "k-right");
   const rim = svgEl("polyline", { class: "k-rim" });
   rim.style.cssText = "fill:none;stroke:var(--paper);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;opacity:0.55";
   g.append(left, right, top);
@@ -91,10 +97,10 @@ export function isoBlock(f: IsoFrame, o: BlockOpts): IsoBlock {
   const write = (k: number) => {
     const h = Math.max(0, o.h * k);
     const zt = z0 + h;
-    top.setAttribute("points", pts([P(x, y, zt), P(x + w, y, zt), P(x + w, y + d, zt), P(x, y + d, zt)]));
-    left.setAttribute("points", pts([P(x, y + d, zt), P(x + w, y + d, zt), P(x + w, y + d, z0), P(x, y + d, z0)]));
-    right.setAttribute("points", pts([P(x + w, y, zt), P(x + w, y + d, zt), P(x + w, y + d, z0), P(x + w, y, z0)]));
-    rim.setAttribute("points", pts([P(x, y + d, zt), P(x + w, y + d, zt), P(x + w, y, zt)]));
+    top.setAttribute("points", ptsAttr([P(x, y, zt), P(x + w, y, zt), P(x + w, y + d, zt), P(x, y + d, zt)]));
+    left.setAttribute("points", ptsAttr([P(x, y + d, zt), P(x + w, y + d, zt), P(x + w, y + d, z0), P(x, y + d, z0)]));
+    right.setAttribute("points", ptsAttr([P(x + w, y, zt), P(x + w, y + d, zt), P(x + w, y + d, z0), P(x + w, y, z0)]));
+    rim.setAttribute("points", ptsAttr([P(x, y + d, zt), P(x + w, y + d, zt), P(x + w, y, zt)]));
     const vis = k > 0.001 ? "visible" : "hidden";
     g.setAttribute("visibility", vis);
   };
@@ -126,8 +132,8 @@ export function isoBlock(f: IsoFrame, o: BlockOpts): IsoBlock {
 
 /** A quad on a block face (windows, screens, slots), in face coordinates u0..u1, v0..v1. */
 export function faceQuad(b: IsoBlock, face: "left" | "right" | "top", u0: number, v0: number, u1: number, v1: number, fill: string, cls = "k-quad"): SVGPolygonElement {
-  const q = poly(fill, cls);
-  q.setAttribute("points", pts([b.faceAt(face, u0, v0), b.faceAt(face, u1, v0), b.faceAt(face, u1, v1), b.faceAt(face, u0, v1)]));
+  const q = flatPoly(fill, cls);
+  q.setAttribute("points", ptsAttr([b.faceAt(face, u0, v0), b.faceAt(face, u1, v0), b.faceAt(face, u1, v1), b.faceAt(face, u0, v1)]));
   return q;
 }
 
@@ -176,7 +182,7 @@ export function isoTile(f: IsoFrame, o: TileOpts): IsoPart {
     [0.07, 0.05, 0.035].forEach((a, i) => {
       const off = (i + 1) * f.u * 0.22;
       const p = svgEl("polygon", {
-        points: pts([...foot, ...foot.slice().reverse().map((q) => ({ x: q.x + off * 0.55, y: q.y + off }))]),
+        points: ptsAttr([...foot, ...foot.slice().reverse().map((q) => ({ x: q.x + off * 0.55, y: q.y + off }))]),
       });
       p.style.cssText = `fill:var(--ink);opacity:${a}`;
       sh.append(p);
@@ -367,13 +373,13 @@ export function isoFactory(f: IsoFrame, o: PropOpts & { w?: number; d?: number; 
   const tw = w / teeth;
   for (let i = 0; i < teeth; i++) {
     const x0 = x + i * tw, x1 = x0 + tw;
-    const slope = poly(fc.top, "k-roof-slope");
-    slope.setAttribute("points", pts([P(x0, y, H), P(x1, y, H + T), P(x1, y + d, H + T), P(x0, y + d, H)]));
-    const side = poly(fc.left, "k-roof-side");
-    side.setAttribute("points", pts([P(x0, y + d, H), P(x1, y + d, H + T), P(x1, y + d, H)]));
-    const glazing = poly(mixVar("--system-soft", "--ink", 0.22), "k-roof-glass");
-    glazing.setAttribute("points", pts([P(x1, y, H + T), P(x1, y + d, H + T), P(x1, y + d, H), P(x1, y, H)]));
-    const mull = svgEl("polyline", { points: pts([P(x1, y + d * 0.5, H + T), P(x1, y + d * 0.5, H)]) });
+    const slope = flatPoly(fc.top, "k-roof-slope");
+    slope.setAttribute("points", ptsAttr([P(x0, y, H), P(x1, y, H + T), P(x1, y + d, H + T), P(x0, y + d, H)]));
+    const side = flatPoly(fc.left, "k-roof-side");
+    side.setAttribute("points", ptsAttr([P(x0, y + d, H), P(x1, y + d, H + T), P(x1, y + d, H)]));
+    const glazing = flatPoly(mixVar("--system-soft", "--ink", 0.22), "k-roof-glass");
+    glazing.setAttribute("points", ptsAttr([P(x1, y, H + T), P(x1, y + d, H + T), P(x1, y + d, H), P(x1, y, H)]));
+    const mull = svgEl("polyline", { points: ptsAttr([P(x1, y + d * 0.5, H + T), P(x1, y + d * 0.5, H)]) });
     mull.style.cssText = `fill:none;stroke:${fc.right};stroke-width:2`;
     roof.append(slope, side, glazing, mull);
   }
@@ -388,8 +394,8 @@ export function isoFactory(f: IsoFrame, o: PropOpts & { w?: number; d?: number; 
   // chimney: a cylinder (two shaded halves + elliptical cap) behind the hall's back-right corner
   const cx = x + w * 0.78, cy = y - 0.05, cr = 0.2, ch = 2.5;
   const chim = svgEl("g", { class: "k-chimney" });
-  const halfL = poly(fc.left, "k-chim-l"), halfR = poly(fc.right, "k-chim-r");
-  const band = poly("var(--ink)", "k-chim-band");
+  const halfL = flatPoly(fc.left, "k-chim-l"), halfR = flatPoly(fc.right, "k-chim-r");
+  const band = flatPoly("var(--ink)", "k-chim-band");
   const cap = svgEl("ellipse", { class: "k-chim-cap" });
   cap.style.cssText = `fill:${mixVar("--concrete-deep", "--ink", 0.45)};stroke:${fc.top};stroke-width:3`;
   chim.append(halfL, halfR, band, cap);
@@ -398,10 +404,10 @@ export function isoFactory(f: IsoFrame, o: PropOpts & { w?: number; d?: number; 
   const grow = channel(1, (k) => {
     const top = P(cx, cy, ch * k);
     const yb = c0.y, yt = top.y;
-    halfL.setAttribute("points", pts([{ x: c0.x - rx, y: yt }, { x: c0.x, y: yt + ry }, { x: c0.x, y: yb + ry }, { x: c0.x - rx, y: yb }]));
-    halfR.setAttribute("points", pts([{ x: c0.x, y: yt + ry }, { x: c0.x + rx, y: yt }, { x: c0.x + rx, y: yb }, { x: c0.x, y: yb + ry }]));
+    halfL.setAttribute("points", ptsAttr([{ x: c0.x - rx, y: yt }, { x: c0.x, y: yt + ry }, { x: c0.x, y: yb + ry }, { x: c0.x - rx, y: yb }]));
+    halfR.setAttribute("points", ptsAttr([{ x: c0.x, y: yt + ry }, { x: c0.x + rx, y: yt }, { x: c0.x + rx, y: yb }, { x: c0.x, y: yb + ry }]));
     const b0 = yt + (yb - yt) * 0.1, b1 = yt + (yb - yt) * 0.17;
-    band.setAttribute("points", pts([{ x: c0.x - rx, y: b0 }, { x: c0.x, y: b0 + ry }, { x: c0.x + rx, y: b0 }, { x: c0.x + rx, y: b1 }, { x: c0.x, y: b1 + ry }, { x: c0.x - rx, y: b1 }]));
+    band.setAttribute("points", ptsAttr([{ x: c0.x - rx, y: b0 }, { x: c0.x, y: b0 + ry }, { x: c0.x + rx, y: b0 }, { x: c0.x + rx, y: b1 }, { x: c0.x, y: b1 + ry }, { x: c0.x - rx, y: b1 }]));
     band.setAttribute("opacity", k > 0.5 ? "0.85" : "0");
     cap.setAttribute("cx", n3(c0.x));
     cap.setAttribute("cy", n3(yt));

@@ -7,6 +7,10 @@ meta:
   aspect: "16:9"
   lang: en
 slides:
+  - id: world
+    scene: scenes/world.ts
+    tag: The service
+    title: Brimble watches every pump, and tells the caretaker first
   - id: paper
     scene: scenes/paper.ts
     tag: The offer
