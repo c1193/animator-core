@@ -21,7 +21,7 @@ first full run, and a late fix costs a few clips, not a re-voice.
 
 Steps 1 and 2 run side by side: the house pack's voice side is copied when it applies (below), the speaker note
 read and the lexicon started before drafting. Step 3's short A/B clips, made after the owner's rewrite, are the only
-clips allowed before the ear gate.
+real-voice clips allowed before the ear gate (the fake voice's test tone is not audio, below).
 
 A gate held by the owner is an explicit yes, recorded with its date in RULINGS.md. On a live deck the script gate is
 also written into the script file (below): that line is what the narration tools check.
@@ -66,8 +66,9 @@ The owner then rewrites the draft in their own words on the text-first script pa
 - **The gate:** the owner says the rewrite is done. On a live deck that is recorded as a line in the script file's
   header, `# owner-rewrite: <date>`: the script page's Rewrite done action writes it, once every box is saved and
   no placeholder of the starter script is left, or the owner has it added by hand. `anim deck narrate` refuses a
-  real voice while the line is missing. The owner's words go into RULINGS.md as well, but the header line is the
-  gate. Only then is a real voice used: no sample clip of a draft line, no test take.
+  real voice while the line is missing. The owner's words go into RULINGS.md as well. For a narrated deck the header
+  line is the gate, and only then is a real voice used: no sample clip of a draft line, no test take. For a deck its
+  owner speaks, where no real voice is ever used, your template's playbook names the gate.
 - **The holds freeze with it.** A scene that gains or loses a press after the script exists puts the script out of
   step. Fix the script, and have the owner read the changed hold, before it is voiced.
 

@@ -11,7 +11,8 @@ neutral content in `dev-look.yaml`, may run beside the outline.
   clip; the script page's Rewrite done records it in the script file's header. The fake voice's test tone does not
   count: it only tries the mechanics.
 - **Where things stand:** `PROGRESS.md`, RESUME HERE first. Every owner decision goes into `RULINGS.md`, dated, with
-  the owner's words.
+  the owner's words; the brief's answers stay in `BRIEF.md`, and the header of `RULINGS.md` says which of them get a
+  row.
 - **House pack:** when one is present (by convention `.workspace/house/` at the animationTool root), read its README
   first, then copy only what `BRIEF.md` (House pack) says applies: its brand at the look stage when the deck is in
   its name; when the pack's owner speaks the deck (live or in the pack's voice), its script rules at the script

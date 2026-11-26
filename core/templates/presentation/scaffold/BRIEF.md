@@ -6,25 +6,35 @@ used before" (a reference, not a look to match). Then ask every "before outline"
 owner's working language (see Languages), most important first, each with a default the owner can accept in one word.
 
 Gate: every "before outline" question has an answer. Before it, no outline. The answers are the gate's yes: a
-default counts once the owner has accepted it, an answer read from the sources once the owner has confirmed it. One
-gate row in `RULINGS.md` gives the date of the last of them.
+default counts once the owner has accepted it, an answer read from the sources once the owner has confirmed it. A
+question the owner hands over ("you decide") counts as answered: its Answer cell quotes the hand-over and names the
+AI's choice with its provisional row in `RULINGS.md`. One gate row in `RULINGS.md` gives the date of the last answer
+and lists those provisional rows.
 
 ## Must-answer questions
 
-Ranked by the work a late answer would undo. Needed by: "before outline" or "by stage N". An answer the AI read from
-the sources rather than heard from the owner says so, and an ambiguous one is quoted back before it becomes a ruling
-in `RULINGS.md`. Question, Why it matters, Default offered and Answer are written in the owner's working language
-(the owner's own answer quoted as said); the column labels, the ids and the notes under the sections below stay in
-English.
+Ranked by the work a late answer would undo. Needed by: "before outline" or "by stage N" (Q0 alone: "before
+scaffold"). An answer the AI read from the sources rather than heard from the owner says so, and an ambiguous one is
+quoted back before it becomes a ruling in `RULINGS.md`. Question, Why it matters, Default offered and Answer are
+written in the owner's working language (the owner's own answer quoted as said); the column labels, the ids and the
+notes under the sections below stay in English. Q0 is the title and the two languages, asked before the scaffold
+since the scaffold writes them into many files: its Answer is what the scaffold wrote, and its Question is written
+like the others. If the owner had not given them, ask Q0 in the round like the rest.
+
+Came with the brief: `<the request, the tender or invitation, the sources>` · round sent: `<date>` · answered: `<date>`
 
 | # | Question | Why it matters | Affects (stage or slide) | Needed by | Default offered | Answer | Date |
 |---|---|---|---|---|---|---|---|
+| Q0 |  |  | every file | before scaffold |  | "{{title}}", slides `{{lang}}`, speech `{{speech}}` (as scaffolded) | {{date}} |
 | Q1 |  |  |  | before outline |  |  |  |
 | Q2 |  |  |  | before outline |  |  |  |
 | Q3 |  |  |  | by stage 3 |  |  |  |
 
 ## Occasion
 
+- Title: "{{title}}" (Q0). Once work is in the project, a new title is changed by hand, never by scaffolding again:
+  `meta.title` in `deck.yaml`, `dev-look.yaml` and `dev-example.yaml`, the title slide, and the first heading of each
+  `.md` file.
 - Date, start time and time zone:
 - Venue, or the meeting app (and who hosts the call):
 - Presenting machine: operating system, browser, whose machine:
@@ -48,8 +58,8 @@ which parts of each file are.
 - Slide language: `{{lang}}` (from the scaffold; confirm).
 - Speech language: `{{speech}}` (from the scaffold; confirm).
 - Owner's working language:
-- Register for what the owner reads (formal, polite or casual; default: the register of the owner's own messages,
-  polite until there are any):
+- Register for what the owner reads (formal, polite or casual; default: the register of the owner's own messages in
+  the working language, polite until there are any):
 - Terms that stay in their original language on screen:
 
 ## Delivery mode
@@ -105,15 +115,17 @@ Nothing is paid without the owner's yes, and agents count as paid calls
 
 ## House pack
 
-Only when one is present (by convention `.workspace/house/`). It holds what stays the same across one owner's decks,
-so it applies only as far as this deck is that owner's. Ask both, before outline:
+Only when one is present (by convention `.workspace/house/`; its README is read at intake). It holds what stays the
+same across one owner's decks, so it applies only as far as this deck is that owner's. Ask all three, before outline,
+the first one first:
 
+- The pack owner's own talk (is the person briefing this deck the owner the pack's README names?), yes or no:
 - In the pack's name (its brand: logo, footer, colours), yes or no:
 - Spoken by the pack's owner, live or in the pack's voice (its speaker note and script rules), yes or no:
 
-Default offered: yes to both for the pack owner's own talk; no to both for a deck in someone else's name. The
-pack's voice settings and lexicon come in only on a yes to the second for a narrated deck: no tool reads them in a
-deck nobody narrates.
+Default offered for the other two, from the first answer: yes to both for the pack owner's own talk; no to both for a
+deck in someone else's name. The pack's voice settings and lexicon come in only on a yes to the third for a narrated
+deck: no tool reads them in a deck nobody narrates.
 
 ## Schedule
 
@@ -121,3 +133,8 @@ deck nobody narrates.
 - Rehearsal on the presenting machine (by D-2):
 - Freeze (default D-1 18:00):
 - The talk:
+
+## Project repo
+
+- This project's private remote: where it lives, and who creates it (before outline):
+- Once it exists, `PROGRESS.md` (RESUME HERE) names it, with the branch and what is pushed.

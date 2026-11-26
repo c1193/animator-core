@@ -1,8 +1,10 @@
 # Progress: {{title}}
 
 Template: {{template}} ([playbook](../../core/templates/presentation/PLAYBOOK.md#0-pipeline-at-a-glance)) · project
-`{{name}}` · scaffolded {{date}} · brief received: `<date>` · outline: v0 · deck built: `<date>` · the talk:
-`<date, time, time zone>`
+`{{name}}` · scaffolded {{date}} · brief received: `<date>` · outline: `v0 · not signed` · deck built: `<date>` ·
+the talk: `<date, time, time zone>`
+
+The "outline:" field is the version line of `OUTLINE.md`'s status, copied as it stands each time it changes.
 
 The state of record, together with git log. A fresh session resumes from this file alone, so RESUME HERE is kept true
 at every stop. Dates and times come from the system clock. "Open with the owner" and the WAKE-UP SUMMARY are for the
@@ -33,7 +35,8 @@ Updated: {{date}}
 
 - **Stage now:** 1, brief intake.
 - **Next action:** read what came with the brief, then ask the "before outline" questions of `BRIEF.md` in one round.
-- **This project's repo:** branch, last commit, uncommitted files, pushed to its private remote or not.
+- **This project's repo:** its private remote (`BRIEF.md`, Project repo), branch, last commit, uncommitted files,
+  pushed or not.
 - **Core:** the core repo's branch, and any core change this deck waits for (see Core requests).
 - **Other repos** (a prototype's, a client's): read-only; what was read, what was asked of their owner.
 - **Running in the background:** nothing.

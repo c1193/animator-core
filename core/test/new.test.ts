@@ -351,6 +351,17 @@ test("the brief asks for the owner's working language beside the slide and speec
   expect(storyboard).toContain("written in the owner's working language (`BRIEF.md`, Languages)");
 });
 
+test("the brief seeds Q0 with the title and languages as scaffolded, and has a line for the title and the project repo", async () => {
+  const r = await scaffold({ template: "presentation", name: "seeded", root: makeRoot(), title: "Seeded", lang: "en", speech: "th", date: DATE });
+  const brief = readFileSync(join(r.dir, "BRIEF.md"), "utf8");
+  const q0 = brief.split("\n").find((l) => l.startsWith("| Q0 |"))!;
+  expect(q0.split("|").map((c) => c.trim()).slice(1, -1)).toEqual([
+    "Q0", "", "", "every file", "before scaffold", "", '"Seeded", slides `en`, speech `th` (as scaffolded)', DATE,
+  ]);
+  expect(brief.split("\n## Occasion\n")[1]!.split("\n")[1]).toStartWith('- Title: "Seeded" (Q0).');
+  expect(brief).toContain("\n## Project repo\n");
+});
+
 test("an existing empty project folder is filled in", async () => {
   const root = makeRoot();
   mkdirSync(join(root, "project", "empty"), { recursive: true });

@@ -21,8 +21,8 @@
 # speech language, {{speech}}, like the rest of this file (the "Hold N" leads and the tags stay English). The
 # presenter shows it in red when it opens with that language's lead: "Do not say" in English, "ห้ามพูด" in Thai; a
 # language with no lead of its own keeps "Do not say". The starter's "Do not say:" paragraph below is a placeholder
-# too, which the script check does not read (it is never spoken): rewrite it with the speech language's lead, or
-# delete it.
+# too, and nothing flags it: the script check and the script page look for a placeholder only in a spoken line, and
+# this paragraph is never spoken. Rewrite it with the speech language's lead, or delete it.
 # Questions the audience may ask are prepared only in OUTLINE.md's offline Q&A prep, never in the notes: the presenter
 # shows every notes paragraph.
 # Below, one placeholder entry per starter slide, in angle brackets after a tag; the script replaces them and keeps a
