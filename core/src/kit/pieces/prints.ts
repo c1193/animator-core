@@ -95,6 +95,8 @@ export function fit(shots: Shot[], box: Box): { rows: number; prints: Placed[] }
     if (!(s.w > 0 && s.h > 0 && Number.isFinite(s.w) && Number.isFinite(s.h))) {
       throw new Error(`prints: shot ${i + 1} needs its own size in px (w and h above 0), got ${s.w} × ${s.h}`);
     }
+    // a frame with no picture in it would show an empty ink screen: a missing picture is the scene's error
+    if (typeof s.src !== "string" || s.src === "") throw new Error(`prints: shot ${i + 1} has no src (the picture's URL)`);
     // the type rules other kinds out; a scene is bundled without a type check
     if (s.kind !== undefined && s.kind !== "desktop" && s.kind !== "phone") {
       throw new Error(`prints: shot ${i + 1} has kind "${String(s.kind)}" (desktop or phone)`);

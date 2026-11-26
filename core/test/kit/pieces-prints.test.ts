@@ -166,11 +166,14 @@ test("every print and its shadow lie inside the box, apart from each other, for 
   expect(n).toBe(Object.keys(SETS).length * Object.keys(BOXES).length);
 });
 
-test("fewer than 1 or more than 4 shots, a size that is not above 0, an unknown kind and a box too small all throw", () => {
+test("fewer than 1 or more than 4 shots, no picture, a size that is not above 0, an unknown kind and a box too small all throw", () => {
   const box = BOXES.content!;
   expect(() => prints.fit([], box)).toThrow(/1 to 4 shots, got 0/);
   expect(() => prints.fit([desk(), desk(), desk(), desk(), desk()], box)).toThrow(/1 to 4 shots, got 5/);
   expect(() => prints.lay([], box)).toThrow(/1 to 4 shots/);
+  // no stand-in frame for a picture that is not there
+  expect(() => prints.lay([desk(), { ...phone(), src: "" }], box)).toThrow(/shot 2 has no src/);
+  expect(() => prints.fit([{ w: 800, h: 600 } as Shot], box)).toThrow(/shot 1 has no src/);
   expect(() => prints.fit([desk(0, 900)], box)).toThrow(/shot 1 needs its own size/);
   expect(() => prints.fit([desk(), phone(390, Number.NaN)], box)).toThrow(/shot 2 needs its own size/);
   expect(() => prints.fit([{ src: "a.png", w: 800, h: 600, kind: "tablet" as "phone" }], box)).toThrow(/shot 1 has kind "tablet"/);
