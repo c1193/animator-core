@@ -23,8 +23,13 @@ const PAD = 7;
 const INSET = 14;
 /** Width of the coloured bar down a plate's left side. */
 const BAR = 14;
-/** Offset of the hard shadow under a sheet (x to the right, y down) and under a pill (straight down), px. */
-const DROP = { x: 6, y: 7, pill: 6 } as const;
+/**
+ * How far the hard shadow under a sheet (card, note, roster, bill) reaches past its outline: px to the right and down.
+ * A line drawn to a sheet keeps its gap from this edge (diagram.node's `link` box).
+ */
+export const SHEET_SHADOW = { x: 6, y: 7 } as const;
+/** The hard shadow under a pill falls straight down, this many px. */
+const PILL_DROP = 6;
 /** Corner radius of a note and a roster, smaller plates than a card (STYLE.md §3: the radius follows the hierarchy). */
 const PLATE_RADIUS = 14;
 /** Size of the text on paper, px (the deck's floor). */
@@ -82,7 +87,7 @@ export function card(o: CardOpts): Sheet {
   const left = (o.bar ? BAR : 0) + INSET;
   const el = htmlEl("div", `position:absolute;left:${n3(o.x)}px;top:${n3(o.y)}px;width:${n3(o.w)}px;height:${n3(o.h)}px;box-sizing:border-box;`
     + `padding:${PAD}px ${INSET}px ${PAD}px ${left}px;${outline()};border-radius:${radius};`
-    + `background:${cssColor(o.fill ?? "--paper")};box-shadow:${hard(DROP.x, DROP.y)}`, `kp-card${o.cls ? ` ${o.cls}` : ""}`);
+    + `background:${cssColor(o.fill ?? "--paper")};box-shadow:${hard(SHEET_SHADOW.x, SHEET_SHADOW.y)}`, `kp-card${o.cls ? ` ${o.cls}` : ""}`);
   if (o.bar) {
     // inside the outline, its outer corners rounded to follow the sheet's: nothing on the sheet needs clipping
     const r = `calc(${radius} - var(--line))`;
@@ -202,7 +207,7 @@ export function pill(ctx: TextCtx, text: string, o: PillOpts): Shown & { el: HTM
     : `position:absolute;left:${n3(o.x!)}px;top:${n3(o.y)}px;display:flex`, "kp-pill");
   const body = htmlEl("div", `position:relative;flex:none;display:flex;align-items:center;box-sizing:border-box;height:${h}px;padding:0 22px;`
     + `${outline(o.dashed ? "dashed" : "solid")};border-radius:var(--radius-chip);background:${toneFill(tone)};`
-    + `box-shadow:${hard(0, DROP.pill)};white-space:nowrap`, "kp-pill-body");
+    + `box-shadow:${hard(0, PILL_DROP)};white-space:nowrap`, "kp-pill-body");
   body.append(textLine(ctx, text, font(BODY_PX, 600, "display", toneText(tone))));
   if (o.tail) {
     const s = TAIL.side;
@@ -319,7 +324,7 @@ export function bill(o: BillOpts): Sheet {
   const svg = svgEl("svg", { width: n3(o.w), height: n3(h), viewBox: `0 0 ${n3(o.w)} ${n3(h)}` });
   svg.style.cssText = "position:absolute;left:0;top:0;overflow:visible";
   const edges = billEdges(o.w, h);
-  const shadow = svgEl("path", { d: edges.sheet, transform: `translate(${DROP.x} ${DROP.y})`, class: "kp-bill-shadow" });
+  const shadow = svgEl("path", { d: edges.sheet, transform: `translate(${SHEET_SHADOW.x} ${SHEET_SHADOW.y})`, class: "kp-bill-shadow" });
   shadow.style.cssText = `fill:${SHADOW};stroke:none`;
   const paper = svgEl("path", { d: edges.sheet, class: "kp-bill-paper" });
   svg.append(shadow, paper);

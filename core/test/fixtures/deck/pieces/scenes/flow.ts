@@ -6,7 +6,7 @@
 //          concrete pad, rises above it
 // Three columns across ctx.content: the two side nodes level with each other, the middle one lower, so each line bends
 // twice on its way across. The line comes first, then the node it points at (diagram.reveal). Heights come from the
-// pieces' own maths (noteH, billH); the boxes the lines join are the nodes' own.
+// pieces' own maths (noteH, billH); the lines join the nodes' `link` boxes.
 import {
   RISE, TEXT, character, diagram, elbow, hideRows, htmlEl, lineBox, mixVar, paper, rowsIn, schedule, svgEl, svgLayer,
   textLine, type SlideCtx,
@@ -107,7 +107,7 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
 
   // ---- book: an ink line to the Brimble node, and its bill ------------------------------------------------------------------
   const n2 = named(1, Y_MID, T.brimble, T.plans, { tone: "system", pic: sticker(sensorSvg, 64) });
-  const booked = elbow(n1.box, n2.box);
+  const booked = elbow(n1.link, n2.link);
   lines.append(booked.el);
   const bill = paper.bill({ x: X[1] + 10, y: Y_MID + NODE_H - TUCK, w: MID - 20, tuck: TUCK, content: 2 * line + sum.h + lineBox(40) });
   bill.inner.append(...items, sum.el, total);
@@ -123,7 +123,7 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   // ---- send: a dashed amber line up to the crew, and their toolbox ----------------------------------------------------------
   const n3 = named(2, Y_SIDE, T.crew, T.nextDay);
   // the system acts by itself: amber dashes (STYLE.md §2, §7)
-  const sent = elbow(n2.box, n3.box, { color: "--auto", dashed: true });
+  const sent = elbow(n2.link, n3.link, { color: "--auto", dashed: true });
   lines.append(sent.el);
   // the toolbox in the system's blue, not its own red (red means trouble)
   const toolbox = stand(2, toolboxSvg, 104, "concrete", { "#d5533f": "--system", "#a83d2d": mixVar("--system", "--ink", 0.35) });

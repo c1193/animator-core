@@ -170,14 +170,15 @@ export interface ElbowOpts {
   /** The side of `a` the line leaves by and the side of `b` it enters by. Left out: see elbowPath. */
   from?: BoxSide;
   to?: BoxSide;
-  /** px of air between each end and the middle of its side (default 14). */
+  /** px of air between each end and its side (default 14). */
   gap?: number;
   /** Radius of a bend in px (default 18, a paper card's corner). A bend beside a leg shorter than two radii is smaller. */
   radius?: number;
   /**
    * Where the middle leg of a two-bend line runs, in stage px: its x when the line leaves and enters by left or right
-   * sides, its y by top or bottom ones. Default: halfway between the ends. It is kept two radii from each end, or
-   * halfway when the ends are closer than four radii, so both end legs keep a straight stretch for the arrowhead.
+   * sides, its y by top or bottom ones. Default: halfway between the ends. It is kept two radii from each end, and at
+   * least 36 px (two default radii) whatever `radius` is, or halfway when the ends are closer than twice that: each
+   * end leg keeps its own direction and a straight stretch for the arrowhead.
    */
   via?: number;
 }
@@ -198,7 +199,8 @@ function apart(a: Box, b: Box): Pt {
 
 /**
  * The sides an elbow joins when it is not told: the facing pair on the axis with more room between the boxes (an
- * elbow's legs run in that room). Boxes that overlap on both axes are compared by their centres, as connector() does.
+ * elbow's legs run in that room). Room 0 (edges touching) holds no leg, as an overlap holds none, so boxes with no
+ * room on either axis are compared by their centres instead, as connector() does.
  */
 function elbowSides(a: Box, b: Box): [BoxSide, BoxSide] {
   const room = apart(a, b);
@@ -237,7 +239,10 @@ function elbowPoints(a: Box, b: Box, o: ElbowOpts): Pt[] {
       const s1 = x ? q.x : q.y;
       const lo = Math.min(s0, s1);
       const hi = Math.max(s0, s1);
-      const m = hi - lo >= 4 * r ? clamp(o.via ?? (s0 + s1) / 2, lo + 2 * r, hi - 2 * r) : (s0 + s1) / 2;
+      // the shortest end leg `via` may leave, not below two default radii: with radius 0 a via at an end would
+      // otherwise drop that leg and the line would meet its side square on
+      const keep = 2 * Math.max(r, ELBOW.radius);
+      const m = hi - lo >= 2 * keep ? clamp(o.via ?? (s0 + s1) / 2, lo + keep, hi - keep) : (s0 + s1) / 2;
       return x ? [p, pt(m, p.y), pt(m, q.y), q] : [p, pt(p.x, m), pt(q.x, m), q];
     }
   } else if (x !== alongX(sb)) {
@@ -264,14 +269,14 @@ function elbowPoints(a: Box, b: Box, o: ElbowOpts): Pt[] {
 
 /**
  * `pts` as path data: straight legs, each corner turned on an arc whose radius is `r`, or half the shorter leg beside
- * it when that is less. Repeated points and points in line with their neighbours are dropped first.
+ * it when that is less. A point in line with the points before and after it is dropped first; a repeated point is in
+ * line with anything, so it goes too.
  */
 function roundedPath(pts: Pt[], r: number): string {
   const q: Pt[] = [];
   for (const p of pts) {
     const last = q[q.length - 1];
     const prev = q[q.length - 2];
-    if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.01) continue;
     if (prev && last && Math.abs((last.x - prev.x) * (p.y - last.y) - (last.y - prev.y) * (p.x - last.x)) < 0.01) q.pop();
     q.push(p);
   }
@@ -299,25 +304,31 @@ function roundedPath(pts: Pt[], r: number): string {
  * An orthogonal line from box `a` to box `b`: every leg horizontal or vertical, at most two bends, each bend rounded.
  * Each end lies `gap` px off a side of its box, at the middle of that side unless a case below says otherwise.
  * - Sides left out: the boxes are compared by the room between their edges on x and on y, and the line runs along
- *   the axis with more room, from the side of `a` that faces `b` to the side of `b` that faces `a`. Boxes that overlap
- *   on both axes are compared by their centres.
+ *   the axis with more room, from the side of `a` that faces `b` to the side of `b` that faces `a`. Boxes with no room
+ *   on either axis (overlapping or touching) are compared by their centres.
  * - Facing sides (a's right and b's left, and so on): straight when the ends line up; otherwise out, across on a
  *   middle leg (`via`) and in, two bends. When the ends are less than two radii apart across the line and the boxes
  *   share a span there, the line is straight instead, through the middle of that span.
  * - One side on each axis (right and top, …): one bend, where the two legs meet, if that point lies ahead of both ends.
- * - Anything else is one straight line between the two sides, which may slant: facing sides closer than two gaps,
- *   boxes on top of each other, a pair of sides that no such line joins. Between opposite sides it runs through the
- *   middle of the span the boxes share, when they share one, and when the room between the sides is under four gaps
- *   each end sits a quarter of that room off its side (on the side itself when there is no room), so a short line
- *   still points from a to b.
+ * - Anything else is one straight line between the two sides: facing sides closer than two gaps, boxes on top of each
+ *   other, a pair of sides that no such line joins. Between opposite sides it runs through the middle of the span the
+ *   boxes share, when they share one, and when the room between the sides is under four gaps each end sits a quarter
+ *   of that room off its side (on the side itself when there is no room), so a short line still points from a to b.
+ * Pick sides that face each other and keep the boxes apart: otherwise the result is a plain straight line that may
+ * slant, cross a box or point away from b. Boxes must not touch: touching boxes give a line of no length.
  */
 export function elbowPath(a: Box, b: Box, o: ElbowOpts = {}): string {
   return roundedPath(elbowPoints(a, b, o), o.radius ?? ELBOW.radius);
 }
 
-/** elbowPath() drawn with drawPath(): an arrowhead on its end unless `head: false`. */
+/**
+ * elbowPath() drawn with drawPath(): an arrowhead on its end unless `head: false`. A line of no length (touching boxes)
+ * gets no head and no tail, so no arrowhead stands on its own.
+ */
 export function elbow(a: Box, b: Box, o: StrokeOpts & ElbowOpts = {}): DrawnPath {
-  return drawPath(elbowPath(a, b, o), { head: true, ...o });
+  const pts = elbowPoints(a, b, o);
+  const none = pts.every((p) => Math.hypot(p.x - pts[0]!.x, p.y - pts[0]!.y) < 0.01);
+  return drawPath(roundedPath(pts, o.radius ?? ELBOW.radius), { head: true, ...o, ...(none ? { head: false, tail: false } : {}) });
 }
 
 export interface TravelOpts extends StrokeOpts {

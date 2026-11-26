@@ -31,15 +31,18 @@ test("a node is a paper card at its box, its content in one centred row", () => 
   expect([n.ink, n.inner.style.color]).toEqual(["var(--ink)", "var(--ink)"]);
 });
 
-test("a node's box covers its card and the card's hard shadow, so a line's gap is measured from what is seen", () => {
+test("a node's box is the bare card; its link adds the card's hard shadow, so a line's gap is measured from what is seen", () => {
   const n = diagram.node({ x: 120, y: 300, w: 420, h: 104 });
+  // as every other box of the kit: no shadow in it
+  expect(n.box).toEqual({ x: 120, y: 300, w: 420, h: 104 });
+  // the shadow paper.card draws, read back from its style, is the one paper exports and the one link adds
   const m = /^(\d+)px (\d+)px 0/.exec(paper.card({ x: 0, y: 0, w: 10, h: 10 }).el.style.boxShadow)!;
   const [dx, dy] = [Number(m[1]), Number(m[2])];
-  expect([dx, dy]).toEqual([6, 7]);
-  expect(n.box).toEqual({ x: 120, y: 300, w: 420 + dx, h: 104 + dy });
+  expect([dx, dy]).toEqual([paper.SHEET_SHADOW.x, paper.SHEET_SHADOW.y]);
+  expect(n.link).toEqual({ x: 120, y: 300, w: 420 + dx, h: 104 + dy });
   // a line out of its right side starts `gap` past the shadow; one into its left side ends `gap` before the outline
   const right = diagram.node({ x: 800, y: 300, w: 420, h: 104 });
-  const d = elbowPath(n.box, right.box);
+  const d = elbowPath(n.link, right.link);
   expect(d.startsWith(`M${120 + 420 + dx + 14} `)).toBe(true);
   expect(d.endsWith(` L${800 - 14} ${300 + (104 + dy) / 2}`)).toBe(true);
 });
@@ -116,8 +119,8 @@ test("reveal draws the link first; the node rises once the line has arrived, and
   const a = diagram.node({ x: 0, y: 0, w: 300, h: 100 });
   const b = diagram.node({ x: 500, y: 300, w: 300, h: 100 });
   const c = diagram.node({ x: 1000, y: 0, w: 300, h: 100 });
-  const ab = elbow(a.box, b.box);
-  const bc = elbow(b.box, c.box, { color: "--auto", dashed: true });
+  const ab = elbow(a.link, b.link);
+  const bc = elbow(b.link, c.link, { color: "--auto", dashed: true });
   svgLayer(root, { w: 1920, h: 1080 }).append(ab.el, bc.el);
   root.append(a.el, b.el, c.el);
   const tl = tl0();
@@ -154,7 +157,7 @@ test("a revealed diagram is the same at any time whatever order it is seeked in"
     const a = diagram.node({ x: 0, y: 0, w: 300, h: 100 });
     const b = diagram.node({ x: 500, y: 300, w: 300, h: 100, tone: "system", dashed: true });
     const p = diagram.pad({ x: 1200, y: 600 }, { size: 1.5, u: 60, material: "concrete" });
-    const link = elbow(a.box, b.box, { color: "--auto", dashed: true });
+    const link = elbow(a.link, b.link, { color: "--auto", dashed: true });
     layer.append(link.el, p.el);
     g.append(a.el, b.el);
     const tl = tl0();

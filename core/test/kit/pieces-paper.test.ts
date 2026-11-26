@@ -31,9 +31,9 @@ const settle = (show: (tl: ReturnType<typeof tl0>, at: number) => void, at = 0.2
   return tl;
 };
 
-test("the kit and the deck entry carry one paper namespace, with the pieces and their height helpers", () => {
+test("the kit and the deck entry carry one paper namespace: the pieces, their height helpers, the sheet shadow", () => {
   expect(deck.paper).toBe(paper);
-  expect(Object.keys(paper).sort()).toEqual(["banner", "bill", "billH", "card", "note", "noteH", "pill", "roster", "rosterH", "row", "rule"]);
+  expect(Object.keys(paper).sort()).toEqual(["SHEET_SHADOW", "banner", "bill", "billH", "card", "note", "noteH", "pill", "roster", "rosterH", "row", "rule"]);
 });
 
 test("noteH is one line box per row plus 20 px of padding and outline", () => {

@@ -294,3 +294,31 @@ test("elbow: drawPath's options pass through; the head can be left off", () => {
   // the route options shape the line, not the stroke
   expect(elbow(A, b, { from: "right", to: "top", gap: 20 }).d).toBe(elbowPath(A, b, { from: "right", to: "top", gap: 20 }));
 });
+
+test("elbowPath: via keeps each end leg at least two default radii long, whatever the radius", () => {
+  const b = { x: 500, y: 300, w: 200, h: 100 };
+  // square corners: the middle leg stops 36 px short of either end, so the line still enters b's side head on
+  expect(elbowPath(A, b, { radius: 0, via: 9999 })).toBe("M214 50 L450 50 L450 350 L486 350");
+  expect(elbowPath(A, b, { radius: 0, via: -9999 })).toBe("M214 50 L250 50 L250 350 L486 350");
+  expect(elbowPath(A, b, { radius: 2, via: 9999 })).toBe("M214 50 L448 50 A2 2 0 0 1 450 52 L450 348 A2 2 0 0 0 452 350 L486 350");
+  // a larger radius keeps two of its own radii
+  expect(legs(elbowPath(A, b, { radius: 30, via: 9999 })).parts[1]).toEqual({ kind: "A", from: { x: 396, y: 50 }, to: { x: 426, y: 80 }, r: 30 });
+});
+
+test("elbowPath: a corner in line with its neighbours, or on top of one, is dropped", () => {
+  // b is a flat box level with a's middle but sharing no span with it: the middle leg has no length
+  expect(elbowPath(A, { x: 500, y: 50, w: 200, h: 0 })).toBe("M214 50 L486 50");
+  // square corners and level ends: one leg, not three
+  expect(elbowPath(A, { x: 400, y: 0, w: 200, h: 100 }, { radius: 0 })).toBe("M214 50 L386 50");
+});
+
+test("elbow: boxes that touch give a line of no length, and no arrowhead stands on its own", () => {
+  const touching = { x: 200, y: 0, w: 200, h: 100 };
+  expect(elbowPath(A, touching)).toBe("M200 50 L200 50");
+  const e = elbow(A, touching, { head: true, tail: true, at: 0, dur: 1 });
+  layer().append(e.el);
+  e.tl.totalTime(1, true);
+  expect(e.el.querySelectorAll(".k-head").length).toBe(0);
+  // boxes apart keep both
+  expect(elbow(A, { x: 500, y: 0, w: 200, h: 100 }, { tail: true }).el.querySelectorAll(".k-head").length).toBe(2);
+});

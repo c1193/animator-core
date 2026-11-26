@@ -1,7 +1,7 @@
 // Pieces of a flat diagram, the form between a paper slide and an iso scene: nodes on the table joined by square
 // lines (elbow() in kit/path.ts), and a low iso pad for a figure that stands in for a node.
-// - node: a paper card (paper.card) whose content sits in one row in its middle; it reports the box it covers, hard
-//   shadow included, which is what elbow() and elbowPath() take.
+// - node: a paper card (paper.card) whose content sits in one row in its middle. Its `box` is the card; its `link` is
+//   the card and its hard shadow, the box elbow() and connector() join.
 // - pad: a thin square isoTile whose top face is centred on a given point; the figure on it joins its group.
 // - reveal: the order of the form. A link is drawn first and the node it points at rises once the line has arrived,
 //   so a reader's eye follows the line to the node.
@@ -12,14 +12,12 @@ import { toneFill, toneText } from "../label.ts";
 import type { DrawnPath } from "../path.ts";
 import { RISE, riser, type Shown } from "../show.ts";
 import type { Box, Pt, Timeline } from "../util.ts";
-import { card, type Sheet } from "./paper.ts";
+import { SHEET_SHADOW, card, type Sheet } from "./paper.ts";
 
 /** Room between the parts of a node's row, px. */
 const ROW_GAP = 12;
 /** Seconds reveal() gives a link to draw when it is not told (STYLE.md §6.2 draws paths in 0.6 to 0.9 s). */
 const LINK_DUR = 0.6;
-/** How far paper.card's hard shadow reaches past its outline, px to the right and down. */
-const SHADE = { x: 6, y: 7 } as const;
 
 export interface NodeOpts {
   /** Top left corner and size, stage px. */
@@ -35,12 +33,14 @@ export interface NodeOpts {
 
 /** A node: a card whose `inner` is a row centred both ways. */
 export interface NodeCard extends Sheet {
-  /**
-   * What the node covers on the stage: the card and its hard shadow, 6 px wider and 7 px taller than `w` × `h`. Lines
-   * join this box, so their `gap` is the air the eye sees on every side: from the outline on the left and at the top,
-   * from the shadow on the right and at the foot. Place other pieces from x, y, `w` and `h`.
-   */
+  /** The card on the stage, without its shadow, as every other `box` in the kit: for placing, stacking, highlighting. */
   box: Box;
+  /**
+   * The box elbow() and connector() join: the card and its hard shadow (paper.SHEET_SHADOW wider and taller). A line's
+   * `gap` is then the air the eye sees at either end: from the outline on the left and at the top, from the shadow on
+   * the right and at the foot. Lines join `link`; everything else uses `box`.
+   */
+  link: Box;
   /** The colour text on this node takes. */
   ink: string;
 }
@@ -49,7 +49,7 @@ export interface NodeCard extends Sheet {
  * A node of a diagram at (x, y), w × h: a paper.card in the node's tone, with an ink outline (dashed when `dashed`) and
  * the card's hard shadow. Append the content to `inner` (a picture, a line or two of text): it is laid out in a row,
  * 12 px apart, centred across and down. The TEXT presets set their own colour, so on a system node give text `ink`
- * (`${TEXT.strong};color:${n.ink}`). Hidden until `show`.
+ * (`${TEXT.strong};color:${n.ink}`). Join lines to `link`; place, stack and highlight by `box`. Hidden until `show`.
  */
 export function node(o: NodeOpts): NodeCard {
   const tone = o.tone ?? "paper";
@@ -57,7 +57,8 @@ export function node(o: NodeOpts): NodeCard {
   if (o.dashed) sheet.el.style.borderStyle = "dashed";
   const ink = toneText(tone);
   sheet.inner.style.cssText += `;display:flex;align-items:center;justify-content:center;gap:${ROW_GAP}px;color:${ink}`;
-  return { ...sheet, box: { x: o.x, y: o.y, w: o.w + SHADE.x, h: o.h + SHADE.y }, ink };
+  const box = { x: o.x, y: o.y, w: o.w, h: o.h };
+  return { ...sheet, box, link: { ...box, w: o.w + SHEET_SHADOW.x, h: o.h + SHEET_SHADOW.y }, ink };
 }
 
 export interface PadOpts {
@@ -90,7 +91,7 @@ export function pad(at: Pt, o: PadOpts): Shown & { el: SVGGElement; box: Box } {
 /**
  * Puts a link and the node it points at on `tl`: the link draws from `at` for `dur` s (default 0.6), and the node's
  * entrance starts as the line arrives. Gives back the time that entrance ends, so the next reveal can start there.
- * Make the link without `at` (elbow(a, b, { … })) and only append its `el`: reveal() is what draws it.
+ * Make the link without `at` (elbow(a.link, b.link, { … })) and only append its `el`: reveal() is what draws it.
  */
 export function reveal(tl: Timeline, link: Pick<DrawnPath, "draw">, node: Shown, at: number, o: { dur?: number } = {}): number {
   const dur = o.dur ?? LINK_DUR;
