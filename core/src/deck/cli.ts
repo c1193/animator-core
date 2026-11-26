@@ -126,7 +126,7 @@ errors, no owner-rewrite line for a voice other than fake, clips failed their ch
 entry could not be read), 2 error (narrate and script-check: also an unknown slide or a rules file that is not
 valid; narrate: a manifest that is not a JSON object, a missing key, or a run stopped by an error from the voice;
 present: also a port in use, or --no-build with no build; script-edit: also a port in use; icons: anything in
-icons.yaml that cannot be baked, every such problem listed).
+icons.yaml that cannot be baked: the first mistake in the file's shape, or every colour and fetch problem).
 `;
 
 class UsageError extends Error {}

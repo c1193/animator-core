@@ -42,7 +42,8 @@ no owner-rewrite line for a voice other than fake, clips failed their checks, or
 not be read), 2 error (a loader error names the slide and the field; narrate and script-check: also an unknown slide
 or a rules file that is not valid; narrate: a manifest that is not a JSON object, a missing key, a run stopped by the
 voice; present: a port in use, or `--no-build` with no build; script-edit: a port in use; icons: anything in
-`icons.yaml` that cannot be baked, every such problem listed). Build, serve, check and present print their video
+`icons.yaml` that cannot be baked: the first mistake in the file's shape, or every colour and fetch problem).
+Build, serve, check and present print their video
 clip lines and warnings on stderr; narrate prints its report, one line per clip, on stdout, and its notices,
 warnings and errors on stderr; script-check prints its findings and totals on stdout; script-edit prints its URL on
 stdout and a line per save on stderr; icons prints a line per icon on stdout. A deck with Thai text needs `uv`
