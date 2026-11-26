@@ -94,7 +94,7 @@ export interface NoteOpts {
   /** One string per line; a line never wraps. */
   lines: string[];
   bar?: string;
-  /** A first line in bold soft ink, above the lines (it spans every column). */
+  /** A first line in bold soft ink, above the lines (and above every column). */
   head?: string;
   /** Number the lines: line i starts with i in paper digits on an ink disc. The digits are text, so a scene lists "1",
    *  "2", … in its texts. */
@@ -125,20 +125,23 @@ export function note(ctx: TextCtx, o: NoteOpts): Sheet & { rows: HTMLDivElement[
   if (!(cols >= 1 && Number.isInteger(cols))) throw new Error(`note: cols must be a whole number from 1, got ${cols}`);
   const h = noteH(o.lines.length, { head: o.head !== undefined, px, cols });
   const sheet = card({ x: o.x, y: o.y, w: o.w, h, bar: o.bar, fill: o.fill, radius: PLATE_RADIUS, cls: "kp-note" });
-  // several columns: a grid, filled across and then down, whose columns fit their content but give way when the note
-  // is too narrow; a line that cannot fit then spills out of its own box, where the deck's check sees it
-  if (cols > 1) sheet.inner.style.cssText += `;display:grid;grid-template-columns:repeat(${cols}, minmax(0, max-content));column-gap:36px`;
   if (o.head !== undefined) {
     const head = textLine(ctx, o.head, font(px, 700, "display", SOFT_INK));
     head.className = "kp-note-head";
-    head.style.gridColumn = "1 / -1";
     sheet.inner.append(head);
   }
+  // several columns: a grid under the head (so a long head never widens a column), filled across and then down; its
+  // columns fit their content but give way when the note is too narrow, and a line that cannot fit then spills out of
+  // its own box, where the deck's check sees it
+  const body = cols > 1
+    ? htmlEl("div", `display:grid;grid-template-columns:repeat(${cols}, minmax(0, max-content));column-gap:36px`, "kp-note-cols")
+    : sheet.inner;
+  if (body !== sheet.inner) sheet.inner.append(body);
   const rows = o.lines.map((text, i) => {
     if (!o.nums) {
       const line = textLine(ctx, text, font(px, 600, "body", "var(--ink)"));
       line.className = "kp-note-line";
-      sheet.inner.append(line);
+      body.append(line);
       return line;
     }
     const line = htmlEl("div", `display:flex;align-items:center;gap:10px;height:${lineBox(px)}px`, "kp-note-line");
@@ -148,7 +151,7 @@ export function note(ctx: TextCtx, o: NoteOpts): Sheet & { rows: HTMLDivElement[
     disc.append(textLine(ctx, String(i + 1), font(px, 700, "display", "var(--paper)")));
     const words = textLine(ctx, text, `min-width:0;${font(px, 600, "body", "var(--ink)")}`);
     line.append(disc, words);
-    sheet.inner.append(line);
+    body.append(line);
     return line;
   });
   return { ...sheet, rows };

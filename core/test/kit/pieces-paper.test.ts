@@ -73,12 +73,19 @@ test("a numbered note puts an ink disc with its number before each line, the num
   expect(() => paper.note(unlisted, { x: 0, y: 0, w: 400, lines: [S.sense, S.compare, S.alert], nums: true })).toThrow(/not pre-segmented: "3"/);
 });
 
-test("a note in columns is a grid of that many shrinkable columns under a head that spans them", () => {
+test("a note in columns sets its lines in a grid of that many shrinkable columns, under the head and apart from it", () => {
   const n = paper.note(ctx(), { x: 0, y: 0, w: 600, lines: [S.sense, S.compare, S.alert, S.repair, S.log], cols: 2, head: S.hand });
   expect(n.h).toBe(188); // a head and three rows
-  expect(n.inner.style.display).toBe("grid");
-  expect(n.inner.style.cssText).toContain("repeat(2, minmax(0, max-content))");
-  expect((n.inner.querySelector(".kp-note-head") as HTMLElement).style.gridColumn).toBe("1 / -1");
+  // the head is not a grid item, so its width never sizes a column
+  expect([...n.inner.children].map((e) => e.className)).toEqual(["kp-note-head", "kp-note-cols"]);
+  const grid = n.inner.querySelector<HTMLElement>(".kp-note-cols")!;
+  expect(grid.style.display).toBe("grid");
+  expect(grid.style.cssText).toContain("repeat(2, minmax(0, max-content))");
+  expect(n.rows.every((r) => r.parentElement === grid)).toBe(true);
+  // one column: the lines go straight into the sheet, no grid
+  const one = paper.note(ctx(), { x: 0, y: 0, w: 600, lines: [S.sense, S.compare] });
+  expect(one.inner.querySelector(".kp-note-cols")).toBeNull();
+  expect(one.rows.every((r) => r.parentElement === one.inner)).toBe(true);
   expect(() => paper.note(ctx(), { x: 0, y: 0, w: 600, lines: [S.log], cols: 0 })).toThrow(/cols/);
   expect(() => paper.note(ctx(), { x: 0, y: 0, w: 600, lines: [S.log], cols: 1.5 })).toThrow(/cols/);
 });

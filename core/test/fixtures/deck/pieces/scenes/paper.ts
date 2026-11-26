@@ -1,9 +1,9 @@
 // The paper pieces on one slide, in three columns that build one per press:
 //   today   how the estate's pumps are looked after now: a banner with a chip, a note on shaded paper, an ink pill
-//   watch   what the service does instead: a blue banner, a numbered note in two columns, a roster of who and what
-//           takes part (gallery icons as pictures), a blue pill under it
+//   watch   what the service does instead: a blue banner with an ink chip, a numbered note in two columns under a
+//           head, a roster of who and what takes part (gallery icons as pictures), a blue pill under it
 //   price   what it costs: a card that names the plan, the bill hanging from it (rows drawn in, a sum line, the total),
-//           a dashed bill for an extra that may not be needed, and a dashed pill that says so
+//           a dashed pill pointing down at a dashed bill for an extra that may not be needed
 // Everything is placed in stage px from ctx.content; heights come from the pieces' own maths (noteH, rosterH, billH).
 import {
   TEXT, character, hideRows, htmlEl, lineBox, paper, rowsIn, schedule, svgEl, textLine,
@@ -20,7 +20,8 @@ const T = {
   book: "Writes the readings in a book",
   dry: "Finds a fault when the taps run dry",
   nights: "9 of 14 breakdowns at night",
-  brimble: "With Brimble",
+  brimble: "With Brimble", pumps: "Every pump",
+  steps: "How an alert travels",
   sense: "Sense", compare: "Compare", alert: "Alert", repair: "Repair",
   sensor: "A sensor on each pump",
   message: "One message per fault",
@@ -70,8 +71,10 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   });
 
   // ---- watch: a banner, a numbered note, a roster and a pill ------------------------------------------------------------
-  const b2 = paper.banner(ctx, { x: X[1]!, y: C.y, name: T.brimble, tone: "system" });
-  const n2 = paper.note(ctx, { x: X[1]!, y: C.y + b2.h + 14, w: W, lines: [T.sense, T.compare, T.alert, T.repair], nums: true, cols: 2, bar: "--system" });
+  const b2 = paper.banner(ctx, { x: X[1]!, y: C.y, name: T.brimble, chip: T.pumps, tone: "system" });
+  const n2 = paper.note(ctx, {
+    x: X[1]!, y: C.y + b2.h + 14, w: W, head: T.steps, lines: [T.sense, T.compare, T.alert, T.repair], nums: true, cols: 2, bar: "--system",
+  });
   const rosterY = C.y + b2.h + 14 + n2.h + 22;
   const people = paper.roster(ctx, {
     x: X[1]!, y: rosterY, w: W, bar: "--system",
@@ -93,7 +96,8 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   });
 
   // ---- price: the plan, its bill, and an extra that may not come --------------------------------------------------------
-  const head = paper.card({ x: X[2]!, y: C.y, w: W, h: lineBox(30) + 20 });
+  // one line of 30 px text: as tall as a one-line note at that size
+  const head = paper.card({ x: X[2]!, y: C.y, w: W, h: paper.noteH(1, { px: 30 }) });
   // the plan's name centred over the bill, as a receipt's heading
   head.inner.style.cssText += ";display:flex;justify-content:center";
   head.inner.append(textLine(ctx, T.plan, TEXT.name));
@@ -119,24 +123,27 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
   main.inner.append(...items, sum.el, total);
   hideRows([...items, total]);
 
+  const ifAskedY = mainY + main.h + 26;
+  const ifAsked = paper.pill(ctx, T.ifAsked, { cx: X[2]! + W / 2, y: ifAskedY, dashed: true, tail: "down" });
   const extra = [
     paper.row(line, textLine(ctx, T.spare, TEXT.body), right(T.p45, TEXT.strong)),
     paper.row(line, textLine(ctx, T.month, TEXT.soft)),
   ];
-  const maybeY = mainY + main.h + 28;
-  const maybe = paper.bill({ x: X[2]! + 10, y: maybeY, w: W - 20, h: paper.billH(2 * line), dashed: true });
-  maybe.inner.append(...extra);
-  const ifAsked = paper.pill(ctx, T.ifAsked, { cx: X[2]! + W / 2, y: maybeY + maybe.h + 30, dashed: true, tail: "up" });
+  const between = paper.rule();
+  const maybeY = ifAskedY + ifAsked.h + 28;
+  const maybe = paper.bill({ x: X[2]! + 10, y: maybeY, w: W - 20, h: paper.billH(2 * line + between.h), dashed: true });
+  maybe.inner.append(extra[0]!, between.el, extra[1]!);
   // the bills under the card they hang from
   ui.append(main.el, maybe.el, head.el, ifAsked.el);
   s.on("price", (tl) => {
     head.show(tl, 0.05);
     main.show(tl, 0.3);
-    const last = rowsIn(tl, items, 0.55, 0.12);
+    const last = rowsIn(tl, items, 0.55);
     sum.draw(tl, last + 0.25);
     rowsIn(tl, [total], last + 0.5);
-    maybe.show(tl, last + 0.9);
-    ifAsked.show(tl, last + 1.2);
+    ifAsked.show(tl, last + 0.9);
+    maybe.show(tl, last + 1.15);
+    between.draw(tl, last + 1.4);
   });
   return s.done();
 }
