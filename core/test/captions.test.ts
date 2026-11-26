@@ -317,8 +317,8 @@ test("oversized keep group gets its own cue: an English run longer than max is o
 });
 
 test("keep-together applies inside Thai text only: an all-Latin sentence (lang: en) still breaks at its spaces", () => {
-  const words = "The system emails the owner a reminder thirty days before the permit expires".split(" ");
+  const words = "The system emails the owner a reminder thirty days before the filter expires".split(" ");
   const segs = words.flatMap((w, i) => (i ? [" ", w] : [w]));
   const cues = chunkCaptions([item(segs)], { maxGraphemes: DEFAULT_MAX_GRAPHEMES });
-  expect(texts(cues)).toEqual(["The system emails the owner a reminder", "thirty days before the permit expires"]);
+  expect(texts(cues)).toEqual(["The system emails the owner a reminder", "thirty days before the filter expires"]);
 });

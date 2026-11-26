@@ -26,7 +26,7 @@ async function inTemp(files: Record<string, string>, fn: (dir: string) => Promis
 }
 
 test("splitPlain keeps whitespace as segments and rejoins exactly", () => {
-  for (const s of ["One place for permits", "a  b", " lead", "trail ", "118 F / 21 P", "x", "\uFEFFa b"]) expect(splitPlain(s).join("")).toBe(s);
+  for (const s of ["One place for pumps", "a  b", " lead", "trail ", "118 F / 21 P", "x", "\uFEFFa b"]) expect(splitPlain(s).join("")).toBe(s);
   expect(splitPlain("a b")).toEqual(["a", " ", "b"]);
   expect(splitPlain("")).toEqual([]);
 });

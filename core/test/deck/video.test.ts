@@ -182,8 +182,8 @@ async function settled(p: Promise<unknown>): Promise<boolean> {
 test("compileMarks turns marks into holds, rate spans, spot stops and captions", () => {
   // the marks of the spec (§8.3) on a 60 s clip
   const marks: Mark[] = [
-    { t: 0.0, caption: "Permit register, sorted by expiry" },
-    { t: 12.5, hold: true, spot: { x: 420, y: 310, w: 520, h: 64 }, caption: "60-day reminder" },
+    { t: 0.0, caption: "The month's alerts, newest first" },
+    { t: 12.5, hold: true, spot: { x: 420, y: 310, w: 520, h: 64 }, caption: "Pump 3 ran hot on four days" },
     { t: 44.0, rate: 2.0 },
     { t: 52.0, rate: 1.0, hold: true },
   ];
@@ -201,7 +201,7 @@ test("compileMarks turns marks into holds, rate spans, spot stops and captions",
   expect(c.spots[0]!.at).toBeCloseTo(frame(375) - VIDEO.move, 9);
   expect(c.spots[0]!.box).toEqual({ x: 420, y: 310, w: 520, h: 64 });
   // a caption at 0 starts at 0; one set at a hold has faded in by it
-  expect(c.captions.map((x) => x.text)).toEqual(["Permit register, sorted by expiry", "60-day reminder"]);
+  expect(c.captions.map((x) => x.text)).toEqual(["The month's alerts, newest first", "Pump 3 ran hot on four days"]);
   // (a mark at 0 is at the centre of frame 0, like every mark)
   close(c.captions.map((x) => x.at), [frame(0), frame(375) - VIDEO.fade]);
   expect(c.captions.map((x) => x.dur)).toEqual([VIDEO.fade, VIDEO.fade]);
@@ -728,7 +728,7 @@ test("captionAt: top sets a bleed clip's caption sheet GEOMETRY.video.top px und
 });
 
 const CARD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#e3a92b"/></svg>';
-const INTRO = { kicker: "Demo 3 of 11 · Blocked", title: "Close a task that is still open", sub: "A team lead · Tasks, the task's page", icon: CARD_SVG };
+const INTRO = { kicker: "Demo 2 of 2 · Blocked", title: "Close a task that is still open", sub: "A team lead · Tasks, the task's page", icon: CARD_SVG };
 /** Holds on frame 0 (the card), then the clip's end; a spot and a caption between them. */
 const introMarks = () => built([
   { t: 0, hold: true },
