@@ -58,7 +58,7 @@ const turnOf = (el: HTMLElement) => {
 
 test("the kit and the deck entry carry one prints namespace", () => {
   expect(deck.prints).toBe(prints);
-  expect(Object.keys(prints).sort()).toEqual(["GAP", "PHONE", "PHONE_SHARE", "TURN", "fit", "lay"]);
+  expect(Object.keys(prints).sort()).toEqual(["GAP", "MIN_SHOWN", "PHONE", "PHONE_SHARE", "TURN", "fit", "lay"]);
 });
 
 test("a small shot stays at its own size: the scale is never above 1", () => {
@@ -114,7 +114,7 @@ test("laid straight, in a row a phone's cell gets PHONE_SHARE times the width a 
   expect(d!.box.y + d!.box.h / 2).toBeCloseTo(p!.box.y + p!.box.h / 2, 9);
 });
 
-test("the prints lie in two rows only where two rows show more of the pictures", () => {
+test("the prints lie in two rows only where two rows show the smallest print larger, the total breaking a tie", () => {
   const fit = (shots: Shot[], w: number, h: number) => {
     const box = { x: 0, y: 0, w: w + SX, h: h + SY };
     const flat = prints.fit(shots, box, FLAT);
@@ -139,8 +139,18 @@ test("the prints lie in two rows only where two rows show more of the pictures",
   expect(a!.box.y).toBeCloseTo(b!.box.y, 9);
   expect(b!.box.x).toBeGreaterThan(a!.box.x + a!.box.w);
   expect(c!.box.y).toBeGreaterThanOrEqual(a!.box.y + a!.box.h + prints.GAP - EPS);
-  // shots that fit at their own size in either arrangement: one row
+  // shots that fit at their own size in either arrangement: a full tie, so one row
   expect(fit([desk(300, 200), desk(300, 200)], 1000, 672).rows).toBe(1);
+  // a small shot shown at its own size either way ties the smallest print; two rows show the other three larger
+  const tie = fit([desk(120, 80), desk(), desk(), desk()], 1000, 672);
+  expect(tie.prints[0]!.scale).toBe(1);
+  expect(tie.rows).toBe(2);
+  // three desktops and a phone: one row would show more picture in all, but shrinks the phone to 67 px across; two
+  // rows keep it near 98 px and the desktops about as large
+  const mixed = fit([desk(1024, 768), desk(1024, 768), desk(1024, 768), phone()], 1096 - SX, 586 - SY);
+  expect(mixed.rows).toBe(2);
+  expect(mixed.prints[3]!.screen.w).toBeGreaterThan(95);
+  for (const d of mixed.prints.slice(0, 3)) expect(d.screen.w).toBeGreaterThan(270);
 });
 
 test("by default each print is turned by its TURN angle in reading order, under 2 degrees, neighbours leaning apart", () => {
@@ -232,7 +242,7 @@ test("every print and its shadow, turned or straight, lie inside the box and apa
   expect(n).toBe(2 * Object.keys(SETS).length * Object.keys(BOXES).length);
 });
 
-test("fewer than 1 or more than 4 shots, no picture, a size that is not above 0, an unknown kind and a box too small all throw", () => {
+test("fewer than 1 or more than 4 shots, no picture, a bad size or box, an unknown kind and a box too small all throw", () => {
   const box = BOXES.content!;
   expect(() => prints.fit([], box)).toThrow(/1 to 4 shots, got 0/);
   expect(() => prints.fit([desk(), desk(), desk(), desk(), desk()], box)).toThrow(/1 to 4 shots, got 5/);
@@ -240,12 +250,58 @@ test("fewer than 1 or more than 4 shots, no picture, a size that is not above 0,
   // no stand-in frame for a picture that is not there
   expect(() => prints.lay([desk(), { ...phone(), src: "" }], box)).toThrow(/shot 2 has no src/);
   expect(() => prints.fit([{ w: 800, h: 600 } as Shot], box)).toThrow(/shot 1 has no src/);
-  expect(() => prints.fit([desk(0, 900)], box)).toThrow(/shot 1 needs its own size/);
+  expect(() => prints.fit([desk(0, 900)], box)).toThrow(/shot 1 needs its own size in px as numbers above 0/);
   expect(() => prints.fit([desk(), phone(390, Number.NaN)], box)).toThrow(/shot 2 needs its own size/);
+  // a size given as text is named as text, not as the number it looks like
+  expect(() => prints.fit([{ ...desk(), w: "800" as unknown as number }], box)).toThrow(/got "800" × 900$/);
+  // the box: every value a finite number, with a message of its own
+  for (const bad of [{ x: Number.NaN }, { y: Number.POSITIVE_INFINITY }, { w: Number.POSITIVE_INFINITY }, { h: Number.NaN }, { w: "900" as unknown as number }]) {
+    expect(() => prints.fit([desk()], { ...box, ...bad })).toThrow(/the box needs finite numbers for x, y, w and h/);
+  }
+  expect(() => prints.fit([desk()], { ...box, w: "900" as unknown as number })).toThrow(/got 96, 288, "900", 672$/);
   expect(() => prints.fit([{ src: "a.png", w: 800, h: 600, kind: "tablet" as "phone" }], box)).toThrow(/shot 1 has kind "tablet"/);
-  expect(() => prints.fit([desk()], { x: 0, y: 0, w: 60, h: 60 })).toThrow(/too small for 1 framed shots/);
+  expect(() => prints.fit([desk()], { x: 0, y: 0, w: 60, h: 60 })).toThrow(/too small to show shot 1 legibly/);
   // with no kind a shot is a desktop
   expect(prints.fit([{ src: "a.png", w: 800, h: 600 }], box).prints[0]!.kind).toBe("desktop");
+});
+
+test("a picture shrunk below MIN_SHOWN px on its short side throws; one shown at its own size never does", () => {
+  const M = prints.MIN_SHOWN;
+  const ch = 2 * BROWSER_FRAME.outline + BROWSER_FRAME.bar;
+  // a 16:9 desktop in a wide, low box is bound by the height: its picture keeps (box.h - shadow - frame) px down
+  const exact = prints.fit([desk()], { x: 0, y: 0, w: 2000, h: M + ch + SY }, FLAT).prints[0]!;
+  expect(exact.screen.h).toBeCloseTo(M, 9);
+  expect(() => prints.fit([desk()], { x: 0, y: 0, w: 2000, h: M + ch + SY - 0.5 }, FLAT)).toThrow(/too small to show shot 1 legibly \(at least 48 px/);
+  // turned, the same box is too small as well (the turn takes a little of the height)
+  expect(() => prints.fit([desk()], { x: 0, y: 0, w: 2000, h: M + ch + SY })).toThrow(/too small to show shot 1 legibly/);
+  // the shot named is the one a single row would shrink too far (here the phone, in a narrow cell)
+  expect(() => prints.fit([desk(), phone()], { x: 0, y: 0, w: 300, h: 200 }, FLAT)).toThrow(/show shot 2 legibly/);
+  // a picture smaller than the floor, at its own size in a large box, is shown as it is
+  const tiny = prints.fit([desk(40, 30)], BOXES.content!).prints[0]!;
+  expect([tiny.scale, tiny.screen.w, tiny.screen.h]).toEqual([1, 40, 30]);
+});
+
+test("a phone at the floor: its slot stays within its body, the glass corner shrinks with a narrow picture", () => {
+  const P = prints.PHONE;
+  const M = prints.MIN_SHOWN;
+  // a phone bound by its width, its picture MIN_SHOWN px across
+  const small = prints.lay([phone()], { x: 0, y: 0, w: M + 2 * (P.outline + P.side) + SX, h: 2000 }, FLAT).prints[0]!;
+  expect(small.screen.w).toBeCloseTo(M, 9);
+  const body = small.el.firstElementChild as HTMLElement;
+  const inside = small.box.w - 2 * P.outline;
+  const slot = body.querySelector<HTMLElement>(".kp-print-slot")!;
+  const sw = Number.parseFloat(slot.style.width);
+  expect(sw).toBeLessThanOrEqual(inside / 2 + 0.001);
+  expect(Number.parseFloat(slot.style.left)).toBeGreaterThan(0);
+  expect(Number.parseFloat(slot.style.left) + sw).toBeLessThan(inside);
+  // 8 % of the picture's width, under PHONE.glass, plus the ink edge round it
+  const glass = body.querySelector<HTMLElement>(".kp-print-glass")!;
+  expect(Number.parseFloat(glass.style.borderRadius)).toBeCloseTo(0.08 * M + P.edge, 2);
+  // on a phone print of ordinary size the corner is PHONE.glass, and the slot its full 44 px
+  const large = prints.lay([phone()], BOXES.right!).prints[0]!;
+  expect(large.screen.w * 0.08).toBeGreaterThan(P.glass);
+  expect(large.el.querySelector<HTMLElement>(".kp-print-glass")!.style.borderRadius).toBe(`${P.glass + P.edge}px`);
+  expect(large.el.querySelector<HTMLElement>(".kp-print-slot")!.style.width).toBe("44px");
 });
 
 test("a desktop print is the kit's browser frame, sized so its screen is the picture", () => {
