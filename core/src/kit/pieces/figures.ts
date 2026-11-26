@@ -61,3 +61,11 @@ export const FIGURE_COLORS = {
   /** The pupils, and on the woman the dark line along each upper lid. */
   eyeDark: "#000",
 } as const;
+
+/**
+ * The part of the 32-unit view box the figures actually paint, in view box units: the same for all three. Measured on
+ * 2026-11-26 with getBBox() on each figure's top group in headless Chrome (the deck's own Chrome, through
+ * launchBrowser()), which gave x 5 to 27 and y 2 to 30 for every figure to within 0.001 unit. The jacket's lower edge
+ * is the bottom of it; the hair is the top.
+ */
+export const FIGURE_ART = { x: 5, y: 2, w: 22, h: 28 } as const;
