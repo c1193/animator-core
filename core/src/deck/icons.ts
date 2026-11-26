@@ -91,7 +91,7 @@ export function readIconsSpec(deckDir: string): IconsSpec {
   try {
     doc = parse(readFileSync(file, "utf8"));
   } catch (e) {
-    fail(`not valid YAML: ${(e as Error).message}`);
+    fail(`not valid YAML (a hex colour goes in quotes, "#ffb02e": outside quotes # starts a comment): ${(e as Error).message}`);
   }
   if (!isObj(doc)) fail(`must be a mapping with icons (and optionally set, out, auto), got ${show(doc)}`);
   for (const k of Object.keys(doc)) if (!TOP_KEYS.includes(k)) fail(`unknown key "${k}" (known: ${TOP_KEYS.join(", ")})`);
@@ -178,9 +178,11 @@ export function deckPalette(deckYaml: string): Palette {
 const PAINT = "fill|stroke|stop-color|flood-color|lighting-color|color";
 /** Paint values that are not a colour to replace. */
 const KEEP = /^(?:none|transparent|currentcolor|inherit|url\(.*\))$/i;
+/** An attribute value in double or single quotes (the other quote may appear inside it). */
+const QUOTED = `(?:"([^"]*)"|'([^']*)')`;
 /** In one pass, so values come in document order: a <style> element, a style attribute, or a paint attribute. */
 const PAINTED = new RegExp(
-  `(<style\\b[^>]*>)([\\s\\S]*?)(<\\/style>)|(\\sstyle\\s*=\\s*)(["'])([^"']*)\\5|(\\s(?:${PAINT})\\s*=\\s*)(["'])([^"']*)\\8`, "g");
+  `(<style\\b[^>]*>)([\\s\\S]*?)(<\\/style>)|(\\sstyle\\s*=\\s*)${QUOTED}|(\\s(?:${PAINT})\\s*=\\s*)${QUOTED}`, "g");
 /** A paint declaration inside CSS text (a style attribute or a <style> element). */
 const DECL = new RegExp(`((?:^|[;{])\\s*(?:${PAINT})\\s*:\\s*)([^;}]*)`, "g");
 
@@ -191,10 +193,10 @@ function eachPaint(svg: string, fn: (value: string) => string): string {
     return core ? raw.replace(core, () => fn(core)) : raw;
   };
   const decls = (css: string) => css.replace(DECL, (_m, head: string, v: string) => head + one(v));
-  return svg.replace(PAINTED, (...m: string[]) => {
+  return svg.replace(PAINTED, (...m: (string | undefined)[]) => {
     if (m[1] !== undefined) return m[1] + decls(m[2]!) + m[3];
-    if (m[4] !== undefined) return m[4] + m[5] + decls(m[6]!) + m[5];
-    return m[7] + m[8] + one(m[9]!) + m[8];
+    if (m[4] !== undefined) return m[5] !== undefined ? `${m[4]}"${decls(m[5])}"` : `${m[4]}'${decls(m[6]!)}'`;
+    return m[8] !== undefined ? `${m[7]}"${one(m[8])}"` : `${m[7]}'${one(m[9]!)}'`;
   });
 }
 

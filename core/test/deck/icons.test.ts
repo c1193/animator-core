@@ -183,6 +183,11 @@ test("every paint value is found (attributes, style, <style>, gradient stops, sh
     + '<rect style="fill:#050505;stroke : #040404" fill="#050505"/></g></svg>');
   expect(paintsOf('<svg><path fill="white"/><path stroke="rgb(1,2,3)"/><path fill="#ffff"/><path fill="#abc"/></svg>'))
     .toEqual({ colors: ["#aabbcc"], unreadable: ["white", "rgb(1,2,3)", "#ffff"] });
+  // single quotes, and a style attribute that holds the other quote
+  const quoted = `<svg><path fill='#ABC'/><text style="font-family:'Kanit';fill:#0a0b0c"/><g style='stroke:#123'/></svg>`;
+  expect(paintsOf(quoted)).toEqual({ colors: ["#aabbcc", "#0a0b0c", "#112233"], unreadable: [] });
+  expect(recolour(quoted, new Map([["#aabbcc", "#010101"], ["#0a0b0c", "#020202"], ["#112233", "#030303"]])))
+    .toBe(`<svg><path fill='#010101'/><text style="font-family:'Kanit';fill:#020202"/><g style='stroke:#030303'/></svg>`);
 });
 
 // ---- the command -------------------------------------------------------------------------------------------------
@@ -334,6 +339,7 @@ test("icons.yaml mistakes are errors a deck author can act on", async () => {
     ["icons: []\n", "icons.yaml: icons: must be a list of one or more icons ({ name, from, colors }), got []"],
     ['icons:\n  - name: bell\n    colors: { "f5a623": --deck-marker }\n', 'icons.yaml: bell: colors: key "f5a623" is not a hex colour of the icon (#rgb or #rrggbb, in quotes: "#ffb02e")'],
     ['icons:\n  - name: bell\n    colors: { "#FFF": --deck-plate, "#ffffff": --deck-plate }\n', 'icons.yaml: bell: colors: "#FFF" and "#ffffff" are the same colour'],
+    ['icons:\n  - name: bell\n    colors: { "#f5a623": #e3a92b }\n', 'icons.yaml: not valid YAML (a hex colour goes in quotes, "#ffb02e": outside quotes # starts a comment): '],
   ];
   const got: string[] = [];
   for (const [yaml, want] of cases) {

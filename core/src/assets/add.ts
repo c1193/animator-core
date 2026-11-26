@@ -34,7 +34,7 @@ export interface LockEntry {
   fetched: string;
   sha256: string;
   note?: string;
-  /** A modified copy (a recoloured icon): the sha256 of the file as it was fetched, before the change. */
+  /** A modified copy (a recoloured icon): the sha256 of the source before the change (trimmed, one final newline). */
   sourceSha256?: string;
   /** A recoloured icon: each colour of the fetched file and the colour written in its place (#rrggbb). */
   colors?: Record<string, string>;
