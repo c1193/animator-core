@@ -1,6 +1,7 @@
 // The narration player (core/src/deck/narration/runtime/player.ts) on the fake clock and fake audio elements of
 // ./narration/fakes.ts: one clip at a time, how a clip ends, what play() reports, fades, the sentence being said,
-// preloading, the volume and where it is kept, and the refusal of clips voiced from an older script.
+// preloading, the volume and where it is kept, and the refusal of clips voiced from other words than the build's
+// script.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createMaster, createNarration, storeOf, VOLUME_KEY, type Narration } from "../../src/deck/narration/runtime/player.ts";
 import type { Manifest } from "../../src/deck/narration/script.ts";
@@ -270,7 +271,7 @@ describe("ready", () => {
   });
 });
 
-describe("stale clips: voiced from an older script", () => {
+describe("stale clips: voiced from other words than the build's script", () => {
   test("a clip whose sent hash is not the script's today is refused: no element, no preload, play says stale", async () => {
     const m = make({ sent: { ...sent, "open/2": "sent:reworded" } });
     expect(await m.ready()).toBe(true);

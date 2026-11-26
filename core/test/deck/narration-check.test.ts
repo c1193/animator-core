@@ -745,7 +745,7 @@ describe("anim deck script-check", () => {
       const r = await anim("deck", "script-check", staged.deck);
       expect(r.code).toBe(1);
       expect(r.stdout).toContain("error: thanks Hold 1: this line has no [tag] in front");
-      expect(r.stdout).toContain("1 error, 0 warnings: a narrate run stops on them, except on a slide with no script that the run leaves out");
+      expect(r.stdout).toContain("1 error, 0 warnings: a narrate run stops on it, except on a slide with no script that the run leaves out");
     } finally {
       writeFileSync(notes, before);
     }

@@ -490,8 +490,9 @@ stills look right: check cannot see a picture that is merely ugly. A video slide
 
 Present from the built folder: build, then open `<deck dir>/out/deck/index.html` in Chrome (`file://` works:
 everything is in the folder). A narrated deck is presented with `anim deck present` instead, as its clips play only
-over http (see "Presenting a narrated deck" under [Narration](#narration)). `anim deck serve` is for editing, not for
-presenting. **From a second machine** (the one that presents): either copy the built folder there and open its
+over http (see "Presenting a narrated deck" under [Narration](#narration)). A deck its presenter speaks is presented
+from the built folder even when it keeps `meta.narration` for the script check. `anim deck serve` is for editing, not
+for presenting. **From a second machine** (the one that presents): either copy the built folder there and open its
 `index.html` (it needs Chrome only), or have the repo there and run `anim deck build <deck.yaml>` on it (that needs
 bun, uv for Thai, ffmpeg for clips; the clip cache is not in git, so the first build there encodes again). serve and
 present listen on 127.0.0.1 only: never point another machine at them.
@@ -600,7 +601,8 @@ too: the presenter popup shows the control room, every load starts in MANUAL, an
 asks for no clip, so n or a only shows a note (see "In the deck" below).
 `anim deck narrate` runs the same check before every run, `--dry-run` included: an error stops it, a warning is
 printed and stops nothing. A narrate run treats one error as a warning: a slide with no script yet that the run
-leaves out has no clips to make.
+leaves out has no clips to make, and that run takes away any it had (their mp3s move to
+`<deck dir>/cache/narration-old/` and their entries leave the manifest).
 
 - **Errors** (exit 1): a slide with no script, or with no `Hold N` paragraph; a hold of the slide with no paragraph,
   or a paragraph past its holds; a hold where nothing is said; a hold label that differs from the one in the slide's
@@ -748,12 +750,12 @@ the control room in full). Clips play only in a page served over http with the a
 as `anim deck present` and `anim deck serve` serve it. A page opened from its folder (`file://`) asks for nothing:
 n or a only shows a note that narration needs `anim deck present`. A page served with no clips at `voice/` (a deck
 not narrated yet) makes one request for `voice/manifest.json` at every n or a, gets nothing and shows another note:
-there are no clips yet, and `anim deck narrate` makes them. Before the first n or a it requests nothing. The build gives the page a
-hash of each clip's words in the script as built (the narration lexicon applied), and a clip plays only when its
-manifest entry was voiced from those same words. So an mp3 voiced from older words is never played, nor one voiced
-from words newer than the build: its hold stays silent, marked stale in the control room, until the two agree again
-(voice the slide again, or build the deck again). A slide whose script does not parse is built without clips, with a
-warning.
+there are no clips yet, and `anim deck narrate` makes them. Before the first n or a it requests nothing. The build
+gives the page a hash of each clip's words in the script as built (the narration lexicon applied), and a clip plays
+only when its manifest entry was voiced from those same words. So an mp3 voiced from older words is never played,
+nor one voiced from words newer than the build: its hold stays silent, marked stale in the control room, until the two
+agree again (voice the slide again, or build the deck again). A slide whose script does not parse is built without
+clips, with a warning.
 
 **Presenting a narrated deck.** Run the line below and open the URL it prints, `http://localhost:<port>/`, in Chrome
 on the same machine:

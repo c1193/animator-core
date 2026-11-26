@@ -707,6 +707,6 @@ export async function scriptCheck(deckPath: string, o: ScriptCheckOptions, io: {
   io.out(r.rewrite.date !== undefined
     ? `owner-rewrite: ${r.rewrite.date} (${r.rewrite.file})`
     : `owner-rewrite: none: ${rewriteMissing(r.rewrite)}; narrate refuses a voice other than fake until the owner's rewrite is recorded there`);
-  io.out(`${n.scriptFile}: ${count(r.errors, "error")}, ${count(r.warnings, "warning")}${r.errors ? ": a narrate run stops on them, except on a slide with no script that the run leaves out" : ""}`);
+  io.out(`${n.scriptFile}: ${count(r.errors, "error")}, ${count(r.warnings, "warning")}${r.errors ? `: a narrate run stops on ${r.errors === 1 ? "it" : "them"}, except on a slide with no script that the run leaves out` : ""}`);
   return r.errors ? 1 : 0;
 }
