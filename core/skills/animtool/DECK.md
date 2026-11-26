@@ -388,9 +388,69 @@ export function mount(root: HTMLElement, ctx: SlideCtx) {
 - **Line boxes:** text a scene sets in px takes `lineBox(px)` as its line height (Kanit's glyph box rounded up: 28 px
   text on a 42 px line), or a `TEXT` preset through `textLine(ctx, text, TEXT.body)`. Never theme `--lh-th` lower to
   fit a pill or a note.
+- **Pieces:** `paper`, `diagram`, `prints`, `cast`, `props` and `vignette` (`core/src/kit/pieces/`, STYLE.md §12) come
+  through the same entry, one namespace each: `paper.note(ctx, { … })`, `cast.person({ … })`. Their line boxes are
+  Kanit's, so on a deck they need nothing more; a video sequence that uses them first sets `--font-body` and
+  `--font-display` to Kanit on its root. "Three forms" below says which to reach for.
 - **Text:** every string goes through the kit (`label`) or `ctx.text.th`. Every Thai string must be in `texts` (an
   array, or a function of `params`), or the deck fails to start with `text not pre-segmented`; list Latin ones too.
 - Read `core/kit/STYLE.md` before designing a scene; build worlds from the kit's iso parts and characters.
+
+## Three forms
+
+A scene's picture takes one of three forms. Each has a slide in the pieces deck,
+`core/test/fixtures/deck/pieces/deck.yaml` (invented content, checks clean): read the scene beside its stills.
+
+| form | good for | built with | slide |
+|---|---|---|---|
+| iso scene | a place with people in it, and something that travels between them over several presses | `props.frames` and `isoScene` (the plate), `props.island`, `props.board`, `cast.person`, `travel` | `world`; small and complete beside a classic layout's text: `vignette` (see "Illustration on classic slides") |
+| paper | words and figures side by side or adding up: before and after, what a plan holds, a price | `paper.banner`, `note`, `pill`, `bill`, `roster`, `card` | `paper`; with screenshots as proof: `proof` |
+| flat diagram | who hands what to whom, read left to right, where the place does not matter | `diagram.node`, `diagram.pad`, `elbow`, `diagram.reveal` | `flow` |
+
+A classic layout comes first when one fits: it is data, and the check measures its fit. Paper pieces are for a mix
+no layout has (a note beside a bill, a roster); an iso scene for when where people stand is part of the point; a flat
+diagram for when only the order of the hand-offs is.
+
+### Scene rules
+
+- **A hold for each state to be read.** The deck stops only where a step ends (`schedule` closes each step `TAIL`
+  after its last tween), and `anim deck check` audits only those frames: a state that a step passes through is never
+  held or checked. `world` gives the alert and the fix a press each, so its marked row rests at a hold.
+- **Text early in a step.** Put a step's first new text on its timeline before 0.8 s: the audience starts reading
+  while the drawing goes on. Every step of the pieces deck does so by 0.7 s, and that text has risen 0.45 s later.
+- **Short steps.** The presenter waits through each step (a press during a play lands it at once). The pieces deck's
+  steps last 0.8 to 2.6 s, the longest where a whole picture or a priced bill builds.
+- **The line, then the node.** `diagram.reveal(tl, link, node, at)` draws the line that leads to a node, starts
+  the node's rise as the line lands, and returns when that rise ends, so reveals chain (`flow`).
+- **One face acts per hold.** A step may bring several people in, but in a hold only one of them hops or reacts
+  (STYLE.md §5.1). In `world` both people arrive on the first press, and only the caretaker hops, on the third.
+- **No bounce in paper or diagrams.** The `paper`, `diagram` and `prints` pieces rise or draw and never overshoot;
+  the overshooting pop is the entrance of what acts (a `character`, a `label`, the cast's people). A sticker or a
+  figure on such a slide stays still, and the pad, node or row it sits in brings it on (`flow`, `paper`).
+- **Proof beside the drawing.** A slide that says a real product exists or works shows its screen too (rule 6 under
+  "Look and type"): `proof` makes the claim in a note, then lays two prints on the next press.
+- **A picture carried across a cut.** `transition: cut` shows the next slide at once, so a slide that continues the
+  picture before it draws the same parts in the same places, complete. Build both from one module of builders, on
+  the same `ctx.content` (the same `chrome`, a `footnote` on both or on neither); pass each part through
+  `vignette.finished` and append its `el` to a layer directly (a `group` or `wrap` hides it until it rises). The new
+  steps add only what changes: a person's `hop` and a board's `notice` and `settle` play from the finished state.
+  Finish a part once, before anything places it; `finished` in `core/src/kit/pieces/vignette.ts` lists its limits.
+  A paper piece has no timeline to finish: it stays hidden until its `show`, which rises it again. No fixture slide
+  uses `cut` yet; `core/test/kit/pieces-vignette.test.ts` holds a finished part to the end state of its build.
+- **One colour grammar per deck.** STYLE.md §2 and §5.1 give each colour its meanings. Before the first scene, write
+  down which this deck uses, and hold every slide to it:
+
+```text
+colour grammar: <deck>
+solid ink path    a person did it
+blue              our system and our people: <here: …>
+amber             <one per slide: the system by itself (dashed path, board mark) | highlighter | their side>
+neutral jacket    <who stands for no side here>
+ok / warn / bad   status only, never a jacket: <what each state means here>
+```
+
+A theme that changes `--deck-accent` or `--deck-marker` gives `--system` or `--auto` the same value: classic layouts
+read the deck tokens, scenes the kit's.
 
 ## Video slides (`layout: video`)
 

@@ -1,6 +1,6 @@
 # Explainer Kit: art direction
 
-Status: v1, 2026-11-15. Owner: the kit (`core/src/kit`). It applies to every sequence built on the kit: the first client pilot now, the Agri series next.
+Status: v1, 2026-11-15. Owner: the kit (`core/src/kit`). It applies to everything built on the kit: video sequences and the scenes of a deck.
 Visual proof: the gallery deck's kit scene, `core/test/fixtures/deck/gallery/scenes/vignette.ts` (`bun core/src/cli/anim.ts deck check core/test/fixtures/deck/gallery/deck.yaml` writes its stills). Tests: `core/test/kit`.
 
 ## 0. The look in one sentence
@@ -11,7 +11,7 @@ Visual proof: the gallery deck's kit scene, `core/test/fixtures/deck/gallery/sce
 - The camera moves over the plate like a documentary crane.
 - Every colour that is not paper, concrete or ink *means* something.
 
-This is the brief's mix of "Kurzgesagt-lite × Manim build-up × @GeoGlobeTales" (spec §1). It is tuned to render fast on software GL: no blur, no filters, no WebGL.
+Its references are "Kurzgesagt-lite × Manim build-up × @GeoGlobeTales". It is tuned to render fast on software GL: no blur, no filters, no WebGL.
 
 Why this look, and not the defaults:
 - **The ground is cool celadon, not cream.** Warm actors on a cool table separate by temperature, not only by value. A cream background with a serif display and a terracotta accent is the generic "AI explainer" look, and we avoid it on purpose.
@@ -38,9 +38,9 @@ All colours live in `core/tokens/tokens.css`. The kit writes `var(--token)` or `
 | `--concrete`, `--concrete-side`, `--concrete-deep` | `#e7e1d5` `#c9c1b2` `#a69d8e` | Iso plates and buildings: the top, left and right faces. |
 | `--ink` | `#1f2633` | Outlines, text, eyes. A **solid ink path = a person did it**. |
 | `--ink-soft` | `#5d6677` | Secondary text, skeleton bars, thin rules. |
-| `--system` / `--system-soft` | `#2e6db4` / `#cfe0f2` | "Our system": UI rules and the M365 boundary / glass, screens, windows. |
-| `--auto` | `#e3a92b` | A **dashed amber path = the system did it by itself**. Also used for highlights. |
-| `--ok` `--warn` `--bad` | `#3e9e68` `#e9bc3f` `#d5533f` | Status only (traffic light), never decorative. |
+| `--system` / `--system-soft` | `#2e6db4` / `#cfe0f2` | "Our system": UI rules and the platform boundary / glass, screens, windows. |
+| `--auto` | `#e3a92b` | A **dashed amber path = the system did it by itself**. The kit's highlights are the same amber (`highlight()`, a card's or a board's row mark), and so by default is the deck's highlighter `--deck-marker`. The `theirs` side wears it too, and then amber has no other use on that slide (§5.1). |
+| `--ok` `--warn` `--bad` | `#3e9e68` `#e9bc3f` `#d5533f` | Status only (traffic light), never decorative. `--warn` is about 0.05 from `--auto` in OKLab (inside a deck's classic layouts both are `--deck-marker`), so beside amber it reads as amber. |
 | `--leaf` | `#5f9a72` | Foliage (trees, lawns): a separate, greyer green, so a tree never reads as "ok". |
 | `--addon` | `#7b5cc4` | Add-ons, not in the base price. |
 | `--night` | `#1b2838` | Night palette (the `background().nightTo` cross-fade). |
@@ -81,7 +81,7 @@ Ruling: `--bg` and `--ink` were retuned from the navy placeholder to this light 
 
 - **What gets eyes:**
   - **Gets eyes:** the hero object of the story (a document, a clock, a report, a bell).
-  - **Never gets eyes:** Fluent 3D PNG props, brand or M365 logos, or more than about 3 characters on screen at once.
+  - **Never gets eyes:** Fluent 3D PNG props, brand or product logos, or more than about 3 characters on screen at once.
   - Use one emoji set per clip (Fluent Emoji **flat**) and recolour it to tokens with the `colors` map. `colorsOf(svg)` lists what to map.
 - **Eyes:**
   - Two paper ovals with an ink pupil and a paper glint.
@@ -111,14 +111,14 @@ Ruling: `--bg` and `--ink` were retuned from the navy placeholder to this light 
   - jacket and lapels: the side's colour and its paler tone; shirt and collar: paper; tie: ink, on every side;
   - mouth: a dark ink (upstream draws it crimson, too near the status red);
   - skin, ears, neck, nose and eyes: the colours they are drawn in;
-  - hair and eyebrows: `brown` as drawn, `black` or `grey`, chosen per person, so the three figures make nine different people.
+  - hair and eyebrows: `brown` as drawn, `black` or `grey`, chosen per person, so the three figures make nine different people. `grey` lies about 0.06 from the neutral jacket in OKLab: on a neutral person, brown or black hair stands apart from the jacket and grey does not.
 - **The jacket says the side.** The three sides run dark, middle, light, so they stay apart in greyscale too:
   - `ours` wears `--system`, the blue of our system (§2): our people and the system they bring share one colour. The darkest.
   - `neutral` wears soft ink lifted toward paper (`--ink-soft` with 28 % `--paper`), with ink text on it: a person who stands for no side.
   - `theirs` wears `--auto` amber: the other party. The lightest.
   - A note or a roster of a side takes the side's `key` as its bar (`bar: cast.SIDE.ours.key`). A `paper.banner` takes a tone name instead: `system` for ours, `auto` for theirs; neutral has no banner tone.
 - **One meaning per colour on a slide.**
-  - Amber already means "the system did it by itself" (§2, §7), and the deck's highlighter `--deck-marker` (a `mark`, the current agenda row) is the same amber. On a slide where a side wears amber, amber means that side and nothing else: no dashed amber path, no `--auto` or `--deck-marker` highlight.
+  - Amber already means "the system did it by itself" (§2, §7), and the deck's highlighter `--deck-marker` (a `mark`, the current agenda row) is the same amber by default. On a slide where a side wears amber, amber means that side and nothing else: no dashed amber path, no `--auto` or `--deck-marker` highlight, and no `--warn` either, which beside the jacket reads as the same colour (§2).
   - A slide that needs the dashed amber path dresses its people as `ours` or `neutral`.
   - Status colours (`--ok`, `--warn`, `--bad`) never dress a person.
 - **How many people.**
@@ -185,7 +185,7 @@ Ruling: `--bg` and `--ink` were retuned from the navy placeholder to this light 
 
 - **Paths.** A solid ink path means a person moved it; a dashed amber path means the system did (`travel()` defaults to amber dashes).
 - **Ring colour = time left.** It runs ok → warn → bad through narrow token-mix bands. Ticks hold each integer, then snap with a number bump.
-- **Dashed outline on a pill = a possibility, not a fact.** Example: "fine" or "shutdown" as risks.
+- **Dashed outline on a pill = a possibility, not a fact.** Example: the pieces deck's dashed "Only if you ask" pill over a dashed bill, an extra that may never be bought.
 - **`--system` blue rule on a card = our system's screen.**
 - **The sticky note** is used for the takeaway, once per sequence.
 
