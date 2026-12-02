@@ -2,7 +2,7 @@
 
 **Ownership:** Claude maintains this repo. Shin, 2026-11-16: "repo นี้ AI คุมอยู่แล้ว อนุญาตให้เข้า main ได้ถ้าตรวจสอบแล้วเหมาะสม".
 
-**Scope:** these rules cover the `animator-core` repo only (`core/`, `tools/` and the root files). Projects under `project/<name>/` are separate nested repos with their own rules.
+**Scope:** these rules cover the `animator-core` repo only (`core/`, `tools/` and the root files). Productions made with core are separate private repos with their own rules (see Layout).
 
 ## Committing to `main`
 
@@ -39,8 +39,9 @@ The root `.gitignore` is a whitelist: `core/`, `tools/`, `.mcp.json`, this file,
 
 - **`core/`**: the engine. Its manual is `core/skills/animtool/SKILL.md`.
 - **`tools/sfx-mcp/`**: the evidence-based SFX picker (an MCP server and CLI; see its `README.md`). Run `bun install` inside it after cloning. `.mcp.json` registers it.
-- **`project/<name>/`**: each project is meant to be its own nested private repo, which the whitelist ignores here.
-- **`.workspace/`**: the private `animator-workspace` repo, also ignored here. It holds `docs/`, `reports/`, `research_notes/` and `.superpowers/` (they appear at the root as symlinks) and a snapshot of Claude's memory.
+- **`project/<name>/`**: where a production's own private repo is cloned when it is worked on beside core; the whitelist ignores it. On the Mac Studio no production repo is checked out and there is no `project/` folder (the workspace's `registry.yml` lists where they are).
+- **`.workspace/`**: the private `animator-workspace` repo, also ignored here. It holds `docs/`, `reports/`, `research_notes/` and `.superpowers/` (they appear at the root as symlinks). Commit and push it with plain git, like the code repos.
   - `.workspace/README.md` maps every repo and says where the current work is.
-  - New machine: clone it as `.workspace/` and run `.workspace/bootstrap.sh`.
-  - Changing machines: `.workspace/sync.sh push` before leaving, `.workspace/sync.sh pull` on arriving. The code repos use plain git.
+  - New machine: clone it as `.workspace/` and run `.workspace/bootstrap.sh` (root symlinks, production repos).
+  - Its `memory/` folder is an old snapshot from before 2026-12-02, kept for reference only: it is not the live memory.
+- **Memory:** Claude Code reads and writes this project's memory automatically in the workspace's project layer (`../../memory/`, set by `autoMemoryDirectory` in the untracked `.claude/settings.local.json`), and a hook commits it. There is no sync step: do not run `.workspace/sync.sh` (its memory copy, which `.workspace/bootstrap.sh` also runs, targets a folder Claude Code no longer reads for this project).
