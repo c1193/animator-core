@@ -2,5 +2,6 @@
   "name": "animation-tool",
   "private": true,
   "workspaces": ["core", "project/*"],
+  "scripts": { "postinstall": "cd tools/sfx-mcp && bun install" },
   "devDependencies": { "@animtool/core": "workspace:*" }
 }
