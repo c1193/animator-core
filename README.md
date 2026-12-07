@@ -38,17 +38,29 @@ tools/
 
 ## Requirements
 
-- Bun ≥ 1.3, ffmpeg 6.x, and [uv](https://docs.astral.sh/uv/) (Python 3.12 is pulled in for PyThaiNLP).
-- Chrome for HyperFrames: run `core/node_modules/.bin/hyperframes browser ensure`, or just the first render. On WSL it renders with software GL.
+- macOS or Linux. On Windows, use WSL (it renders with software GL there).
+- Bun ≥ 1.3, ffmpeg 6 or newer (with ffprobe), and [uv](https://docs.astral.sh/uv/) (Python 3.12 is pulled in for PyThaiNLP). On macOS: `brew install oven-sh/bun/bun ffmpeg uv`.
+- Chrome for HyperFrames: the first render fetches a headless one (or run `core/node_modules/.bin/hyperframes browser ensure`).
 - API keys, needed only for real TTS or SFX:
   - Put them in `credential/.elevenlabs` and `credential/.gemini-key`, one `API_KEY=...` per file. That folder is git-ignored.
   - Or set `ANIMTOOL_CREDENTIAL_DIR` to another folder.
   - Tests never call the APIs.
 
+## Quick start
+
+1. Install, then render the example clip. It uses the `fake` voice (a tone instead of speech), so it needs no key and costs nothing:
+   ```bash
+   git clone <this repo's URL> animator-core && cd animator-core
+   bun install                     # also installs tools/sfx-mcp, which .mcp.json starts
+   bun core/src/cli/anim.ts render core/test/fixtures/e2e/video.yaml --quality draft --out out/try
+   ```
+   The MP4 and its `.srt` land in `out/try/`.
+2. Make your own with Claude Code. Open it at the repo root and have it read `core/skills/animtool/SKILL.md` first (the manual for `video.yaml`, scenes, Thai text and the check loop). Your project goes in `project/<name>/`, which this repo ignores, so it can be a private repo of its own.
+3. For a real voice, put an [ElevenLabs](https://elevenlabs.io) key in `credential/.elevenlabs`, and set `meta.voice` in `video.yaml` to `provider: elevenlabs`, a model (`eleven_v4`) and a voice id from your ElevenLabs voice library. Each sentence is voiced once and cached in the project's `cache/tts/`, so rebuilding costs nothing until the words change.
+
 ## Use
 
 ```bash
-bun install
 bun core/src/cli/anim.ts check  project/<name>/video.yaml            # build + audit + stills (exit 1 = issues)
 bun core/src/cli/anim.ts render project/<name>/video.yaml --quality draft|looks|delivery
 bun core/src/cli/anim.ts render project/<name>/video.yaml --sequence s01-hook   # iterate on one sequence
