@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { run } from "./probe.ts";
+import { filterComplexFromFile, run } from "./probe.ts";
 
 const SR = 48000;
 /** Normalised sounds peak here before their gain (placement + bus) is applied. */
@@ -36,7 +36,7 @@ export async function buildSfxTrack(clips: SfxClip[], duration: number, outWav: 
     const script = join(dir, "sfx.filter");
     writeFileSync(script, graph.join("\n"));
     await run(["ffmpeg", "-v", "error", "-y", ...clips.flatMap((c) => ["-i", resolve(c.wavPath)]),
-      "-filter_complex_script", script, "-map", "[out]", "-c:a", "pcm_f32le", "-ar", String(SR), "-ac", "2", outWav]);
+      ...(await filterComplexFromFile(script)), "-map", "[out]", "-c:a", "pcm_f32le", "-ar", String(SR), "-ac", "2", outWav]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

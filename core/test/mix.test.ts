@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TimedSentence, TimingPlan } from "../src/timing/build.ts";
-import { probeDuration, run } from "../src/audio/probe.ts";
+import { filterComplexFileArgs, probeDuration, run } from "../src/audio/probe.ts";
 import { buildNarrationTrack, finalizeAudio, muxVideoAudio } from "../src/audio/mix.ts";
 
 const T = 60_000; // ffmpeg-heavy tests
@@ -305,3 +305,16 @@ for (const audioDur of [2, 4]) {
     expect(Math.abs((await probeDuration(out)) - srcV)).toBeLessThanOrEqual(0.05);
   }, T);
 }
+
+test("filter graph from a file: the old flag before ffmpeg 7, -/filter_complex from 7 on and on git snapshots", () => {
+  const f = "g.filter";
+  const old = ["-filter_complex_script", f];
+  const neu = ["-/filter_complex", f];
+  expect(filterComplexFileArgs("ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers", f)).toEqual(old);
+  expect(filterComplexFileArgs("ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright", f)).toEqual(old);
+  expect(filterComplexFileArgs("ffmpeg version n6.0 Copyright", f)).toEqual(old);
+  expect(filterComplexFileArgs("ffmpeg version 7.0.2 Copyright", f)).toEqual(neu);
+  expect(filterComplexFileArgs("ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers", f)).toEqual(neu);
+  expect(filterComplexFileArgs("ffmpeg version 10.0 Copyright", f)).toEqual(neu);
+  expect(filterComplexFileArgs("ffmpeg version N-117000-g1234abcd Copyright", f)).toEqual(neu);
+});

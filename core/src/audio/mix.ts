@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { TimingPlan } from "../timing/build.ts";
-import { probeDuration, run } from "./probe.ts";
+import { filterComplexFromFile, probeDuration, run } from "./probe.ts";
 
 const SR = 48000;
 const LRA = 11;
@@ -44,7 +44,7 @@ export async function buildNarrationTrack(timing: TimingPlan, outWav: string): P
     const script = join(dir, "narration.filter");
     writeFileSync(script, graph.join("\n"));
     await run(["ffmpeg", "-v", "error", "-y", ...sentences.flatMap((s) => ["-i", resolve(s.wavPath)]),
-      "-filter_complex_script", script, "-map", "[out]", "-c:a", "pcm_s16le", "-ar", String(SR), "-ac", "1", outWav]);
+      ...(await filterComplexFromFile(script)), "-map", "[out]", "-c:a", "pcm_s16le", "-ar", String(SR), "-ac", "1", outWav]);
   });
 }
 
