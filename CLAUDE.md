@@ -40,7 +40,7 @@ The root `.gitignore` is a whitelist: `core/`, `tools/`, `.mcp.json`, this file,
 
 - **`core/`**: the engine. Its manual is `core/skills/animtool/SKILL.md`.
 - **`tools/sfx-mcp/`**: the evidence-based SFX picker (an MCP server and CLI; see its `README.md`). Run `bun install` inside it after cloning. `.mcp.json` registers it.
-- **`project/<name>/`**: where a production's own private repo is cloned when it is worked on beside core; the whitelist ignores it. On the Mac Studio only `project/finance-shorts` is checked out (the workspace's `registry.yml` lists where the others are).
+- **`project/<name>/`**: where a production's own private repo is cloned when it is worked on beside core; the whitelist ignores it. On the Mac Studio one production repo is checked out under `project/` (the workspace's `registry.yml` says which, and where the others are).
 - **`.workspace/`**: the private `animator-workspace` repo, also ignored here. It holds `docs/`, `reports/`, `research_notes/` and `.superpowers/` (they appear at the root as symlinks). Commit and push it with plain git, like the code repos.
   - `.workspace/README.md` maps every repo and says where the current work is.
   - New machine: clone it as `.workspace/` and run `.workspace/bootstrap.sh` (root symlinks, production repos).
